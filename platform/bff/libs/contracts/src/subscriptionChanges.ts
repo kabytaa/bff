@@ -122,6 +122,7 @@ export const subscriptionChangeOptionsSchema = z
         offerKey: productAccessKeySchema,
         paidThroughAt: when,
         failure: z.boolean(),
+        recoveryUntil: when.optional(),
         quantities: z.array(subscriptionChangeQuantitySchema).min(1).max(8),
         scheduled: z.boolean(),
         processing: z.boolean(),

@@ -19,6 +19,10 @@ import {
   verifySession,
 } from './paymentOrders';
 import { fail } from './lib/errors';
+import {
+  failedCurrentRenewal,
+  verifiedGraceDeadline,
+} from './lib/paymentGrace';
 import { grantSubscriptionChangeBenefits } from './lib/paymentBenefits';
 import { samePaymentProvider } from './lib/paymentConfiguration';
 import { matchesQuotedMoney } from './lib/paymentEvidence';
@@ -160,6 +164,7 @@ export const options = internalQuery({
         offerKey: v.string(),
         paidThroughAt: v.number(),
         failure: v.boolean(),
+        recoveryUntil: v.optional(v.number()),
         scheduled: v.boolean(),
         processing: v.boolean(),
         quantities: v.array(
@@ -222,7 +227,8 @@ export const options = internalQuery({
       current: {
         offerKey: effectiveOffer.offerKey,
         paidThroughAt: subscription.paidThroughAt,
-        failure: subscription.renewalFailure !== undefined,
+        failure: failedCurrentRenewal(subscription) !== undefined,
+        recoveryUntil: verifiedGraceDeadline(subscription),
         scheduled: subscription.scheduledChangeOrderId !== undefined,
         processing: subscription.activeChangeOrderId !== undefined,
         quantities: subscription.effectiveItems.map((item) => ({
@@ -267,7 +273,8 @@ export const recoveryTarget = internalQuery({
           .eq('state', 'active'),
       )
       .unique();
-    return subscription?.renewalFailure &&
+    return subscription &&
+      failedCurrentRenewal(subscription) &&
       connectionMatches(subscription, context)
       ? subscription
       : null;
@@ -345,7 +352,8 @@ export const authorizedRecoveryTarget = internalQuery({
           .eq('state', 'active'),
       )
       .unique();
-    return subscription?.renewalFailure &&
+    return subscription &&
+      failedCurrentRenewal(subscription) &&
       connectionMatches(subscription, context)
       ? subscription
       : null;

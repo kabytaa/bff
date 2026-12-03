@@ -23,6 +23,13 @@ function renewalDate(value: number) {
   );
 }
 
+function recoveryDate(value: number) {
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'long',
+  }).format(value);
+}
+
 export function SubscriptionChangesPanel({
   service,
   onApplied,
@@ -114,8 +121,10 @@ export function SubscriptionChangesPanel({
       {current.failure ? (
         <>
           <p role="status">
-            The renewal payment failed. Paid access ends on the date shown above
-            unless Paddle confirms payment.
+            The renewal payment failed.{' '}
+            {current.recoveryUntil !== undefined
+              ? `Plan access is limited after ${recoveryDate(current.recoveryUntil)} unless Paddle confirms payment. New AI credits require a successful payment.`
+              : 'Retry payment to restore your subscription.'}
           </p>
           <button
             type="button"

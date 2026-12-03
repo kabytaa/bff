@@ -12,6 +12,11 @@ import { internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
 import { makeBillingHandoff } from './lib/paymentHandoff';
 import {
+  readApplicableBenefitSources,
+  rebuildBenefitSummary,
+} from './lib/paymentBenefits';
+import { renewalGraceDays } from './lib/paymentGrace';
+import {
   classifySubscriptionChange,
   matchesUnproratedRenewalLine,
   periodicBenefitIncrease,
@@ -73,6 +78,12 @@ function item(price: string, value: number, projects: number, units: number) {
           behavior: 'consumable' as const,
         },
         quantity: units,
+        scope: 'account' as const,
+        interval,
+      },
+      {
+        capability: { key: 'premium_designs', behavior: 'permission' as const },
+        quantity: 1,
         scope: 'account' as const,
         interval,
       },
@@ -640,7 +651,7 @@ describe('same-subscription native changes', () => {
     expect((await current())?.scheduledChangeOrderId).toBeUndefined();
   });
 
-  it('records a failed renewal without granting time and only exposes recovery to the exact active owner session', async () => {
+  it('pins grace and exposes the failed renewal payment only to the exact active Owner session', async () => {
     const { t, auth, current, ids } = await fixture();
     const transactionId = `txn_${'f'.repeat(26)}`;
     const eventId = await t.mutation(internal.paymentEvents.receive, {
@@ -665,7 +676,12 @@ describe('same-subscription native changes', () => {
     ).toBe(true);
     expect(await current()).toMatchObject({
       paidThroughAt: renewalAt,
-      renewalFailure: { transactionId, occurredAt: renewalAt },
+      renewalFailure: {
+        transactionId,
+        occurredAt: renewalAt,
+        coveredThroughAt: renewalAt,
+        graceEndsAt: renewalAt + 3 * day,
+      },
     });
     const load = {
       environmentKey,
@@ -839,6 +855,264 @@ describe('same-subscription native changes', () => {
     incorrectTransaction = true;
     expect((await request(auth.accountPublicId)).status).toBe(400);
     expect(remote).toHaveBeenCalledTimes(4);
+  });
+
+  it('extends only the failed subscription’s nonconsumable access through the pinned grace cutoff', async () => {
+    const { t, current, ids } = await fixture();
+    vi.stubEnv('BFF_PADDLE_SANDBOX_RENEWAL_GRACE_DAYS', '4');
+    const { environmentId, accountId, contextKey } = ids;
+    const billing = { environmentId, accountId, contextKey };
+    const project = {
+      kind: 'resource',
+      resourceKind: 'project',
+      resourceKey: 'fixture-event',
+    } as const;
+    const read = async (now: number) =>
+      await t.run((ctx) =>
+        readApplicableBenefitSources(ctx, { ...billing, scope: project, now }),
+      );
+    const captureFailure = async (
+      sequence: number,
+      startedAt: number,
+      now: number,
+    ) => {
+      const eventId = await t.mutation(internal.paymentEvents.receive, {
+        provider,
+        providerEventId: `evt_fixture_renewal_failed_${sequence}`,
+        kind: 'transaction.payment_failed',
+        providerObjectId: `txn_${'f'.repeat(25)}${sequence}`,
+        providerOccurredAt: now,
+        payloadDigest: 'a'.repeat(64),
+        now,
+      });
+      return await t.mutation(
+        internal.paymentSubscriptions.recordFailedRenewal,
+        {
+          eventId,
+          subscriptionId: providerSubscriptionId,
+          customerId: binding.customerId,
+          addressId: binding.addressId,
+          billingStartsAt: startedAt,
+          observedAt: now,
+          now,
+        },
+      );
+    };
+    const accountingBefore = await t.run(async (ctx) => {
+      const subscription = await ctx.db.get(ids.subscriptionId);
+      const order = await ctx.db.get(subscription!.initialOrderId);
+      const oneTimeId = await ctx.db.insert('accountOrders', {
+        ...billing,
+        publicId: 'order_grace_other_fixture',
+        ownerUserId: order!.ownerUserId,
+        kind: 'initial',
+        revision: 1,
+        state: 'fulfilled',
+        offerConfigId: order!.offerConfigId,
+        offerRevision: 1,
+        items: [base],
+        money,
+        termsVersion,
+        termsDigest,
+        expiresAt: renewalAt,
+        funding: { state: 'no_charge' },
+        createdAt: periodStartAt,
+        updatedAt: periodStartAt,
+      });
+      const specs = [
+        {
+          capability: { key: 'event_designs', behavior: 'permission' },
+          quantity: 1,
+          scope: project,
+          scopeKey: JSON.stringify([
+            'resource',
+            project.resourceKind,
+            project.resourceKey,
+          ]),
+          expiresAt: renewalAt + 14 * day,
+        },
+        {
+          capability: { key: 'ai_background_batch', behavior: 'consumable' },
+          quantity: 5,
+          scope,
+          scopeKey: 'account',
+          expiresAt: renewalAt + 14 * day,
+          counters: { consumed: 0, reserved: 0 },
+        },
+        {
+          capability: { key: 'separate_capacity', behavior: 'capacity' },
+          quantity: 2,
+          scope,
+          scopeKey: 'account',
+          expiresAt: renewalAt,
+        },
+      ] as const;
+      for (const spec of specs)
+        await ctx.db.insert('accountBenefits', {
+          ...billing,
+          ...spec,
+          effectKey: `other:${spec.capability.key}`,
+          source: {
+            kind: 'order',
+            orderId: oneTimeId,
+            itemKey: 'plan',
+            occurrenceKey: 'one_time',
+          },
+          effectiveAt: periodStartAt,
+          priority: 0,
+          createdAt: periodStartAt,
+          updatedAt: periodStartAt,
+        });
+      return {
+        sources: await ctx.db.query('accountBenefits').collect(),
+        transactions: await ctx.db
+          .query('accountBenefitTransactions')
+          .collect(),
+      };
+    });
+
+    expect(await captureFailure(1, renewalAt + day, renewalAt)).toBe(false);
+    expect(
+      (await read(renewalAt)).sources.map((source) => source.effectKey).sort(),
+    ).toEqual(['other:ai_background_batch', 'other:event_designs']);
+    expect(await captureFailure(2, renewalAt, renewalAt + 500)).toBe(true);
+    const deadline = renewalAt + 4 * day;
+    expect(await current()).toMatchObject({
+      periodStartAt,
+      paidThroughAt: renewalAt,
+      nextBillingAt: renewalAt,
+      renewalFailure: { coveredThroughAt: renewalAt, graceEndsAt: deadline },
+    });
+    const grace = await read(deadline - 1);
+    expect(grace.validBefore).toBe(deadline);
+    expect(grace.sources.map((source) => source.effectKey).sort()).toEqual([
+      'other:ai_background_batch',
+      'other:event_designs',
+      'previous:maximum_active_projects',
+      'previous:premium_designs',
+    ]);
+    expect(
+      grace.sources.find(
+        (source) => source.capability.behavior === 'consumable',
+      ),
+    ).toMatchObject({ quantity: 5, counters: { consumed: 0, reserved: 0 } });
+    await t.run(async (ctx) => {
+      const account = await ctx.db.get(accountId);
+      await ctx.db.patch(accountId, {
+        sandboxBilling: { ...account!.sandboxBilling!, renewalGraceDays: 8 },
+      });
+      await rebuildBenefitSummary(ctx, {
+        ...billing,
+        scope,
+        now: renewalAt + day,
+      });
+      const summary = await ctx.db.query('accountBenefitSummary').first();
+      expect(summary).toMatchObject({ validBefore: deadline });
+      expect(await ctx.db.query('accountBenefits').collect()).toEqual(
+        accountingBefore.sources,
+      );
+      expect(
+        await ctx.db.query('accountBenefitTransactions').collect(),
+      ).toEqual(accountingBefore.transactions);
+    });
+    expect(await captureFailure(3, renewalAt, renewalAt + day)).toBe(true);
+    expect((await current())?.renewalFailure?.graceEndsAt).toBe(deadline);
+    expect(
+      (await read(deadline)).sources.map((source) => source.effectKey).sort(),
+    ).toEqual(['other:ai_background_batch', 'other:event_designs']);
+
+    const eventId = await t.mutation(internal.paymentEvents.receive, {
+      provider,
+      providerEventId: 'evt_grace_paid_later',
+      kind: 'transaction.completed',
+      providerObjectId: `txn_${'z'.repeat(26)}`,
+      providerOccurredAt: deadline + day,
+      payloadDigest: 'a'.repeat(64),
+      now: deadline + day,
+    });
+    await t.mutation(internal.paymentSubscriptions.applyRenewal, {
+      eventId,
+      subscriptionId: providerSubscriptionId,
+      customerId: binding.customerId,
+      addressId: binding.addressId,
+      observedRevision: 1,
+      startsAt: renewalAt,
+      endsAt: renewalAt + 30 * day,
+      providerUpdatedAt: deadline + day,
+      capturedAt: deadline + day,
+      capturedMinor: 500,
+      exactItemsAndBilling: true,
+      money: { ...money, subtotalMinor: 500, totalMinor: 500 },
+      orderPublicId: 'order_grace_recovered_fixture',
+      paymentPublicId: 'payment_grace_recovered_fixture',
+      now: deadline + day,
+    });
+    expect(await current()).toMatchObject({
+      periodStartAt: renewalAt,
+      paidThroughAt: renewalAt + 30 * day,
+    });
+    expect((await current())?.renewalFailure).toBeUndefined();
+    expect(
+      (await read(deadline + day)).sources
+        .filter((source) => source.capability.behavior === 'consumable')
+        .map((source) => source.quantity)
+        .sort((a, b) => a - b),
+    ).toEqual([5, 10]);
+    expect(await captureFailure(4, renewalAt, deadline + day + 500)).toBe(true);
+    expect((await current())?.renewalFailure).toBeUndefined();
+    expect(
+      await captureFailure(5, renewalAt + 30 * day, renewalAt + 30 * day),
+    ).toBe(true);
+    expect((await current())?.renewalFailure).toMatchObject({
+      coveredThroughAt: renewalAt + 30 * day,
+      graceEndsAt: renewalAt + 38 * day,
+    });
+  });
+
+  it('excludes scheduled or completed cancellation and honors the bounded grace configuration', async () => {
+    const { t, current, ids } = await fixture();
+    expect(renewalGraceDays(undefined, undefined)).toBe(3);
+    expect(renewalGraceDays(0, 'unconfigured')).toBe(0);
+    expect(() => renewalGraceDays(undefined, '91')).toThrow();
+    await t.run(
+      async (ctx) =>
+        await ctx.db.patch(ids.subscriptionId, {
+          cancellationAt: renewalAt,
+          nextBillingAt: undefined,
+        }),
+    );
+    const eventId = await t.mutation(internal.paymentEvents.receive, {
+      provider,
+      providerEventId: 'evt_canceled_failed_renewal',
+      kind: 'transaction.payment_failed',
+      providerObjectId: `txn_${'q'.repeat(26)}`,
+      providerOccurredAt: renewalAt,
+      payloadDigest: 'a'.repeat(64),
+      now: renewalAt,
+    });
+    expect(
+      await t.mutation(internal.paymentSubscriptions.recordFailedRenewal, {
+        eventId,
+        subscriptionId: providerSubscriptionId,
+        customerId: binding.customerId,
+        addressId: binding.addressId,
+        billingStartsAt: renewalAt,
+        observedAt: renewalAt,
+        now: renewalAt,
+      }),
+    ).toBe(true);
+    expect((await current())?.renewalFailure).toBeUndefined();
+    const result = await t.run(
+      async (ctx) =>
+        await readApplicableBenefitSources(ctx, {
+          accountId: ids.accountId,
+          environmentId: ids.environmentId,
+          contextKey: ids.contextKey,
+          scope,
+          now: renewalAt,
+        }),
+    );
+    expect(result.sources).toEqual([]);
   });
 
   it('records a tiny deferred amount as unpaid then allocates it once on the verified renewal', async () => {

@@ -8,6 +8,7 @@ import {
 import type { Doc } from './_generated/dataModel';
 import { fail } from './lib/errors';
 import { grantOrderBenefits } from './lib/paymentBenefits';
+import { calculateRenewalGraceEnd, renewalGraceDays } from './lib/paymentGrace';
 import {
   samePaymentProvider,
   sandboxConnection,
@@ -153,12 +154,33 @@ export const recordFailedRenewal = internalMutation({
     if (args.billingStartsAt > subscription.paidThroughAt) return false;
     if (
       args.billingStartsAt === subscription.paidThroughAt &&
+      subscription.cancellationAt === undefined &&
+      subscription.nextBillingAt === subscription.paidThroughAt &&
       args.observedAt >= (subscription.renewalFailure?.occurredAt ?? 0)
     ) {
+      const { paidThroughAt, renewalFailure } = subscription;
+      const account = await ctx.db.get(subscription.accountId);
+      if (
+        !account ||
+        account.environmentId !== subscription.environmentId ||
+        account.sandboxBilling?.contextKey !== subscription.contextKey
+      )
+        return false;
+      const existingDeadline =
+        renewalFailure?.coveredThroughAt === paidThroughAt
+          ? renewalFailure.graceEndsAt
+          : undefined;
       await ctx.db.patch(subscription._id, {
         renewalFailure: {
           transactionId: event.providerObjectId,
           occurredAt: args.observedAt,
+          coveredThroughAt: paidThroughAt,
+          graceEndsAt:
+            existingDeadline ??
+            calculateRenewalGraceEnd(
+              paidThroughAt,
+              renewalGraceDays(account.sandboxBilling.renewalGraceDays),
+            ),
         },
         updatedAt: args.now,
       });

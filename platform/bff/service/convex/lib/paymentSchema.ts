@@ -176,6 +176,7 @@ export const sandboxBilling = v.object({
     v.literal('intake_closed'),
   ),
   providerBinding: v.optional(paymentProviderBinding),
+  renewalGraceDays: v.optional(number),
   updatedAt: number,
 });
 
@@ -335,7 +336,12 @@ export const paymentTables = {
     scheduledChangeOrderId: v.optional(orderId),
     deferredChangeOrderIds: v.optional(v.array(orderId)),
     renewalFailure: v.optional(
-      v.object({ transactionId: key, occurredAt: number }),
+      v.object({
+        transactionId: key,
+        occurredAt: number,
+        coveredThroughAt: v.optional(number),
+        graceEndsAt: v.optional(number),
+      }),
     ),
     effectiveOfferConfigId: offerConfigId,
     effectiveItems: v.array(acceptedOfferItem),

@@ -2,6 +2,7 @@ import { MAX_ACCOUNT_SEAT_LIMIT } from '@bff/contracts';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { fail } from './errors';
+import { effectiveSourcesDuringRenewalGrace } from './paymentGrace';
 import {
   periodicBenefitIncrease,
   subscriptionCapabilities,
@@ -121,7 +122,8 @@ export async function readApplicableBenefitSources(
     args.scope.kind === 'account'
       ? exact
       : [...(await sourcesFor(ctx, args, { kind: 'account' })), ...exact];
-  const effective = effectiveSources(all, args.now);
+  const withGrace = await effectiveSourcesDuringRenewalGrace(ctx, args, all);
+  const effective = effectiveSources(withGrace, args.now);
   // Resource-specific limits/permissions answer this resource. Composition within
   // each scope remains sum-only; an Event Pass never adds Free's card limit.
   const specific = new Set(
@@ -139,7 +141,7 @@ export async function readApplicableBenefitSources(
       source.capability.behavior === 'consumable' ||
       !specific.has(source.capability.key),
   );
-  const boundaries = all
+  const boundaries = withGrace
     .flatMap((source) => [
       source.effectiveAt,
       ...(source.expiresAt === undefined ? [] : [source.expiresAt]),
@@ -232,7 +234,11 @@ export async function rebuildBenefitSummary(
 ) {
   integer(args.now, 'time');
   const account = await accountFor(ctx, args);
-  const sources = await sourcesFor(ctx, args, args.scope);
+  const sources = await effectiveSourcesDuringRenewalGrace(
+    ctx,
+    args,
+    await sourcesFor(ctx, args, args.scope),
+  );
   const totals = new Map<
     string,
     { capability: Benefit['capability']; quantity: number }
