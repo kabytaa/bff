@@ -1,3 +1,4 @@
+import { queryMemberships } from './lib/membershipStorage';
 import { requiredMessageId } from './lib/messageStorage';
 import {
   executionView,
@@ -1201,8 +1202,7 @@ export const customerDetail = query({
       );
     const [memberships, conversations, events, sessions, security] =
       await Promise.all([
-        ctx.db
-          .query('memberships')
+        (await queryMemberships(ctx, environment._id))
           .withIndex('by_environment_user_account', (index) =>
             index.eq('environmentId', environment._id).eq('userId', user._id),
           )
@@ -1603,8 +1603,9 @@ export const seedDevelopment = internalMutation({
       if (
         account &&
         (!user ||
-          !(await ctx.db
-            .query('memberships')
+          !(await (
+            await queryMemberships(ctx, environment._id)
+          )
             .withIndex('by_environment_account_user', (index) =>
               index
                 .eq('environmentId', environment._id)

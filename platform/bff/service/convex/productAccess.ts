@@ -1,3 +1,4 @@
+import { queryMemberships } from './lib/membershipStorage';
 import {
   PRODUCT_ACCESS_VERSION,
   defaultProductAccessGrantRequestSchema,
@@ -94,7 +95,7 @@ export interface ResolvedAccountContext {
   readonly environment: Doc<'businessEnvironments'>;
   readonly account: Doc<'accounts'>;
   readonly user: Doc<'businessUsers'>;
-  readonly membership: Doc<'memberships'>;
+  readonly membership: Doc<'memberships' | 'accountMemberships'>;
 }
 
 export async function resolveAccountContext(
@@ -134,8 +135,9 @@ export async function resolveAccountContext(
   if (!account || !user) {
     return fail('FORBIDDEN', 'Account access is unavailable');
   }
-  const membership = await ctx.db
-    .query('memberships')
+  const membership = await (
+    await queryMemberships(ctx, environment._id)
+  )
     .withIndex('by_environment_account_user', (query) =>
       query
         .eq('environmentId', environment._id)

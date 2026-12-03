@@ -1,4 +1,5 @@
 import { v } from 'convex/values';
+import { internal } from './_generated/api';
 import {
   internalMutation,
   internalQuery,
@@ -7,8 +8,13 @@ import {
 } from './_generated/server';
 import type { Doc } from './_generated/dataModel';
 import { fail } from './lib/errors';
+import { queryMemberships } from './lib/membershipStorage';
 import { grantOrderBenefits } from './lib/paymentBenefits';
-import { calculateRenewalGraceEnd, renewalGraceDays } from './lib/paymentGrace';
+import {
+  calculateRenewalGraceEnd,
+  failedCurrentRenewal,
+  renewalGraceDays,
+} from './lib/paymentGrace';
 import {
   samePaymentProvider,
   sandboxConnection,
@@ -118,6 +124,100 @@ export const renewalTarget = internalQuery({
   },
 });
 
+const renewalNoticeOrigin = 'https://tablecards-dev.tofler.app';
+
+function renewalNoticeCaptureEnabled() {
+  return (
+    process.env.BFF_PADDLE_SANDBOX_RENEWAL_NOTICE_MODE === 'capture' &&
+    process.env.BFF_CUSTOMER_AUTH_ISSUER === 'https://auth-dev.tofler.app'
+  );
+}
+
+export const captureRenewalFailureNotice = internalMutation({
+  args: {
+    subscriptionId: v.id('accountSubscriptions'),
+    coveredThroughAt: v.number(),
+  },
+  returns: v.null(),
+  handler: async (ctx, { subscriptionId, coveredThroughAt }) => {
+    const subscription = await ctx.db.get(subscriptionId);
+    const failure = subscription?.renewalFailure;
+    if (
+      !subscription ||
+      failure?.coveredThroughAt !== coveredThroughAt ||
+      failure.graceEndsAt === undefined ||
+      failure.notice?.state !== 'queued' ||
+      coveredThroughAt > Date.now()
+    )
+      return null;
+
+    const recipientUserId = failure.notice.recipientUserId;
+    const [environment, account, recipient, membership] = await Promise.all([
+      ctx.db.get(subscription.environmentId),
+      ctx.db.get(subscription.accountId),
+      ctx.db.get(recipientUserId),
+      queryMemberships(ctx, subscription.environmentId).then((query) =>
+        query
+          .withIndex('by_environment_account_user', (q) =>
+            q
+              .eq('environmentId', subscription.environmentId)
+              .eq('accountId', subscription.accountId)
+              .eq('userId', recipientUserId),
+          )
+          .unique(),
+      ),
+    ]);
+    const providerBinding = account?.sandboxBilling?.providerBinding;
+    const authorized =
+      failedCurrentRenewal(subscription) &&
+      renewalNoticeCaptureEnabled() &&
+      environment?.key === sandboxEnvironmentKey &&
+      environment.customerAuth?.transport.webOrigins.includes(
+        renewalNoticeOrigin,
+      ) &&
+      subscription.binding.provider.connectionKey ===
+        process.env.BFF_PADDLE_SANDBOX_CONNECTION &&
+      account?.environmentId === subscription.environmentId &&
+      account.ownerUserId === recipientUserId &&
+      account.sandboxBilling?.contextKey === subscription.contextKey &&
+      providerBinding !== undefined &&
+      samePaymentProvider(
+        providerBinding.provider,
+        subscription.binding.provider,
+      ) &&
+      providerBinding.customerId === subscription.binding.customerId &&
+      providerBinding.addressId === subscription.binding.addressId &&
+      membership?.role === 'owner' &&
+      recipient?.environmentId === subscription.environmentId &&
+      recipient.isTestUser;
+    // Capture only known synthetic addresses. There is no sender in this path.
+    const address = authorized ? recipient.verifiedEmail : undefined;
+    const deadline = new Date(failure.graceEndsAt);
+    const notice =
+      address &&
+      address.length <= 254 &&
+      /^[a-z0-9._+%-]+@[a-z0-9][a-z0-9.-]*\.invalid$/iu.test(address) &&
+      Number.isFinite(deadline.valueOf())
+        ? {
+            state: 'captured' as const,
+            recipientUserId,
+            recipient: address,
+            subject: 'Your TableCards subscription renewal payment failed',
+            text: [
+              'We could not collect your TableCards subscription renewal payment.',
+              `To retry, sign in, select your workspace, and choose Retry renewal payment in Settings: ${renewalNoticeOrigin}/settings`,
+              `If payment is still missing, access that depends on the subscription becomes limited at ${deadline.toISOString()} (UTC). New subscription AI credits require a successful payment.`,
+            ].join('\n\n'),
+            capturedAt: Date.now(),
+          }
+        : { state: 'suppressed' as const };
+    await ctx.db.patch(subscriptionId, {
+      renewalFailure: { ...failure, notice },
+    });
+    return null;
+  },
+});
+
 export const recordFailedRenewal = internalMutation({
   args: {
     eventId: v.id('paymentProviderEvents'),
@@ -166,17 +266,22 @@ export const recordFailedRenewal = internalMutation({
         account.sandboxBilling?.contextKey !== subscription.contextKey
       )
         return false;
-      const existingDeadline =
+      const existingEpisode =
         renewalFailure?.coveredThroughAt === paidThroughAt
-          ? renewalFailure.graceEndsAt
+          ? renewalFailure
           : undefined;
+      const queueNotice = !existingEpisode && renewalNoticeCaptureEnabled();
+      const notice = queueNotice
+        ? { state: 'queued' as const, recipientUserId: account.ownerUserId }
+        : existingEpisode?.notice;
       await ctx.db.patch(subscription._id, {
         renewalFailure: {
           transactionId: event.providerObjectId,
           occurredAt: args.observedAt,
           coveredThroughAt: paidThroughAt,
+          notice,
           graceEndsAt:
-            existingDeadline ??
+            existingEpisode?.graceEndsAt ??
             calculateRenewalGraceEnd(
               paidThroughAt,
               renewalGraceDays(account.sandboxBilling.renewalGraceDays),
@@ -184,6 +289,12 @@ export const recordFailedRenewal = internalMutation({
         },
         updatedAt: args.now,
       });
+      if (queueNotice)
+        await ctx.scheduler.runAt(
+          Math.max(args.now, paidThroughAt),
+          internal.paymentSubscriptions.captureRenewalFailureNotice,
+          { subscriptionId: subscription._id, coveredThroughAt: paidThroughAt },
+        );
     }
     await ctx.db.patch(event._id, {
       state: 'processed',

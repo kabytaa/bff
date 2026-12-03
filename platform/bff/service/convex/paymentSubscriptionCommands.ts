@@ -17,6 +17,7 @@ import {
   type PaddleSubscriptionChangeTransaction,
   type PaddleSubscriptionInvoiceObservation,
 } from './lib/paddleSubscriptionChanges';
+import type { PaddleResult } from './lib/paddleTransport';
 import {
   invoiceFingerprint,
   lineFingerprint,
@@ -26,6 +27,7 @@ import {
   providerItems,
   providerRenewalEditLockMs,
   quoteDeferredLines,
+  scheduledChangeRetryMs,
 } from './lib/subscriptionChanges';
 
 type Subscription = Doc<'accountSubscriptions'>;
@@ -44,11 +46,23 @@ const acceptedPricing = z.tuple([
   z.string(),
 ]);
 
+class TemporaryScheduledReadError extends Error {}
+
+function checkScheduledRead(result: PaddleResult<unknown>, retry: boolean) {
+  if (!retry || result.ok || result.code !== 'provider_unavailable') return;
+  const { status } = result;
+  if (status === undefined || status === 408 || status === 429 || status >= 500)
+    throw new TemporaryScheduledReadError(
+      'Paddle preflight could not be reached',
+    );
+}
+
 export async function freshSubscriptionQuote(
   subscription: Subscription,
   items: Item[],
   direction: 'upgrade' | 'downgrade',
   now: number,
+  retryScheduledReads = false,
 ) {
   if (
     !samePaymentProvider(
@@ -61,6 +75,7 @@ export async function freshSubscriptionQuote(
   const current = await provider.lookupNextInvoice(
     subscription.providerSubscriptionId,
   );
+  checkScheduledRead(current, retryScheduledReads);
   if (
     !current.ok ||
     !matchesSubscriptionState(
@@ -86,6 +101,7 @@ export async function freshSubscriptionQuote(
     ...request,
     billingMode: nativeBillingMode(mode),
   });
+  checkScheduledRead(preview, retryScheduledReads);
   if (!preview.ok)
     return fail(
       'CONFIGURATION_ERROR',
@@ -174,6 +190,7 @@ export async function verifyFreshSubscriptionQuote(
     order.items,
     mode === 'at_renewal' ? 'downgrade' : 'upgrade',
     now,
+    scheduled,
   );
   if (!exactFreshQuote(order, current, scheduled))
     return fail(
@@ -182,7 +199,11 @@ export async function verifyFreshSubscriptionQuote(
     );
 }
 
-async function dispatch(ctx: ActionCtx, orderId: Id<'accountOrders'>) {
+async function dispatch(
+  ctx: ActionCtx,
+  orderId: Id<'accountOrders'>,
+  scheduledCommandKey?: string,
+) {
   const loaded = await ctx.runQuery(
     internal.paymentSubscriptionChanges.loadDispatch,
     { orderId },
@@ -190,10 +211,18 @@ async function dispatch(ctx: ActionCtx, orderId: Id<'accountOrders'>) {
   const change = loaded?.order.subscriptionChange;
   const claim = change?.claim;
   if (!loaded || !change || claim?.state !== 'dispatching') return;
+  const scheduled = change.mode === 'at_renewal';
+  if (scheduled && claim.key !== scheduledCommandKey) return;
   const { subscription, order } = loaded;
+  const fence = {
+    orderId,
+    commandKey: claim.key,
+    subscriptionRevision: subscription.revision,
+  };
   const note = (result: 'unknown' | 'rejected', code: string) =>
     ctx.runMutation(internal.paymentSubscriptionChanges.noteDispatch, {
       orderId,
+      commandKey: claim.key,
       result,
       code,
       now: Date.now(),
@@ -214,10 +243,34 @@ async function dispatch(ctx: ActionCtx, orderId: Id<'accountOrders'>) {
       order,
       subscription,
       Date.now(),
-      change.mode === 'at_renewal',
+      scheduled,
     );
-  } catch {
-    await note('rejected', 'quote_changed_before_dispatch');
+  } catch (error) {
+    if (scheduled && error instanceof TemporaryScheduledReadError) {
+      const handled = await ctx.runMutation(
+        internal.paymentSubscriptionChanges.retryScheduledPreflight,
+        {
+          ...fence,
+          now: Date.now(),
+        },
+      );
+      if (!handled) await note('rejected', 'scheduled_preflight_claim_changed');
+    } else {
+      await note('rejected', 'quote_changed_before_dispatch');
+    }
+    return;
+  }
+  if (
+    scheduled &&
+    !(await ctx.runQuery(
+      internal.paymentSubscriptionChanges.canDispatchScheduled,
+      {
+        ...fence,
+        now: Date.now(),
+      },
+    ))
+  ) {
+    await note('rejected', 'scheduled_dispatch_no_longer_valid');
     return;
   }
   const provider = paddleSubscriptionChangesFromEnvironment(process.env);
@@ -386,10 +439,11 @@ export const dispatchScheduled = internalAction({
   handler: async (ctx, { orderId }) => {
     const target = await ctx.runQuery(
       internal.paymentSubscriptionChanges.scheduledUsageTarget,
-      { orderId },
+      { orderId, now: Date.now() },
     );
     if (!target) return null;
     const count = await trustedProjectUsage(target);
+    const commandKey = randomPublicIdentifier('change');
     let status: 'claimed' | 'blocked' | 'obsolete' | 'usage_exceeds_target' =
       'blocked';
     if (count !== null) {
@@ -399,7 +453,7 @@ export const dispatchScheduled = internalAction({
           {
             orderId,
             activeProjectCount: count,
-            commandKey: randomPublicIdentifier('change'),
+            commandKey,
             now: Date.now(),
           },
         );
@@ -407,12 +461,15 @@ export const dispatchScheduled = internalAction({
         /* The same product constraints are checked again at dispatch. */
       }
     }
-    if (status === 'claimed') await dispatch(ctx, orderId);
+    if (status === 'claimed') await dispatch(ctx, orderId, commandKey);
     else if (status === 'blocked') {
       const now = Date.now();
-      if (now + 60_000 < target.renewalAt - providerRenewalEditLockMs) {
+      if (
+        now + scheduledChangeRetryMs <
+        target.renewalAt - providerRenewalEditLockMs
+      ) {
         await ctx.scheduler.runAfter(
-          60_000,
+          scheduledChangeRetryMs,
           internal.paymentSubscriptionCommands.dispatchScheduled,
           { orderId },
         );

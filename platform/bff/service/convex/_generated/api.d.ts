@@ -31,6 +31,8 @@ import type * as lib_customerConfiguration from "../lib/customerConfiguration.js
 import type * as lib_customerCrypto from "../lib/customerCrypto.js";
 import type * as lib_customerHttp from "../lib/customerHttp.js";
 import type * as lib_errors from "../lib/errors.js";
+import type * as lib_membershipSchema from "../lib/membershipSchema.js";
+import type * as lib_membershipStorage from "../lib/membershipStorage.js";
 import type * as lib_messageSchema from "../lib/messageSchema.js";
 import type * as lib_messageStorage from "../lib/messageStorage.js";
 import type * as lib_operationsCore from "../lib/operationsCore.js";
@@ -48,6 +50,7 @@ import type * as lib_paymentAdjustmentSchema from "../lib/paymentAdjustmentSchem
 import type * as lib_paymentBenefits from "../lib/paymentBenefits.js";
 import type * as lib_paymentConfiguration from "../lib/paymentConfiguration.js";
 import type * as lib_paymentEvidence from "../lib/paymentEvidence.js";
+import type * as lib_paymentGrace from "../lib/paymentGrace.js";
 import type * as lib_paymentHandoff from "../lib/paymentHandoff.js";
 import type * as lib_paymentHttp from "../lib/paymentHttp.js";
 import type * as lib_paymentPromotionSchema from "../lib/paymentPromotionSchema.js";
@@ -58,6 +61,7 @@ import type * as lib_productAccessHttp from "../lib/productAccessHttp.js";
 import type * as lib_serviceMetadata from "../lib/serviceMetadata.js";
 import type * as lib_subscriptionChanges from "../lib/subscriptionChanges.js";
 import type * as loginTransactions from "../loginTransactions.js";
+import type * as membershipMigration from "../membershipMigration.js";
 import type * as memberships from "../memberships.js";
 import type * as mockCheckout from "../mockCheckout.js";
 import type * as operations from "../operations.js";
@@ -111,6 +115,8 @@ declare const fullApi: ApiFromModules<{
   "lib/customerCrypto": typeof lib_customerCrypto;
   "lib/customerHttp": typeof lib_customerHttp;
   "lib/errors": typeof lib_errors;
+  "lib/membershipSchema": typeof lib_membershipSchema;
+  "lib/membershipStorage": typeof lib_membershipStorage;
   "lib/messageSchema": typeof lib_messageSchema;
   "lib/messageStorage": typeof lib_messageStorage;
   "lib/operationsCore": typeof lib_operationsCore;
@@ -128,6 +134,7 @@ declare const fullApi: ApiFromModules<{
   "lib/paymentBenefits": typeof lib_paymentBenefits;
   "lib/paymentConfiguration": typeof lib_paymentConfiguration;
   "lib/paymentEvidence": typeof lib_paymentEvidence;
+  "lib/paymentGrace": typeof lib_paymentGrace;
   "lib/paymentHandoff": typeof lib_paymentHandoff;
   "lib/paymentHttp": typeof lib_paymentHttp;
   "lib/paymentPromotionSchema": typeof lib_paymentPromotionSchema;
@@ -138,6 +145,7 @@ declare const fullApi: ApiFromModules<{
   "lib/serviceMetadata": typeof lib_serviceMetadata;
   "lib/subscriptionChanges": typeof lib_subscriptionChanges;
   loginTransactions: typeof loginTransactions;
+  membershipMigration: typeof membershipMigration;
   memberships: typeof memberships;
   mockCheckout: typeof mockCheckout;
   operations: typeof operations;

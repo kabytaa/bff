@@ -324,6 +324,187 @@ function discountConfig(
 }
 
 describe('Sandbox promotions and independent packs', () => {
+  it.each([
+    { lead: undefined, outcome: 'captured' },
+    { lead: 36, outcome: 'opted_out' },
+    { lead: 48, outcome: 'redeemed' },
+  ] as const)(
+    'issues once on the verified return and honors the $outcome reminder outcome',
+    async ({ lead, outcome }) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(now);
+      const {
+        t,
+        operator,
+        auth,
+        quote,
+        acceptance,
+        sessionId,
+        event,
+        settlement,
+      } = await fixture('monthly');
+      await t.run((ctx) =>
+        ctx.db.patch(sessionId, {
+          idleExpiresAt: now + 31 * day,
+          absoluteExpiresAt: now + 31 * day,
+          cleanupAt: now + 31 * day,
+        }),
+      );
+      if (outcome === 'captured') {
+        vi.stubEnv('BFF_DEVELOPMENT_OPERATOR_WORK_ENABLED', 'enabled');
+        const staged = await t.mutation(internal.membershipMigration.stage, {
+          environmentKey,
+        });
+        await t.mutation(internal.membershipMigration.activate, {
+          environmentKey,
+          expectedFingerprint: staged.fingerprint,
+        });
+        await t.run(async (ctx) => {
+          const frozen = await ctx.db.query('memberships').unique();
+          if (!frozen) throw new Error('Legacy membership evidence is missing');
+          await ctx.db.patch(frozen._id, { role: 'member' });
+        });
+      }
+      const returning = {
+        ...discountConfig('planner_pro', { kind: 'private' }),
+        neverPaidOnly: true,
+        validBefore: now + 30 * day,
+        returningAccountRule: {
+          waitDays: 2,
+          claimDays: 7,
+          ...(lead ? { reminderLeadHours: lead } : {}),
+        },
+      };
+      const discountConfigId = await operator.mutation(
+        api.paymentSetup.publishDiscount,
+        returning,
+      );
+      await expect(
+        operator.mutation(api.paymentSetup.publishDiscount, {
+          ...returning,
+          discountKey: 'second_returning_rule',
+        }),
+      ).rejects.toThrow('already active');
+      const arrival = { ...auth, sessionPublicId, now: now + 2 * day };
+      await expect(
+        t.mutation(internal.paymentOrders.recordAuthenticatedReturn, {
+          ...arrival,
+          now: arrival.now - 1,
+        }),
+      ).resolves.toEqual({ offers: ['planner_pro'] });
+      vi.setSystemTime(arrival.now);
+      await expect(
+        t.query(internal.paymentOrders.available, {
+          ...arrival,
+          includePersonalOffer: true,
+        }),
+      ).resolves.toEqual({ offers: ['planner_pro'] });
+      const showing = await Promise.all([
+        t.mutation(internal.paymentOrders.recordAuthenticatedReturn, arrival),
+        t.mutation(internal.paymentOrders.recordAuthenticatedReturn, arrival),
+      ]);
+      const due = showing[0]?.personalOffer;
+      expect(due).toMatchObject({
+        label: 'Save 50%',
+        validBefore: arrival.now + 7 * day,
+        reminder: 'scheduled',
+      });
+      expect(showing[1]?.personalOffer).toEqual(due);
+      const [issued] = await t.run((ctx) =>
+        ctx.db.query('accountCommercialAuthorizations').take(2),
+      );
+      expect(issued).toMatchObject({
+        recipientUserId: expect.any(String),
+        issuedAt: arrival.now,
+        reminderDueAt: arrival.now + 7 * day - (lead ?? 24) * (day / 24),
+      });
+      expect(issued?.tokenDigest).toBeUndefined();
+      if (!issued?.reminderDueAt || !due)
+        throw new Error('Missing returning offer');
+      expect(
+        await t.run((ctx) =>
+          ctx.db.query('accountCommercialAuthorizations').take(2),
+        ),
+      ).toHaveLength(1);
+
+      if (outcome === 'opted_out') {
+        await expect(
+          t.mutation(internal.paymentOrders.recordAuthenticatedReturn, {
+            ...arrival,
+            now: arrival.now + day,
+            optOutPromotionKey: due.key,
+          }),
+        ).resolves.toMatchObject({
+          personalOffer: {
+            validBefore: due.validBefore,
+            reminder: 'opted_out',
+          },
+        });
+      } else if (outcome === 'redeemed') {
+        await t.mutation(internal.paymentOrders.saveQuote, {
+          ...quote,
+          now: arrival.now,
+          discountConfigId,
+          promotionSelection: { kind: 'personal', value: due.key },
+          money: halfOffMoney,
+        });
+        const claim = await t.mutation(internal.paymentOrders.claimAcceptance, {
+          ...acceptance,
+          now: arrival.now,
+        });
+        if (!claim) throw new Error('Missing returning offer acceptance');
+        await t.mutation(internal.paymentOrders.resolveDispatch, {
+          orderId: claim.orderId,
+          result: { kind: 'bound', transactionId },
+          now: arrival.now,
+        });
+        const verified = settlement(await event('returning_offer_used'));
+        await t.mutation(internal.paymentEvents.settle, {
+          ...verified,
+          money: halfOffMoney,
+          capturedAt: arrival.now + 30_000,
+          now: arrival.now + 31_000,
+          capturedMinor: 250,
+          subscription: {
+            ...verified.subscription!,
+            periodStartAt: arrival.now + 29_000,
+            paidThroughAt: arrival.now + 30 * day,
+            nextBillingAt: arrival.now + 30 * day,
+          },
+        });
+        await expect(
+          t.mutation(internal.paymentOrders.recordAuthenticatedReturn, {
+            ...arrival,
+            now: arrival.now + day,
+          }),
+        ).resolves.toEqual({ offers: ['planner_pro'] });
+      }
+
+      await vi.advanceTimersByTimeAsync(issued.reminderDueAt - arrival.now);
+      await t.finishInProgressScheduledFunctions();
+      const captured = await t.run((ctx) => ctx.db.get(issued._id));
+      expect(captured?.reminderCapturedAt ?? null).toBe(
+        outcome === 'captured' ? issued.reminderDueAt : null,
+      );
+      await expect(
+        t.mutation(internal.paymentSetup.captureScheduledPromotionReminder, {
+          authorizationId: issued._id,
+        }),
+      ).resolves.toBe(false);
+      await expect(
+        t.mutation(internal.paymentOrders.recordAuthenticatedReturn, {
+          ...arrival,
+          now: due.validBefore,
+        }),
+      ).resolves.toEqual({ offers: ['planner_pro'] });
+      expect(
+        await t.run((ctx) =>
+          ctx.db.query('accountCommercialAuthorizations').take(2),
+        ),
+      ).toHaveLength(1);
+    },
+  );
+
   it('starts Studio with its base plan before any optional seat purchase', async () => {
     const { t, operator, auth, quote, offer } = await fixture('monthly');
     const studioOffer = {
@@ -414,6 +595,7 @@ describe('Sandbox promotions and independent packs', () => {
       label: 'Save 50%',
       validBefore,
       offers: ['planner_pro'],
+      reminder: 'scheduled',
     });
     vi.setSystemTime(validBefore - day);
     await expect(

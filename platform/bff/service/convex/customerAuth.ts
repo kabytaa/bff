@@ -1,3 +1,4 @@
+import { insertMembership } from './lib/membershipStorage';
 import { z } from 'zod';
 import { v } from 'convex/values';
 
@@ -309,7 +310,7 @@ export async function bootstrapCustomerInMutation(
         createdAt: args.now,
         updatedAt: args.now,
       });
-      await ctx.db.insert('memberships', {
+      await insertMembership(ctx, {
         environmentId: environment._id,
         accountId,
         userId,

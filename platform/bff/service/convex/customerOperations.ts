@@ -1,3 +1,4 @@
+import { queryMemberships, insertMembership } from './lib/membershipStorage';
 import { effectiveAccountPolicy } from './lib/accountPolicy';
 import {
   paginationOptsValidator,
@@ -322,7 +323,7 @@ async function createManagedAccount(
     createdAt: args.now,
     updatedAt: args.now,
   });
-  const membershipId = await ctx.db.insert('memberships', {
+  const membershipId = await insertMembership(ctx, {
     environmentId: environment._id,
     accountId,
     userId: user._id,
@@ -420,8 +421,9 @@ export const updateAccountPolicy = internalMutation({
     const adminRoleEnabled =
       policyOverrides.adminRoleEnabled ?? defaults.adminRoleEnabled;
     if (!adminRoleEnabled) {
-      const admin = await ctx.db
-        .query('memberships')
+      const admin = await (
+        await queryMemberships(ctx, environment._id)
+      )
         .withIndex('by_environment_account_role', (query) =>
           query
             .eq('environmentId', environment._id)
@@ -587,8 +589,9 @@ export const checkConfigurationAccountsPage = internalQuery({
         account.policyOverrides?.adminRoleEnabled ??
         configuration.accountDefaults.adminRoleEnabled;
       if (!adminRoleEnabled) {
-        const admin = await ctx.db
-          .query('memberships')
+        const admin = await (
+          await queryMemberships(ctx, environment._id)
+        )
           .withIndex('by_environment_account_role', (query) =>
             query
               .eq('environmentId', environment._id)
@@ -799,8 +802,9 @@ export async function paginateCustomerMemberships(
   paginationOpts: PaginationOptions,
 ) {
   const environment = await configuredEnvironment(ctx, environmentKey);
-  const page = await ctx.db
-    .query('memberships')
+  const page = await (
+    await queryMemberships(ctx, environment._id)
+  )
     .withIndex('by_environment_account_user', (query) =>
       query.eq('environmentId', environment._id),
     )

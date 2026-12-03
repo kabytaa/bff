@@ -9,6 +9,7 @@ import {
 } from '@bff/contracts';
 
 import { internal } from './_generated/api';
+import { freshSubscriptionQuote } from './paymentSubscriptionCommands';
 import type { Doc } from './_generated/dataModel';
 import { makeBillingHandoff } from './lib/paymentHandoff';
 import {
@@ -20,7 +21,9 @@ import {
   classifySubscriptionChange,
   matchesUnproratedRenewalLine,
   periodicBenefitIncrease,
+  providerRenewalEditLockMs,
   scheduledChangeLeadMs,
+  scheduledChangeRetryMs,
 } from './lib/subscriptionChanges';
 import schema from './schema';
 
@@ -371,6 +374,37 @@ async function fixture() {
   return { t, ids, auth, current, createQuote };
 }
 
+function receiveNoticeFailure(
+  { t }: Awaited<ReturnType<typeof fixture>>,
+  eventKey: string,
+) {
+  return t.mutation(internal.paymentEvents.receive, {
+    provider,
+    providerEventId: `evt_fixture_notice_${eventKey}`,
+    kind: 'transaction.payment_failed',
+    providerObjectId: `txn_${'f'.repeat(26)}`,
+    providerOccurredAt: renewalAt - 1000,
+    payloadDigest: 'a'.repeat(64),
+    now: renewalAt - 1000,
+  });
+}
+
+function recordNoticeFailure(
+  { t }: Awaited<ReturnType<typeof fixture>>,
+  eventId: Awaited<ReturnType<typeof receiveNoticeFailure>>,
+  customerId = binding.customerId,
+) {
+  return t.mutation(internal.paymentSubscriptions.recordFailedRenewal, {
+    eventId,
+    subscriptionId: providerSubscriptionId,
+    customerId,
+    addressId: binding.addressId,
+    billingStartsAt: renewalAt,
+    observedAt: renewalAt - 1000,
+    now: renewalAt - 1000,
+  });
+}
+
 describe('same-subscription native changes', () => {
   it('classifies by capability changes and rounds only the remaining positive allowance per accepted change', () => {
     expect(classifySubscriptionChange([base], [higher])).toBe('upgrade');
@@ -482,6 +516,7 @@ describe('same-subscription native changes', () => {
     ))!;
     await t.mutation(internal.paymentSubscriptionChanges.noteDispatch, {
       orderId: failedId,
+      commandKey: failed.accept.commandKey,
       result: 'rejected',
       code: 'provider_rejected',
       now,
@@ -581,6 +616,191 @@ describe('same-subscription native changes', () => {
     ]);
   });
 
+  it.each(['lookup', 'preview'] as const)(
+    'retries temporary scheduled %s errors after backoff and applies the exact agreed change once',
+    async (failure) => {
+      const { t, current, orderId, providerHarness } =
+        await scheduledProviderFixture();
+      const dispatchAt = renewalAt - scheduledChangeLeadMs;
+      providerHarness.failOnce(failure);
+      await vi.advanceTimersByTimeAsync(dispatchAt - now);
+      await t.finishInProgressScheduledFunctions();
+      const pending = await t.run((ctx) => ctx.db.get(orderId));
+      const claim = pending?.subscriptionChange?.claim;
+      expect(pending).toMatchObject({
+        state: 'accepted',
+        funding: { state: 'scheduled' },
+        subscriptionChange: {
+          claim: {
+            state: 'ready',
+            attemptCount: 1,
+            nextAttemptAt: dispatchAt + scheduledChangeRetryMs,
+            errorCode: 'provider_preflight_unavailable',
+          },
+        },
+      });
+      expect((await current())?.scheduledChangeOrderId).toBe(orderId);
+      expect((await current())?.activeChangeOrderId).toBeUndefined();
+      expect(providerHarness.writes).toEqual([]);
+
+      await t.action(internal.paymentSubscriptionCommands.dispatchScheduled, {
+        orderId,
+      });
+      expect(providerHarness.writes).toEqual([]);
+      await vi.advanceTimersByTimeAsync(scheduledChangeRetryMs);
+      await t.finishInProgressScheduledFunctions();
+      const applied = await t.run((ctx) => ctx.db.get(orderId));
+      expect(applied).toMatchObject({
+        state: 'accepted',
+        funding: { state: 'scheduled' },
+        subscriptionChange: { claim: { state: 'resolved', attemptCount: 2 } },
+      });
+      expect(applied?.subscriptionChange?.claim?.key).not.toBe(claim?.key);
+      expect(providerHarness.writes).toEqual([
+        applied?.subscriptionChange?.claim?.key,
+      ]);
+      expect(await current()).toMatchObject({
+        paidThroughAt: renewalAt,
+        effectiveItems: [base],
+        scheduledChangeOrderId: orderId,
+      });
+      expect((await current())?.activeChangeOrderId).toBeUndefined();
+    },
+  );
+
+  it('retains the accepted downgrade for review if temporary preflight leaves no retry window', async () => {
+    const { t, current, orderId, providerHarness } =
+      await scheduledProviderFixture();
+    const time = renewalAt - providerRenewalEditLockMs - scheduledChangeRetryMs;
+    vi.setSystemTime(time);
+    providerHarness.failOnce('lookup');
+    await t.action(internal.paymentSubscriptionCommands.dispatchScheduled, {
+      orderId,
+    });
+    expect(await t.run((ctx) => ctx.db.get(orderId))).toMatchObject({
+      state: 'reconciling',
+      funding: { state: 'scheduled' },
+      subscriptionChange: {
+        claim: {
+          state: 'terminal',
+          errorCode: 'provider_preflight_retry_window_closed',
+        },
+      },
+    });
+    expect((await current())?.activeChangeOrderId).toBeUndefined();
+    expect((await current())?.scheduledChangeOrderId).toBe(orderId);
+    await vi.advanceTimersByTimeAsync(scheduledChangeRetryMs);
+    await t.action(internal.paymentSubscriptionCommands.dispatchScheduled, {
+      orderId,
+    });
+    expect(providerHarness.writes).toEqual([]);
+  });
+
+  it('leaves a lost response after update in reconciliation and never replays the write', async () => {
+    const { t, current, orderId, providerHarness } =
+      await scheduledProviderFixture();
+    const dispatchAt = renewalAt - scheduledChangeLeadMs;
+    providerHarness.failOnce('apply');
+    await vi.advanceTimersByTimeAsync(dispatchAt - now);
+    await t.finishInProgressScheduledFunctions();
+    const waiting = await t.run((ctx) => ctx.db.get(orderId));
+    expect(waiting).toMatchObject({
+      state: 'reconciling',
+      funding: { state: 'scheduled' },
+      subscriptionChange: {
+        claim: {
+          state: 'unknown',
+          attemptCount: 1,
+          errorCode: 'dispatch_unknown',
+        },
+      },
+    });
+    expect(await current()).toMatchObject({
+      revision: 2,
+      activeChangeOrderId: orderId,
+      scheduledChangeOrderId: orderId,
+      effectiveItems: [base],
+    });
+    const claimKey = waiting!.subscriptionChange!.claim!.key;
+    expect(providerHarness.writes).toEqual([claimKey]);
+    await t.mutation(
+      internal.paymentSubscriptionChanges.retryScheduledPreflight,
+      {
+        orderId,
+        commandKey: claimKey,
+        subscriptionRevision: 2,
+        now: dispatchAt,
+      },
+    );
+    await vi.advanceTimersByTimeAsync(scheduledChangeRetryMs);
+    await t.action(internal.paymentSubscriptionCommands.dispatchScheduled, {
+      orderId,
+    });
+    expect(providerHarness.writes).toEqual([claimKey]);
+    expect(await t.run((ctx) => ctx.db.get(orderId))).toEqual(waiting);
+  });
+
+  it('fences scheduled preflight rescheduling by the exact claim and subscription revision', async () => {
+    const { t, current, orderId, providerHarness } =
+      await scheduledProviderFixture();
+    const dispatchAt = renewalAt - scheduledChangeLeadMs;
+    await t.mutation(internal.paymentSubscriptionChanges.claimScheduled, {
+      orderId,
+      commandKey: 'fixture_current_claim',
+      activeProjectCount: 1,
+      now: dispatchAt,
+    });
+    const retry = {
+      orderId,
+      commandKey: 'fixture_current_claim',
+      subscriptionRevision: 2,
+      now: dispatchAt,
+    };
+    expect(
+      await t.mutation(
+        internal.paymentSubscriptionChanges.retryScheduledPreflight,
+        { ...retry, commandKey: 'fixture_stale_claim' },
+      ),
+    ).toBe(false);
+    expect(
+      await t.mutation(
+        internal.paymentSubscriptionChanges.retryScheduledPreflight,
+        { ...retry, subscriptionRevision: 1 },
+      ),
+    ).toBe(false);
+    expect(await current()).toMatchObject({
+      activeChangeOrderId: orderId,
+      scheduledChangeOrderId: orderId,
+    });
+    expect(await t.run((ctx) => ctx.db.get(orderId))).toMatchObject({
+      subscriptionChange: {
+        claim: { state: 'dispatching', key: retry.commandKey, attemptCount: 1 },
+      },
+    });
+    expect(providerHarness.writes).toEqual([]);
+  });
+
+  it('fails closed when the provider version changed after exact consent', async () => {
+    const { t, current, orderId, providerHarness } =
+      await scheduledProviderFixture();
+    providerHarness.changeProviderVersion();
+    await vi.advanceTimersByTimeAsync(renewalAt - scheduledChangeLeadMs - now);
+    await t.finishInProgressScheduledFunctions();
+    expect(await t.run((ctx) => ctx.db.get(orderId))).toMatchObject({
+      state: 'reconciling',
+      funding: { state: 'scheduled' },
+      subscriptionChange: {
+        claim: {
+          state: 'terminal',
+          errorCode: 'quote_changed_before_dispatch',
+        },
+      },
+    });
+    expect((await current())?.activeChangeOrderId).toBeUndefined();
+    expect((await current())?.scheduledChangeOrderId).toBe(orderId);
+    expect(providerHarness.writes).toEqual([]);
+  });
+
   it('schedules a pure decrease without changing effective items before a matching paid renewal', async () => {
     const { t, ids, current, createQuote } = await fixture();
     const downgrade = await createQuote(
@@ -649,6 +869,187 @@ describe('same-subscription native changes', () => {
       paidThroughAt: renewalAt + 30 * day,
     });
     expect((await current())?.scheduledChangeOrderId).toBeUndefined();
+  });
+
+  it('captures one transactional notice after coverage ends with the original deadline and no email call', async () => {
+    const flow = await fixture();
+    const { t, current } = flow;
+    vi.stubEnv('BFF_DEVELOPMENT_OPERATOR_WORK_ENABLED', 'enabled');
+    const staged = await t.mutation(internal.membershipMigration.stage, {
+      environmentKey,
+    });
+    await t.mutation(internal.membershipMigration.activate, {
+      environmentKey,
+      expectedFingerprint: staged.fingerprint,
+    });
+    await t.run(async (ctx) => {
+      const frozen = await ctx.db.query('memberships').unique();
+      if (!frozen) throw new Error('Legacy membership evidence is missing');
+      await ctx.db.patch(frozen._id, { role: 'member' });
+    });
+    vi.stubEnv('BFF_PADDLE_SANDBOX_RENEWAL_NOTICE_MODE', 'capture');
+    vi.stubEnv('BFF_PADDLE_SANDBOX_RENEWAL_GRACE_DAYS', '4');
+    const outsideNetwork = vi.fn<typeof fetch>();
+    vi.stubGlobal('fetch', outsideNetwork);
+
+    const eventId = await receiveNoticeFailure(flow, 'first');
+    expect(await recordNoticeFailure(flow, eventId)).toBe(true);
+    expect(await recordNoticeFailure(flow, eventId)).toBe(false);
+    expect(
+      await recordNoticeFailure(
+        flow,
+        await receiveNoticeFailure(flow, 'retry'),
+      ),
+    ).toBe(true);
+    const queued = await current();
+    expect(queued?.renewalFailure?.notice?.state).toBe('queued');
+    const jobs = await t.run((ctx) =>
+      ctx.db.system.query('_scheduled_functions').collect(),
+    );
+    expect(
+      jobs.filter(
+        (job) =>
+          job.name === 'paymentSubscriptions:captureRenewalFailureNotice',
+      ),
+    ).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(renewalAt - now);
+    await t.finishInProgressScheduledFunctions();
+    const deadline = renewalAt + 4 * day;
+    const captured = (await current())?.renewalFailure?.notice;
+    expect(captured).toMatchObject({
+      state: 'captured',
+      recipientUserId: flow.ids.user._id,
+      recipient: 'fixture@example.invalid',
+      subject: 'Your TableCards subscription renewal payment failed',
+      text: expect.stringContaining(new Date(deadline).toISOString()),
+      capturedAt: renewalAt,
+    });
+    if (captured?.state !== 'captured')
+      throw new Error('No notice was captured');
+    expect(captured.text).toContain(
+      'https://tablecards-dev.tofler.app/settings',
+    );
+    expect(captured.text).toContain(
+      'access that depends on the subscription becomes limited',
+    );
+    expect(captured.text).not.toContain(providerSubscriptionId);
+    expect(captured.text).not.toContain(binding.customerId);
+    expect(
+      await recordNoticeFailure(
+        flow,
+        await receiveNoticeFailure(flow, 'after_capture'),
+      ),
+    ).toBe(true);
+    expect((await current())?.renewalFailure?.notice).toEqual(captured);
+    expect(outsideNetwork).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'disabled',
+    'unverified',
+    'real-address',
+    'role-changed',
+    'policy-disabled',
+    'canceled',
+    'recovered',
+  ] as const)('suppresses renewal notice capture when %s', async (scenario) => {
+    const flow = await fixture();
+    const { t, current, ids } = flow;
+    vi.stubEnv(
+      'BFF_PADDLE_SANDBOX_RENEWAL_NOTICE_MODE',
+      scenario === 'disabled' ? 'send' : 'capture',
+    );
+    const outsideNetwork = vi.fn<typeof fetch>();
+    vi.stubGlobal('fetch', outsideNetwork);
+
+    const eventId = await receiveNoticeFailure(flow, scenario);
+    if (scenario === 'unverified') {
+      expect(
+        await recordNoticeFailure(flow, eventId, 'unexpected_customer'),
+      ).toBe(false);
+    } else {
+      expect(await recordNoticeFailure(flow, eventId)).toBe(true);
+    }
+    if (scenario === 'real-address')
+      await t.run((ctx) =>
+        ctx.db.patch(ids.user._id, { verifiedEmail: 'fixture@example.com' }),
+      );
+    if (scenario === 'role-changed')
+      await t.run(async (ctx) => {
+        const membership = await ctx.db
+          .query('memberships')
+          .withIndex('by_environment_account_user', (q) =>
+            q
+              .eq('environmentId', ids.environmentId)
+              .eq('accountId', ids.accountId)
+              .eq('userId', ids.user._id),
+          )
+          .unique();
+        await ctx.db.patch(membership!._id, { role: 'admin' });
+      });
+    if (scenario === 'policy-disabled')
+      vi.stubEnv('BFF_PADDLE_SANDBOX_RENEWAL_NOTICE_MODE', 'off');
+    if (scenario === 'canceled') {
+      const cancel = await t.mutation(internal.paymentEvents.receive, {
+        provider,
+        providerEventId: 'evt_notice_cancel',
+        kind: 'subscription.updated',
+        providerObjectId: providerSubscriptionId,
+        providerOccurredAt: renewalAt - 500,
+        payloadDigest: 'a'.repeat(64),
+        now: renewalAt - 500,
+      });
+      await t.mutation(internal.paymentSubscriptions.reconcileLifecycle, {
+        eventId: cancel,
+        subscriptionId: providerSubscriptionId,
+        customerId: binding.customerId,
+        addressId: binding.addressId,
+        providerStatus: 'active',
+        cancellationAt: renewalAt,
+        providerUpdatedAt: renewalAt - 500,
+        now: renewalAt - 500,
+      });
+    }
+    if (scenario === 'recovered') {
+      const completed = await t.mutation(internal.paymentEvents.receive, {
+        provider,
+        providerEventId: 'evt_notice_recovery',
+        kind: 'transaction.completed',
+        providerObjectId: `txn_${'h'.repeat(26)}`,
+        providerOccurredAt: renewalAt,
+        payloadDigest: 'a'.repeat(64),
+        now: renewalAt,
+      });
+      await t.mutation(internal.paymentSubscriptions.applyRenewal, {
+        eventId: completed,
+        subscriptionId: providerSubscriptionId,
+        customerId: binding.customerId,
+        addressId: binding.addressId,
+        observedRevision: 1,
+        startsAt: renewalAt,
+        endsAt: renewalAt + 30 * day,
+        providerUpdatedAt: renewalAt,
+        capturedAt: renewalAt,
+        capturedMinor: 500,
+        exactItemsAndBilling: true,
+        money: { ...money, subtotalMinor: 500, totalMinor: 500 },
+        orderPublicId: 'order_notice_recovered_fixture',
+        paymentPublicId: 'payment_notice_recovered_fixture',
+        now: renewalAt,
+      });
+    }
+    await vi.advanceTimersByTimeAsync(renewalAt - now);
+    await t.finishInProgressScheduledFunctions();
+    const notice = (await current())?.renewalFailure?.notice;
+    if (
+      scenario === 'disabled' ||
+      scenario === 'unverified' ||
+      scenario === 'recovered'
+    )
+      expect(notice).toBeUndefined();
+    else expect(notice).toEqual({ state: 'suppressed' });
+    expect(outsideNetwork).not.toHaveBeenCalled();
   });
 
   it('pins grace and exposes the failed renewal payment only to the exact active Owner session', async () => {
@@ -1200,3 +1601,180 @@ describe('same-subscription native changes', () => {
     expect((await current())?.deferredChangeOrderIds).toBeUndefined();
   });
 });
+
+async function scheduledProviderFixture() {
+  const flow = await fixture();
+  const { t, auth, ids, current } = flow;
+  vi.stubEnv(
+    'BFF_PADDLE_SANDBOX_API_KEY',
+    ['pdl', 'sdbx', 'apikey', 'a'.repeat(26), 'b'.repeat(22), 'ccc'].join('_'),
+  );
+  vi.stubEnv(
+    'BFF_CHECKOUT_SERVICE_SECRETS_JSON',
+    JSON.stringify({ [environmentKey]: 's'.repeat(32) }),
+  );
+  const toIso = (value: number) => new Date(value).toISOString();
+  const nextPeriod = {
+    starts_at: toIso(renewalAt),
+    ends_at: toIso(renewalAt + 30 * day),
+  };
+  const billingCycle = { frequency: 1, interval: 'month' };
+  let selected = base;
+  let updatedAt = now - 1;
+  let correlationKey: string | null = null;
+  let failure: 'lookup' | 'preview' | 'apply' | undefined;
+  const writes: string[] = [];
+  function readProvider(next: typeof base) {
+    const amount = String(next.unitAmountMinor);
+    const amounts = {
+      subtotal: amount,
+      tax: '0',
+      discount: '0',
+      total: amount,
+    };
+    const priced = {
+      totals: {
+        ...amounts,
+        currency_code: 'USD',
+        grand_total: amount,
+        credit: '0',
+        credit_to_balance: '0',
+        balance: amount,
+      },
+      line_items: [
+        {
+          price_id: next.providerPriceId,
+          quantity: 1,
+          totals: amounts,
+          proration: { rate: '1', billing_period: nextPeriod },
+        },
+      ],
+    };
+    return Response.json({
+      data: {
+        id: providerSubscriptionId,
+        status: 'active',
+        customer_id: binding.customerId,
+        address_id: binding.addressId,
+        collection_mode: 'automatic',
+        currency_code: 'USD',
+        current_billing_period: {
+          starts_at: toIso(periodStartAt),
+          ends_at: toIso(renewalAt),
+        },
+        next_billed_at: toIso(renewalAt),
+        billing_cycle: billingCycle,
+        updated_at: toIso(updatedAt),
+        scheduled_change: null,
+        discount: null,
+        custom_data: correlationKey ? { bff_change_ref: correlationKey } : null,
+        items: [
+          {
+            quantity: 1,
+            status: 'active',
+            recurring: true,
+            price: {
+              id: next.providerPriceId,
+              billing_cycle: billingCycle,
+              trial_period: null,
+              tax_mode: 'external',
+              unit_price: { amount, currency_code: 'USD' },
+            },
+          },
+        ],
+        recurring_transaction_details: priced,
+        immediate_transaction: null,
+        next_transaction: { billing_period: nextPeriod, details: priced },
+      },
+    });
+  }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async (url, options) => {
+      const path = new URL(String(url)).pathname;
+      if (path === '/v1/billing/internal/project-usage')
+        return Response.json({
+          accountId: auth.accountPublicId,
+          activeProjects: 1,
+        });
+      if (path === `/subscriptions/${providerSubscriptionId}/preview`) {
+        if (failure === 'preview') {
+          failure = undefined;
+          return new Response(null, { status: 429 });
+        }
+        return readProvider(lower);
+      }
+      if (
+        path === `/subscriptions/${providerSubscriptionId}` &&
+        options?.method === 'GET'
+      ) {
+        if (failure === 'lookup') {
+          failure = undefined;
+          return new Response(null, { status: 503 });
+        }
+        return readProvider(selected);
+      }
+      if (
+        path === `/subscriptions/${providerSubscriptionId}` &&
+        options?.method === 'PATCH'
+      ) {
+        const body = JSON.parse(String(options.body)) as {
+          custom_data: { bff_change_ref: string };
+        };
+        correlationKey = body.custom_data.bff_change_ref;
+        writes.push(correlationKey);
+        selected = lower;
+        updatedAt = Date.now();
+        if (failure === 'apply') {
+          failure = undefined;
+          throw new Error('Response lost after the update');
+        }
+        return readProvider(selected);
+      }
+      throw new Error('Unexpected provider request');
+    }),
+  );
+  const quote = await freshSubscriptionQuote(
+    (await current())!,
+    [lower],
+    'downgrade',
+    now,
+  );
+  const orderPublicId = 'order_fixture_priced_downgrade';
+  await t.mutation(internal.paymentSubscriptionChanges.saveQuote, {
+    ...auth,
+    now,
+    orderPublicId,
+    offerKey: 'starter',
+    quantities: [{ itemKey: 'plan', quantity: 1 }],
+    activeProjectCount: 1,
+    offerConfigId: ids.downgradeOfferId,
+    terms: quote.terms,
+    money: quote.money,
+  });
+  await t.mutation(internal.paymentSubscriptionChanges.claimAcceptance, {
+    ...auth,
+    now,
+    orderPublicId,
+    revision: 1,
+    termsVersion,
+    termsDigest,
+    acceptanceKey: 'fixture_downgrade_consent',
+    commandKey: 'fixture_initial_downgrade',
+    pricingFingerprint: quote.terms.pricingFingerprint,
+    activeProjectCount: 1,
+  });
+  return {
+    ...flow,
+    orderId: (await current())!.scheduledChangeOrderId!,
+    providerHarness: {
+      writes,
+      failOnce: (target: typeof failure) => {
+        failure = target;
+      },
+      changeProviderVersion: () => {
+        updatedAt = now;
+      },
+    },
+  };
+}

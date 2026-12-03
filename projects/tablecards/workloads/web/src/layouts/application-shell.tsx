@@ -6,8 +6,10 @@ import {
 import { useEffect, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { WorkspaceSelector } from '../auth-navigation';
+import { useTableCardsApplication } from '../application-context';
 import { RouteFocus } from '../route-focus';
 import { HelpActions } from '../help';
+import { ReturningPromotionNotice } from '../returning-promotion-notice';
 import {
   holdPrivatePromotionDuringSignIn,
   privatePromotionFromHash,
@@ -94,6 +96,7 @@ function SetupRequired() {
 export function ApplicationShell({ children }: { children?: ReactNode }) {
   const { state } = useBffAuth();
   const location = useLocation();
+  const { developmentControlsEnabled } = useTableCardsApplication();
 
   if (state.status !== 'authenticated') return <SetupRequired />;
   const account = state.customer.accounts.find(
@@ -154,6 +157,11 @@ export function ApplicationShell({ children }: { children?: ReactNode }) {
           id="application-content"
           tabIndex={-1}
         >
+          {developmentControlsEnabled &&
+          account?.membership.role === 'owner' &&
+          location.pathname !== '/settings' ? (
+            <ReturningPromotionNotice key={account.id} />
+          ) : null}
           {children ?? <Outlet />}
         </main>
       </div>

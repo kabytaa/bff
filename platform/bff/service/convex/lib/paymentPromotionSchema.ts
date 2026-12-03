@@ -45,6 +45,13 @@ export const discountConfigInput = {
   maximumRedemptions: v.optional(v.number()),
   validFrom: v.number(),
   validBefore: v.number(),
+  returningAccountRule: v.optional(
+    v.object({
+      waitDays: v.number(),
+      claimDays: v.number(),
+      reminderLeadHours: v.optional(v.number()),
+    }),
+  ),
 };
 
 export const paymentPromotionTables = {
@@ -65,6 +72,11 @@ export const paymentPromotionTables = {
       'environmentId',
       'publicCode',
       'enabled',
+    ])
+    .index('by_environment_enabled_returning_wait', [
+      'environmentId',
+      'enabled',
+      'returningAccountRule.waitDays',
     ]),
 
   accountCommercialAuthorizations: defineTable({
@@ -72,12 +84,13 @@ export const paymentPromotionTables = {
     discountConfigId: v.id('discountConfigs'),
     discountKey: v.string(),
     recipientUserId: v.id('businessUsers'),
-    tokenDigest: v.string(),
+    tokenDigest: v.optional(v.string()),
     issuedAt: v.number(),
     validBefore: v.number(),
     delivery: v.union(v.literal('operator'), v.literal('fixture_capture')),
     reminderDueAt: v.optional(v.number()),
     reminderCapturedAt: v.optional(v.number()),
+    reminderOptedOutAt: v.optional(v.number()),
   })
     .index('by_environment_token_digest', ['environmentId', 'tokenDigest'])
     .index('by_environment_account_context_discount', [

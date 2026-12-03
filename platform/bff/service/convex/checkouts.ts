@@ -1,3 +1,4 @@
+import { queryMemberships } from './lib/membershipStorage';
 import {
   CHECKOUT_VERSION,
   MOCK_CHECKOUT_TTL_SECONDS,
@@ -273,8 +274,9 @@ export const complete = internalMutation({
       ctx.db.get(attempt.userId),
     ]);
     if (!account || !user) return fail('NOT_FOUND', 'Checkout was not found');
-    const membership = await ctx.db
-      .query('memberships')
+    const membership = await (
+      await queryMemberships(ctx, environment._id)
+    )
       .withIndex('by_environment_account_user', (query) =>
         query
           .eq('environmentId', environment._id)

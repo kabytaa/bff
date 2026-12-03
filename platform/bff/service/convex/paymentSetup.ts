@@ -1,7 +1,9 @@
+import { queryMemberships } from './lib/membershipStorage';
 import { MAX_ACCOUNT_SEAT_LIMIT, publicIdentifierSchema } from '@bff/contracts';
 import { v } from 'convex/values';
-import type { Doc } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
 import {
+  internalMutation,
   mutation,
   query,
   type MutationCtx,
@@ -19,9 +21,12 @@ import { offerConfigFields, paymentProviderBinding } from './lib/paymentSchema';
 import { discountConfigInput } from './lib/paymentPromotionSchema';
 import {
   accountHasPaid,
+  activeReturningPromotion,
+  issuedPromotionActionable,
   normalizePromotionCode,
 } from './lib/paymentPromotions';
 import { testCheckoutAvailable } from './mockCheckout';
+import { requireSandboxOwner } from './paymentOrders';
 import { findAccessGrant } from './productAccess';
 
 const businessKey = /^[a-z][a-z0-9_]{0,79}$/u;
@@ -292,6 +297,25 @@ export const publishDiscount = mutation({
     await requireOperator(ctx);
     const { environment } = await getDevelopmentEnvironment(ctx);
     const now = Date.now();
+    const rule = discount.returningAccountRule;
+    if (rule) {
+      if (
+        discount.availability.kind !== 'private' ||
+        !discount.neverPaidOnly ||
+        !boundedInteger(rule.waitDays, 1, 365) ||
+        !boundedInteger(rule.claimDays, 1, 7) ||
+        (rule.reminderLeadHours !== undefined &&
+          !boundedInteger(rule.reminderLeadHours, 24, 48))
+      ) {
+        return fail(
+          'VALIDATION_ERROR',
+          'The returning-account promotion rule is invalid',
+        );
+      }
+      const active = await activeReturningPromotion(ctx, environment._id);
+      if (active && active.discountKey !== discount.discountKey)
+        return fail('CONFLICT', 'One returning-account rule is already active');
+    }
     const publicCode =
       discount.availability.kind === 'public'
         ? normalizePromotionCode(discount.availability.code)
@@ -505,46 +529,81 @@ export const issuePrivateOffer = mutation({
   },
 });
 
+async function captureDueReminder(
+  ctx: MutationCtx,
+  authorizationId: Id<'accountCommercialAuthorizations'>,
+) {
+  const { environment } = await getDevelopmentEnvironment(ctx);
+  const record = await ctx.db.get(authorizationId);
+  const now = Date.now();
+  if (
+    !record ||
+    record.environmentId !== environment._id ||
+    record.delivery !== 'fixture_capture' ||
+    record.reminderDueAt === undefined ||
+    now < record.reminderDueAt ||
+    now >= record.validBefore ||
+    record.reminderOptedOutAt !== undefined ||
+    record.reminderCapturedAt !== undefined
+  )
+    return false;
+  const account = await ctx.db.get(record.accountId);
+  const config = await ctx.db.get(record.discountConfigId);
+  const recipient = await ctx.db.get(record.recipientUserId);
+  if (
+    !account ||
+    account.sandboxBilling?.lane !== 'active' ||
+    !config?.enabled ||
+    config.environmentId !== environment._id ||
+    account.ownerUserId !== record.recipientUserId ||
+    recipient?.isTestUser !== true
+  )
+    return false;
+  const membership = await (
+    await queryMemberships(ctx, environment._id)
+  )
+    .withIndex('by_environment_account_user', (q) =>
+      q
+        .eq('environmentId', environment._id)
+        .eq('accountId', account._id)
+        .eq('userId', recipient._id),
+    )
+    .unique();
+  if (
+    !membership ||
+    account.environmentId !== environment._id ||
+    recipient.environmentId !== environment._id
+  )
+    return false;
+  try {
+    await requireSandboxOwner(
+      ctx,
+      { account, environment, user: recipient, membership },
+      true,
+    );
+  } catch {
+    return false;
+  }
+  if (!(await issuedPromotionActionable(ctx, config, record, account, now)))
+    return false;
+  await ctx.db.patch(record._id, { reminderCapturedAt: now });
+  return true;
+}
+
 export const capturePrivateOfferReminder = mutation({
   args: { authorizationId: v.id('accountCommercialAuthorizations') },
   returns: v.boolean(),
   handler: async (ctx, { authorizationId }) => {
     await requireOperator(ctx);
-    const { environment } = await getDevelopmentEnvironment(ctx);
-    const record = await ctx.db.get(authorizationId);
-    const now = Date.now();
-    if (
-      !record ||
-      record.environmentId !== environment._id ||
-      record.delivery !== 'fixture_capture' ||
-      record.reminderDueAt === undefined ||
-      now < record.reminderDueAt ||
-      now >= record.validBefore ||
-      record.reminderCapturedAt !== undefined
-    )
-      return false;
-    const account = await ctx.db.get(record.accountId);
-    const config = await ctx.db.get(record.discountConfigId);
-    const recipient = await ctx.db.get(record.recipientUserId);
-    if (
-      !account ||
-      account.sandboxBilling?.lane !== 'active' ||
-      !config?.enabled ||
-      account.ownerUserId !== record.recipientUserId ||
-      recipient?.isTestUser !== true ||
-      (await accountHasPaid(ctx, account))
-    )
-      return false;
-    const pending = await ctx.db
-      .query('accountDiscountRedemptions')
-      .withIndex('by_authorization_state', (q) =>
-        q.eq('authorizationId', record._id).eq('state', 'reserved'),
-      )
-      .first();
-    if (pending) return false;
-    await ctx.db.patch(record._id, { reminderCapturedAt: now });
-    return true;
+    return await captureDueReminder(ctx, authorizationId);
   },
+});
+
+export const captureScheduledPromotionReminder = internalMutation({
+  args: { authorizationId: v.id('accountCommercialAuthorizations') },
+  returns: v.boolean(),
+  handler: async (ctx, { authorizationId }) =>
+    await captureDueReminder(ctx, authorizationId),
 });
 
 export const optInSandboxAccount = mutation({
@@ -586,8 +645,9 @@ export const optInSandboxAccount = mutation({
       );
     }
     const user = await ctx.db.get(account.ownerUserId);
-    const membership = await ctx.db
-      .query('memberships')
+    const membership = await (
+      await queryMemberships(ctx, environment._id)
+    )
       .withIndex('by_environment_account_user', (q) =>
         q
           .eq('environmentId', environment._id)

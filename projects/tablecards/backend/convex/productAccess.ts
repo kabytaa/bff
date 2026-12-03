@@ -445,7 +445,7 @@ export const startCheckout = action({
 });
 
 export const getSandboxCheckoutAvailability = action({
-  args: { accessToken: v.string() },
+  args: { accessToken: v.string(), optOutPromotionKey: v.optional(v.string()) },
   returns: v.object({
     available: v.boolean(),
     offers: v.optional(v.array(v.string())),
@@ -455,17 +455,33 @@ export const getSandboxCheckoutAvailability = action({
         label: v.string(),
         validBefore: v.number(),
         offers: v.array(v.string()),
+        reminder: v.optional(
+          v.union(v.literal('scheduled'), v.literal('opted_out')),
+        ),
       }),
     ),
   }),
   handler: withBffAccountAction(
     tablecardsCustomerAuth,
-    async (_ctx, { accessToken }: { accessToken: string }, auth) => {
+    async (
+      _ctx,
+      {
+        accessToken,
+        optOutPromotionKey,
+      }: { accessToken: string; optOutPromotionKey?: string },
+      auth,
+    ) => {
       if (!isSandboxDevelopmentEnvironment() || auth.role !== 'owner') {
         return { available: false };
       }
       return await billingClient
-        .getAvailability({ contextToken: accessToken }, auth.accountId)
+        .recordAccountReturn(
+          { contextToken: accessToken },
+          {
+            expectedAccountId: auth.accountId,
+            ...(optOutPromotionKey ? { optOutPromotionKey } : {}),
+          },
+        )
         .catch(() => ({ available: false }));
     },
   ),

@@ -76,6 +76,37 @@ function mount(entry = '/settings', developmentControlsEnabled = false) {
 }
 
 describe('Paddle Sandbox purchase entry', () => {
+  it('lets the account owner turn off the returning offer reminder without discarding the offer', async () => {
+    const personalOffer = {
+      key: 'first_order',
+      label: 'Save 50% on your first bill',
+      validBefore: Date.now() + 86_400_000,
+      offers: ['planner_pro'],
+    };
+    mocks.backend.getSandboxCheckoutAvailability
+      .mockResolvedValueOnce({
+        available: true,
+        offers: ['planner_pro'],
+        personalOffer: { ...personalOffer, reminder: 'scheduled' },
+      })
+      .mockResolvedValueOnce({
+        available: true,
+        offers: ['planner_pro'],
+        personalOffer: { ...personalOffer, reminder: 'opted_out' },
+      });
+    mount('/settings', true);
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Turn off offer reminder' }),
+    );
+    expect(await screen.findByText('Offer reminder turned off.')).toBeTruthy();
+    expect(
+      mocks.backend.getSandboxCheckoutAvailability,
+    ).toHaveBeenLastCalledWith('first_order');
+    expect(
+      screen.getByRole('button', { name: 'Use personal offer' }),
+    ).toBeTruthy();
+  });
+
   it('carries a marketing promo link to the configured credit pack quote', async () => {
     mocks.backend.getSandboxCheckoutAvailability.mockResolvedValue({
       available: true,

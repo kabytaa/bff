@@ -4,9 +4,9 @@ Updated: 2026-12-03.
 
 ## Payments development
 
-- [Draft PR #3](https://github.com/kabytaa/bff/pull/3) adds promotion and credit-pack flows, same-subscription changes, refund evidence and the conversation-message cutover to the initial Sandbox integration.
-- Genuine Event Pass and Planner Pro purchases passed using compiled app assets with the hosted development backend and Paddle Sandbox. The [development checkpoint](projects/tablecards/docs/reviews/261203-payments-development.md) records proof and outstanding checks.
-- Updated frontend Workers require a renewed Cloudflare development connection. Identity-table cutover, paid-account simulation isolation and native automatic-renewal proof remain open.
+- [Draft PR #3](https://github.com/kabytaa/bff/pull/3) has genuine development evidence for Event Pass, Planner Pro, public and private promos, prepaid AI credits, the anchored Studio upgrade, a scheduled seat reduction and a partial refund. [Development checkpoint](projects/tablecards/docs/reviews/261203-payments-development.md).
+- All legacy TableCards development conversations migrated. Returning-account offers, renewal notice capture and the membership migration are implemented and tested. Hosted membership activation requires the preflight and parity checks in [the cutover runbook](docs/architecture/261203-account-membership-cutover.md).
+- Updated frontend Workers require a renewed Cloudflare development connection. The physical Business environment rename, paid-account simulation isolation and automatic renewal evidence remain open.
 
 ## Current checkpoint
 

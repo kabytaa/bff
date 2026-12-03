@@ -3,6 +3,7 @@ import {
   BILLING_ORDER_PREVIEW_PATH,
   BILLING_ORDER_STATUS_PATH,
   billingAcceptRequestSchema,
+  billingAccountReturnSchema,
   billingHandoffSchema,
   billingPreviewRequestSchema,
 } from '@bff/contracts';
@@ -252,9 +253,16 @@ async function orderAvailability(ctx: ActionCtx, request: Request) {
         ))
       )
         return fail('UNAUTHENTICATED', 'Trusted Business service is required');
-      const expected = new URL(request.url).searchParams.getAll(
-        'expectedAccountId',
-      );
+      const input =
+        request.method === 'POST'
+          ? parseInput(
+              billingAccountReturnSchema,
+              await readBoundedJson(request),
+            )
+          : undefined;
+      const expected = input
+        ? [input.expectedAccountId]
+        : new URL(request.url).searchParams.getAll('expectedAccountId');
       if (
         expected.length > 1 ||
         (expected[0] !== undefined && expected[0] !== account.accountId)
@@ -271,18 +279,35 @@ async function orderAvailability(ctx: ActionCtx, request: Request) {
         try {
           sandboxConnection(account.environmentKey);
           paddleSandboxClientFromEnvironment(process.env);
-          options = await ctx.runQuery(internal.paymentOrders.available, {
+          const scope = {
             environmentKey: account.environmentKey,
             accountPublicId: account.accountId,
             membershipPublicId: account.membershipId,
             userPublicId: account.sub,
             sessionPublicId: account.sessionId,
             now: Date.now(),
-            includePersonalOffer: expected.length === 1,
-          });
+          };
+          options = input
+            ? await ctx.runMutation(
+                internal.paymentOrders.recordAuthenticatedReturn,
+                {
+                  ...scope,
+                  ...(input.optOutPromotionKey
+                    ? { optOutPromotionKey: input.optOutPromotionKey }
+                    : {}),
+                },
+              )
+            : await ctx.runQuery(internal.paymentOrders.available, {
+                ...scope,
+                includePersonalOffer: expected.length === 1,
+              });
         } catch {
           options = { offers: [] };
         }
+      }
+      if (!input && options.personalOffer) {
+        const { key, label, validBefore, offers } = options.personalOffer;
+        options.personalOffer = { key, label, validBefore, offers };
       }
       return jsonResponse(
         { available: Boolean(options.offers?.length), ...options },
@@ -483,6 +508,11 @@ export function registerPaymentRoutes(http: HttpRouter) {
   http.route({
     path: '/v1/billing/orders/availability',
     method: 'GET',
+    handler: httpAction(orderAvailability),
+  });
+  http.route({
+    path: '/v1/billing/orders/availability',
+    method: 'POST',
     handler: httpAction(orderAvailability),
   });
   http.route({

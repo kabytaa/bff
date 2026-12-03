@@ -1,3 +1,4 @@
+import { queryMemberships } from './lib/membershipStorage';
 import { MAX_ACCOUNT_SEAT_LIMIT } from '@bff/contracts';
 import type { Doc } from './_generated/dataModel';
 import type { QueryCtx, MutationCtx } from './_generated/server';
@@ -25,8 +26,9 @@ export async function testCheckoutAvailable(
     )
     .unique();
   if (grant?.source === 'provider') return false;
-  const members = await ctx.db
-    .query('memberships')
+  const members = await (
+    await queryMemberships(ctx, context.environment._id)
+  )
     .withIndex('by_environment_account_role', (q) =>
       q
         .eq('environmentId', context.environment._id)

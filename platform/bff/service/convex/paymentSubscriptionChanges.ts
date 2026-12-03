@@ -1,3 +1,4 @@
+import { queryMemberships } from './lib/membershipStorage';
 import { makeFunctionReference } from 'convex/server';
 import { v } from 'convex/values';
 
@@ -38,6 +39,7 @@ import {
   maximumDeferredChanges,
   providerRenewalEditLockMs,
   scheduledChangeLeadMs,
+  scheduledChangeRetryMs,
   subscriptionCapabilities,
 } from './lib/subscriptionChanges';
 
@@ -324,8 +326,7 @@ export const authorizedRecoveryTarget = internalQuery({
       return null;
     const [user, membership] = await Promise.all([
       ctx.db.get(account.ownerUserId),
-      ctx.db
-        .query('memberships')
+      (await queryMemberships(ctx, environment._id))
         .withIndex('by_environment_account_user', (q) =>
           q
             .eq('environmentId', environment._id)
@@ -419,7 +420,7 @@ async function scheduledOrder(ctx: Ctx, subscription: Subscription) {
     return fail('CONFLICT', 'The scheduled subscription change needs review');
   if (
     order.subscriptionChange.claim &&
-    order.subscriptionChange.claim.state !== 'terminal'
+    !['ready', 'terminal'].includes(order.subscriptionChange.claim.state)
   )
     return fail('CONFLICT', 'The scheduled change is already being applied');
   return order;
@@ -784,7 +785,7 @@ export const loadDispatch = internalQuery({
 });
 
 export const scheduledUsageTarget = internalQuery({
-  args: { orderId: v.id('accountOrders') },
+  args: { orderId: v.id('accountOrders'), now: v.number() },
   returns: v.union(
     v.null(),
     v.object({
@@ -794,11 +795,15 @@ export const scheduledUsageTarget = internalQuery({
       renewalAt: v.number(),
     }),
   ),
-  handler: async (ctx, { orderId }) => {
+  handler: async (ctx, { orderId, now }) => {
     const order = await ctx.db.get(orderId);
+    const change = order?.subscriptionChange;
     if (
       !order?.subscriptionId ||
-      order.subscriptionChange?.mode !== 'at_renewal' ||
+      change?.mode !== 'at_renewal' ||
+      (change.claim &&
+        (change.claim.state !== 'ready' ||
+          (change.claim.nextAttemptAt ?? 0) > now)) ||
       order.state !== 'accepted'
     )
       return null;
@@ -820,7 +825,7 @@ export const scheduledUsageTarget = internalQuery({
       accountPublicId: account.publicId,
       serviceOrigin,
       environmentKey: environment.key,
-      renewalAt: order.subscriptionChange.renewalAt,
+      renewalAt: change.renewalAt,
     };
   },
 });
@@ -838,7 +843,9 @@ export const scheduledNeedsReview = internalMutation({
     if (
       !order?.subscriptionId ||
       order.subscriptionChange?.mode !== 'at_renewal' ||
-      order.subscriptionChange.claim ||
+      (order.subscriptionChange.claim &&
+        (order.subscriptionChange.claim.state !== 'ready' ||
+          (order.subscriptionChange.claim.nextAttemptAt ?? 0) > args.now)) ||
       order.state !== 'accepted'
     )
       return null;
@@ -852,7 +859,7 @@ export const scheduledNeedsReview = internalMutation({
           key: args.reviewKey,
           fingerprint: order.subscriptionChange.pricingFingerprint,
           state: 'terminal',
-          attemptCount: 0,
+          attemptCount: order.subscriptionChange.claim?.attemptCount ?? 0,
           errorCode: args.code,
         },
       },
@@ -882,7 +889,10 @@ export const claimScheduled = internalMutation({
       !order ||
       !change ||
       change.mode !== 'at_renewal' ||
-      change.claim ||
+      (change.claim &&
+        (change.claim.state !== 'ready' ||
+          (change.claim.nextAttemptAt ?? 0) > args.now)) ||
+      order.state !== 'accepted' ||
       order.funding.state !== 'scheduled' ||
       !order.subscriptionId
     )
@@ -938,7 +948,7 @@ export const claimScheduled = internalMutation({
           key: args.commandKey,
           fingerprint: change.pricingFingerprint,
           state: 'dispatching',
-          attemptCount: 1,
+          attemptCount: (change.claim?.attemptCount ?? 0) + 1,
           claimedAt: args.now,
         },
       },
@@ -952,9 +962,108 @@ export const claimScheduled = internalMutation({
   },
 });
 
+type ScheduledDispatchFence = {
+  orderId: Id<'accountOrders'>;
+  commandKey: string;
+  subscriptionRevision: number;
+  now: number;
+};
+
+const scheduledDispatchFence = {
+  orderId: v.id('accountOrders'),
+  commandKey: v.string(),
+  subscriptionRevision: v.number(),
+  now: v.number(),
+};
+
+async function claimedScheduledOrder(ctx: Ctx, args: ScheduledDispatchFence) {
+  const order = await ctx.db.get(args.orderId);
+  const change = order?.subscriptionChange;
+  const claim = change?.claim;
+  if (
+    !order?.subscriptionId ||
+    order.state !== 'accepted' ||
+    order.funding.state !== 'scheduled' ||
+    change?.mode !== 'at_renewal' ||
+    claim?.key !== args.commandKey ||
+    claim.state !== 'dispatching'
+  )
+    return null;
+  const subscription = await ctx.db.get(order.subscriptionId);
+  if (
+    !subscription ||
+    subscription.environmentId !== order.environmentId ||
+    subscription.accountId !== order.accountId ||
+    subscription.contextKey !== order.contextKey ||
+    subscription.activeChangeOrderId !== order._id ||
+    subscription.scheduledChangeOrderId !== order._id ||
+    subscription.revision !== args.subscriptionRevision ||
+    subscription.paidThroughAt !== change.renewalAt
+  )
+    return null;
+  return { order, subscription, change, claim };
+}
+
+export const canDispatchScheduled = internalQuery({
+  args: scheduledDispatchFence,
+  returns: v.boolean(),
+  handler: async (ctx, args) => {
+    const found = await claimedScheduledOrder(ctx, args);
+    return (
+      !!found &&
+      stillEditable(
+        { ...found.subscription, activeChangeOrderId: undefined },
+        args.now,
+      )
+    );
+  },
+});
+
+// The caller only uses this transition when a temporary read failed before
+// dispatch. Unknown results of the actual provider update are never rearmed.
+export const retryScheduledPreflight = internalMutation({
+  args: scheduledDispatchFence,
+  returns: v.boolean(),
+  handler: async (ctx, args) => {
+    const found = await claimedScheduledOrder(ctx, args);
+    if (!found) return false;
+    const { order, subscription, change, claim } = found;
+    const nextAttemptAt = args.now + scheduledChangeRetryMs;
+    const retry = stillEditable(
+      { ...subscription, activeChangeOrderId: undefined },
+      nextAttemptAt,
+    );
+    await ctx.db.patch(order._id, {
+      state: retry ? 'accepted' : 'reconciling',
+      subscriptionChange: {
+        ...change,
+        claim: {
+          ...claim,
+          state: retry ? 'ready' : 'terminal',
+          nextAttemptAt: retry ? nextAttemptAt : undefined,
+          errorCode: retry
+            ? 'provider_preflight_unavailable'
+            : 'provider_preflight_retry_window_closed',
+        },
+      },
+      updatedAt: args.now,
+    });
+    await ctx.db.patch(subscription._id, {
+      activeChangeOrderId: undefined,
+      updatedAt: args.now,
+    });
+    if (retry)
+      await ctx.scheduler.runAt(nextAttemptAt, schedule, {
+        orderId: order._id,
+      });
+    return true;
+  },
+});
+
 export const noteDispatch = internalMutation({
   args: {
     orderId: v.id('accountOrders'),
+    commandKey: v.string(),
     result: v.union(v.literal('unknown'), v.literal('rejected')),
     code: v.string(),
     now: v.number(),
@@ -966,7 +1075,7 @@ export const noteDispatch = internalMutation({
     if (
       !order ||
       !order.subscriptionId ||
-      !change?.claim ||
+      change?.claim?.key !== args.commandKey ||
       change.claim.state !== 'dispatching'
     )
       return null;

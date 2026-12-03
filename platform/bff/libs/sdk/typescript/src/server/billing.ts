@@ -7,6 +7,7 @@ import {
   SUBSCRIPTION_CHANGE_STATUS_PATH,
   SUBSCRIPTION_RENEWAL_RECOVERY_PATH,
   billingAvailabilitySchema,
+  billingAccountReturnSchema,
   billingPreviewRequestSchema,
   billingPreviewResponseSchema,
   subscriptionChangeOptionsSchema,
@@ -18,6 +19,7 @@ import {
   subscriptionRenewalRecoverySchema,
   productAccessErrorResponseSchema,
   type BillingAvailability,
+  type BillingAccountReturn,
   type BillingPreviewRequest,
   type BillingPreviewResponse,
   type ProductAccessErrorCode,
@@ -44,6 +46,10 @@ export interface BffBillingClient {
   getAvailability(
     context: BffBillingRequestContext,
     expectedAccountId?: string,
+  ): Promise<BillingAvailability>;
+  recordAccountReturn(
+    context: BffBillingRequestContext,
+    input: BillingAccountReturn,
   ): Promise<BillingAvailability>;
   preview(
     context: BffBillingRequestContext,
@@ -189,6 +195,13 @@ export function createBffBillingClient(
           ? `${BILLING_ORDER_AVAILABILITY_PATH}?${new URLSearchParams({ expectedAccountId })}`
           : BILLING_ORDER_AVAILABILITY_PATH,
         billingAvailabilitySchema,
+      ),
+    recordAccountReturn: (context, input) =>
+      request(
+        context,
+        BILLING_ORDER_AVAILABILITY_PATH,
+        billingAvailabilitySchema,
+        JSON.stringify(billingAccountReturnSchema.parse(input)),
       ),
     preview: (context, input) =>
       request(

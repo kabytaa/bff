@@ -1,3 +1,4 @@
+import { queryMemberships, insertMembership } from './lib/membershipStorage';
 import { z } from 'zod';
 import { v } from 'convex/values';
 
@@ -84,7 +85,7 @@ export async function toAccountSummary(
   ctx: QueryCtx | MutationCtx,
   environment: Doc<'businessEnvironments'>,
   account: Doc<'accounts'>,
-  membership: Doc<'memberships'>,
+  membership: Doc<'memberships' | 'accountMemberships'>,
   user: Doc<'businessUsers'>,
 ) {
   if (!environment.customerAuth) {
@@ -200,7 +201,7 @@ export const createForUser = internalMutation({
       createdAt: args.now,
       updatedAt: args.now,
     });
-    const membershipId = await ctx.db.insert('memberships', {
+    const membershipId = await insertMembership(ctx, {
       environmentId: environment._id,
       accountId,
       userId: user._id,
@@ -284,8 +285,9 @@ export async function applyAccountPolicyOverrides(
   if (!account || !actor) {
     return fail('NOT_FOUND', 'Account membership was not found');
   }
-  const actorMembership = await ctx.db
-    .query('memberships')
+  const actorMembership = await (
+    await queryMemberships(ctx, environment._id)
+  )
     .withIndex('by_environment_account_user', (query) =>
       query
         .eq('environmentId', environment._id)
@@ -315,8 +317,9 @@ export async function applyAccountPolicyOverrides(
     policyOverrides.adminRoleEnabled ??
     environment.customerAuth.accountDefaults.adminRoleEnabled;
   if (!effectiveAdminRoleEnabled) {
-    const existingAdmin = await ctx.db
-      .query('memberships')
+    const existingAdmin = await (
+      await queryMemberships(ctx, environment._id)
+    )
       .withIndex('by_environment_account_role', (query) =>
         query
           .eq('environmentId', environment._id)
@@ -410,8 +413,9 @@ export const rename = internalMutation({
       )
       .unique();
     if (!account || !actor) return fail('NOT_FOUND', 'Workspace was not found');
-    const membership = await ctx.db
-      .query('memberships')
+    const membership = await (
+      await queryMemberships(ctx, environment._id)
+    )
       .withIndex('by_environment_account_user', (q) =>
         q
           .eq('environmentId', environment._id)

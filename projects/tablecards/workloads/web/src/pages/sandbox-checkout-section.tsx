@@ -29,6 +29,8 @@ export function SandboxCheckoutSection({
   const [projectId, setProjectId] = useState('');
   const [opening, setOpening] = useState<SandboxCheckoutOffer | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [disablingReminder, setDisablingReminder] = useState(false);
+  const [disabledReminderFor, setDisabledReminderFor] = useState<string>();
   const [promotionCode, setPromotionCode] = useState(
     linkedPromotion?.kind === 'code' ? linkedPromotion.value : '',
   );
@@ -52,6 +54,30 @@ export function SandboxCheckoutSection({
     privatePromotion?.kind === 'personal' && personalOffer
       ? configured.filter((offer) => personalOffer.offers.includes(offer))
       : configured;
+  async function disableOfferReminder(key: string) {
+    setDisablingReminder(true);
+    setError(null);
+    const signal = lifetime.current?.signal;
+    try {
+      const state = await backend.getSandboxCheckoutAvailability(key);
+      if (signal?.aborted) return;
+      if (!state.available || state.personalOffer?.reminder === 'scheduled') {
+        setError('The offer reminder could not be turned off. Try again.');
+        return;
+      }
+      setDisabledReminderFor(key);
+    } catch (caught) {
+      if (!signal?.aborted)
+        setError(
+          safeProductMessage(
+            caught,
+            'The offer reminder could not be turned off. Try again.',
+          ),
+        );
+    } finally {
+      if (!signal?.aborted) setDisablingReminder(false);
+    }
+  }
   async function open(offer: SandboxCheckoutOffer) {
     const signal = lifetime.current?.signal;
     if (!signal || signal.aborted || checkoutStarted.current) return;
@@ -124,6 +150,21 @@ export function SandboxCheckoutSection({
           >
             Use personal offer
           </button>
+          {personalOffer.reminder === 'opted_out' ||
+          disabledReminderFor === personalOffer.key ? (
+            <p role="status">Offer reminder turned off.</p>
+          ) : personalOffer.reminder === 'scheduled' ? (
+            <button
+              type="button"
+              className="text-link"
+              disabled={disablingReminder || opening !== null}
+              onClick={() => void disableOfferReminder(personalOffer.key)}
+            >
+              {disablingReminder
+                ? 'Turning off reminder…'
+                : 'Turn off offer reminder'}
+            </button>
+          ) : null}
         </div>
       ) : null}
       <div className="workspace-name-form">

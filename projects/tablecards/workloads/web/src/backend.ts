@@ -227,7 +227,7 @@ const startCheckoutRef = makeFunctionReference<
 >('productAccess:startCheckout');
 const sandboxCheckoutAvailabilityRef = makeFunctionReference<
   'action',
-  { accessToken: string },
+  { accessToken: string; optOutPromotionKey?: string },
   BillingAvailability
 >('productAccess:getSandboxCheckoutAvailability');
 const subscriptionOptionsRef = makeFunctionReference<
@@ -467,7 +467,9 @@ export interface TableCardsBackend {
     offerKey: OfferId,
     idempotencyKey: string,
   ): Promise<{ readonly checkoutUrl: string }>;
-  getSandboxCheckoutAvailability(): Promise<BillingAvailability>;
+  getSandboxCheckoutAvailability(
+    optOutPromotionKey?: string,
+  ): Promise<BillingAvailability>;
   subscriptionChanges?: {
     options(): Promise<SubscriptionChangeOptions>;
     preview(selection: SubscriptionSelection): Promise<SubscriptionPreview>;
@@ -823,9 +825,10 @@ export function createTableCardsBackend(
       });
       return { checkoutUrl: result.checkoutUrl };
     },
-    async getSandboxCheckoutAvailability() {
+    async getSandboxCheckoutAvailability(optOutPromotionKey) {
       return await convex.action(sandboxCheckoutAvailabilityRef, {
         accessToken: await requireToken(auth),
+        ...(optOutPromotionKey ? { optOutPromotionKey } : {}),
       });
     },
     subscriptionChanges: {

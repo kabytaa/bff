@@ -109,19 +109,29 @@ restored.
 
 ## Genuine Sandbox browser checks
 
-The designated synthetic Event Pass buyer completed Paddle checkout. BFF
-verified collection through its signed platform webhook and transaction
-lookup. Back in the real TableCards editor, the buyer selected and saved a
-premium design on the funded project.
+On December 3, 2026, the app used the hosted development Convex services,
+synthetic development accounts and Paddle Sandbox. The browser loaded
+compiled TableCards and shared billing assets locally. The Cloudflare Worker
+deployment remains an independent gate.
 
-A separate synthetic Planner Pro buyer completed the monthly checkout.
-Verified lookup confirmed collection, and the same workspace showed Planner Pro
-and ten funded AI batches. The initial payment and active subscription are
-verified. Its automatic renewal is pending the native provider cycle.
+| Journey | Verified result |
+| --- | --- |
+| Event Pass | Paddle collected $5.44 including test tax. The signed platform event and transaction lookup verified payment. The selected project saved a premium design. |
+| Planner Pro | Paddle collected $9.80 including test tax and activated the monthly subscription. TableCards showed account-wide Planner Pro access and ten AI batches. |
+| Public promotion | Event Pass showed $2.50 savings and a $2.72 total. Paddle collected the same amount, and the funded project saved a premium design. |
+| Account-bound private link | Planner Pro showed 50% off the first bill, with ordinary pricing described for the next renewal. Paddle collected $4.90 and TableCards showed the subscription. |
+| Prepaid AI pack | Paddle collected $2.18. After a product-access fix, reopening the same paid account showed fifteen batches and the existing Planner Pro plan. No second pack was purchased. |
+| Studio upgrade | A prorated $17.41 Sandbox payment upgraded the existing subscription to Studio with two extra seats. TableCards showed seven seats and the updated AI balance. The native subscription ID and January 3 renewal date stayed the same. |
+| Scheduled seat reduction | Scheduling removal of the two extra seats left current capacity at seven. The next-bill quote showed zero due now, and the payment count stayed unchanged. |
+| Partial refund | One $1 adjustment against the original Event Pass payment reached Paddle’s approved state. BFF linked the successful operator operation to the adjustment on that payment and retained the fulfilled order. |
+| Phone-sized account settings | The authenticated offer and promo-code controls fit the 390-pixel viewport. |
 
-These proofs used compiled application assets in an isolated browser. The
-narrated recordings show the real app and provider screens. They cover
-test-card entry during payment.
+The initial automatic-renewal fixture is waiting for its provider cycle.
+Scheduled execution at renewal, exact automatic renewal funding, recurring
+three-month promotions, and payment recovery authority still have separate
+proof obligations. The public and private promotion tests above use
+single-order or first-bill discounts. Provider-dependent cap shapes remain
+gated. The recorded browser journeys cover test-card entry.
 
 ## Refund approval and payment evidence
 

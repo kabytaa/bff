@@ -385,6 +385,8 @@ test.describe('Studio accounts and teams', () => {
   test('US-13–18 cover invitations, roles, accounts and ownership transfer', async ({
     browser,
   }, testInfo) => {
+    // This hosted journey completes login, invitation and transfer across two browsers.
+    test.setTimeout(5 * 60 * 1_000);
     const ownerPersona = uniquePersona('studio-owner', testInfo.project.name);
     const memberPersona = uniquePersona('studio-member', testInfo.project.name);
     const contextOptions =

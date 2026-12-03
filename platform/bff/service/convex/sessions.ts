@@ -342,7 +342,7 @@ export const issueContext = internalMutation({
     }
 
     let account: Doc<'accounts'> | null;
-    let membership: Doc<'memberships'> | null;
+    let membership: Doc<'memberships' | 'accountMemberships'> | null;
     if (accountPublicId === undefined) {
       const [onlyMembership] = memberships;
       if (!onlyMembership) {

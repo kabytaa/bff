@@ -22,12 +22,21 @@ export const billingAvailabilitySchema = z
         label: z.string().min(1).max(120),
         validBefore: z.number().int().positive(),
         offers: z.array(productAccessKeySchema).min(1).max(8),
+        reminder: z.enum(['scheduled', 'opted_out']).optional(),
       })
       .strict()
       .optional(),
   })
   .strict();
 export type BillingAvailability = z.infer<typeof billingAvailabilitySchema>;
+
+export const billingAccountReturnSchema = z
+  .object({
+    expectedAccountId: publicIdentifierSchema,
+    optOutPromotionKey: productAccessKeySchema.optional(),
+  })
+  .strict();
+export type BillingAccountReturn = z.infer<typeof billingAccountReturnSchema>;
 
 const billingRevisionSchema = z.number().int().positive();
 const billingTermsVersionSchema = z.string().trim().min(1).max(128);

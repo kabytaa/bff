@@ -1,3 +1,4 @@
+import { queryMemberships } from './lib/membershipStorage';
 import { requiredMessageId } from './lib/messageStorage';
 import {
   assertMessageStorage,
@@ -117,8 +118,9 @@ async function currentBotCustomerFacts(
   const account = await ctx.db.get(conversation.accountId);
   if (!account || account.environmentId !== conversation.environmentId)
     return fail('CONFIGURATION_ERROR', 'Bot account scope mismatch');
-  const membership = await ctx.db
-    .query('memberships')
+  const membership = await (
+    await queryMemberships(ctx, conversation.environmentId)
+  )
     .withIndex('by_environment_account_user', (index) =>
       index
         .eq('environmentId', conversation.environmentId)
@@ -2648,8 +2650,9 @@ export const ingestEvent = internalMutation({
       ]);
       if (!user || !account)
         return fail('FORBIDDEN', 'Event customer scope is not current');
-      const membership = await ctx.db
-        .query('memberships')
+      const membership = await (
+        await queryMemberships(ctx, environment._id)
+      )
         .withIndex('by_environment_account_user', (index) =>
           index
             .eq('environmentId', environment._id)

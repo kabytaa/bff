@@ -1,6 +1,6 @@
 # Conversation message consolidation and development cutover
 
-Created: 2026-12-03. Updated: 2026-12-03. Status: implemented locally; development cutover pending.
+Created: 2026-12-03. Updated: 2026-12-03. Status: TableCards development cutover verified.
 Repository baseline: `5e358aa` development payments checkpoint. The deployed support model at that checkpoint uses `conversationEntries`, `botRuns` and an embedded conversation draft. This record covers the support-message work in the [TableCards payments development build](../../projects/tablecards/docs/reviews/261203-payments-development.md).
 
 ## Native records and behavior
@@ -39,3 +39,5 @@ After activation, automatic rollback is refused. New messages, edits and deliver
 ## Verification
 
 Focused integration coverage exercises native helper generation/replay and client-tool retry, private context filtering, support suggestions, operator-edit freshness, exact human Send, cancellation on new input, mail correlation/feedback and attachment behavior. Dedicated migration tests cover idempotent staging/activation, pre-activation rollback, retained legacy evidence and dual public IDs, queued exact Send retaining its provider key, rejection of active work/foreign references and no inferred provenance. Runtime tests cover an intentional no-reply outcome without a delivery or fabricated answer. Verified locally on 2026-12-03: all 82 focused tests in seven suites passed; BFF TypeScript and scoped support/message ESLint passed. The command was `pnpm exec vitest run --config platform/bff/service/vitest.config.ts operationsMessageMigration.test.ts operationsRuntime.test.ts operations.test.ts operationsVisibility.test.ts operationsHttp.test.ts operationsMailRouting.test.ts`. Parent release evidence owns actual deployment and hosted smoke results.
+
+The TableCards development cutover migrated all 145 legacy conversations on December 3, 2026. A hosted readback found 427 native message rows and no remaining legacy conversations in that environment. No existing delivery was queued or dispatching at preflight. The migration preserved the historical source rows.

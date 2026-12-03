@@ -1,3 +1,4 @@
+import { insertMembership } from './lib/membershipStorage';
 import { effectiveAccountPolicy } from './lib/accountPolicy';
 import { z } from 'zod';
 import {
@@ -506,7 +507,7 @@ export const accept = internalMutation({
       return fail('CONFIGURATION_ERROR', 'Invitation counters are invalid');
     }
 
-    const membershipId = await ctx.db.insert('memberships', {
+    const membershipId = await insertMembership(ctx, {
       environmentId: environment._id,
       accountId: account._id,
       userId: user._id,

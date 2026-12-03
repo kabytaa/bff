@@ -16,6 +16,7 @@ type Line = PaddleSubscriptionChangeTransaction['lines'][number];
 
 export const providerRenewalEditLockMs = 30 * 60_000;
 export const scheduledChangeLeadMs = 45 * 60_000;
+export const scheduledChangeRetryMs = 60_000;
 export const changeQuoteLifetimeMs = 45_000;
 export const maximumDeferredChanges = 7; // Leave one allocation for the recurring invoice.
 

@@ -1,3 +1,4 @@
+import { queryMemberships, patchMembership } from './lib/membershipStorage';
 import { z } from 'zod';
 import { v } from 'convex/values';
 import { requireTestWorkspaceMember } from './mockCheckout';
@@ -155,8 +156,9 @@ async function requireTransferActors(
   ) {
     return fail('NOT_FOUND', 'Ownership transfer target was not found');
   }
-  const ownerMembership = await ctx.db
-    .query('memberships')
+  const ownerMembership = await (
+    await queryMemberships(ctx, environment._id)
+  )
     .withIndex('by_environment_account_user', (query) =>
       query
         .eq('environmentId', environment._id)
@@ -570,8 +572,9 @@ export const exchangeProof = internalMutation({
       args.now + TRANSFER_PROOF_TTL_MILLISECONDS,
       transaction.expiresAt,
     );
-    const currentOwnerMembership = await ctx.db
-      .query('memberships')
+    const currentOwnerMembership = await (
+      await queryMemberships(ctx, environment._id)
+    )
       .withIndex('by_environment_account_user', (query) =>
         query
           .eq('environmentId', environment._id)
@@ -705,11 +708,11 @@ export const transfer = internalMutation({
     const previousOwnerRole = policy.adminRoleEnabled
       ? ('admin' as const)
       : ('member' as const);
-    await ctx.db.patch(previousOwnerMembership._id, {
+    await patchMembership(ctx, previousOwnerMembership._id, {
       role: previousOwnerRole,
       updatedAt: args.now,
     });
-    await ctx.db.patch(newOwnerMembership._id, {
+    await patchMembership(ctx, newOwnerMembership._id, {
       role: 'owner',
       updatedAt: args.now,
     });

@@ -1,4 +1,9 @@
 import {
+  queryMemberships,
+  patchMembership,
+  removeMembership,
+} from './lib/membershipStorage';
+import {
   paginationOptsValidator,
   paginationResultValidator,
 } from 'convex/server';
@@ -37,8 +42,9 @@ export async function findMembershipByPublicId(
   environmentId: Id<'businessEnvironments'>,
   publicId: string,
 ) {
-  return await ctx.db
-    .query('memberships')
+  return await (
+    await queryMemberships(ctx, environmentId)
+  )
     .withIndex('by_environment_public_id', (query) =>
       query.eq('environmentId', environmentId).eq('publicId', publicId),
     )
@@ -51,8 +57,9 @@ export async function listMembershipsForUser(
   userId: Id<'businessUsers'>,
   limit: number,
 ) {
-  return await ctx.db
-    .query('memberships')
+  return await (
+    await queryMemberships(ctx, environmentId)
+  )
     .withIndex('by_environment_user_account', (query) =>
       query.eq('environmentId', environmentId).eq('userId', userId),
     )
@@ -65,8 +72,9 @@ export async function findMembershipForAccountUser(
   accountId: Id<'accounts'>,
   userId: Id<'businessUsers'>,
 ) {
-  return await ctx.db
-    .query('memberships')
+  return await (
+    await queryMemberships(ctx, environmentId)
+  )
     .withIndex('by_environment_account_user', (query) =>
       query
         .eq('environmentId', environmentId)
@@ -77,7 +85,7 @@ export async function findMembershipForAccountUser(
 }
 
 export function toMembershipView(
-  membership: Doc<'memberships'>,
+  membership: Doc<'memberships' | 'accountMemberships'>,
   account: Doc<'accounts'>,
   user: Doc<'businessUsers'>,
 ) {
@@ -170,8 +178,9 @@ export const listForAccount = internalQuery({
       accountPublicId,
       actorUserPublicId,
     );
-    const page = await ctx.db
-      .query('memberships')
+    const page = await (
+      await queryMemberships(ctx, context.environment._id)
+    )
       .withIndex('by_environment_account_role', (query) =>
         query
           .eq('environmentId', context.environment._id)
@@ -253,7 +262,10 @@ export const changeRole = internalMutation({
     }
 
     if (target.role !== args.role) {
-      await ctx.db.patch(target._id, { role: args.role, updatedAt: args.now });
+      await patchMembership(ctx, target._id, {
+        role: args.role,
+        updatedAt: args.now,
+      });
       await ctx.db.patch(context.environment._id, {
         accountPolicyStateRevision:
           (context.environment.accountPolicyStateRevision ?? 0) + 1,
@@ -323,7 +335,7 @@ export const remove = internalMutation({
       return fail('CONFIGURATION_ERROR', 'Membership counters are invalid');
     }
 
-    await ctx.db.delete(target._id);
+    await removeMembership(ctx, target._id);
     await ctx.db.patch(targetUser._id, {
       activeMembershipCount: targetUser.activeMembershipCount - 1,
       updatedAt: args.now,

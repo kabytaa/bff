@@ -176,6 +176,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('sends a reminder opt-out with the currently selected workspace auth context', async () => {
+  const { backend, action, switchAccount } = fixture();
+  action.mockResolvedValue({ available: true });
+  switchAccount();
+  await expect(
+    backend.getSandboxCheckoutAvailability('returning_offer'),
+  ).resolves.toEqual({ available: true });
+  const [reference, input] = action.mock.calls[0]!;
+  expect(getFunctionName(reference)).toBe(
+    'productAccess:getSandboxCheckoutAvailability',
+  );
+  expect(input).toEqual({
+    accessToken: 'new-synthetic-context',
+    optOutPromotionKey: 'returning_offer',
+  });
+});
+
 describe('TableCards authenticated browser file adapter', () => {
   it('forwards only the selected reference bytes and MIME type alongside the style request', async () => {
     const { backend, action, query } = fixture();

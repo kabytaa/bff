@@ -1,4 +1,6 @@
+import { queryMemberships } from './lib/membershipStorage';
 import { v } from 'convex/values';
+import { internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
 import {
   internalMutation,
@@ -9,7 +11,9 @@ import {
 import { fail } from './lib/errors';
 import {
   exactPromotionAmount,
+  issueReturningPromotion,
   matchesReservedPromotion,
+  optOutOfPromotionReminder,
   reserveOrderPromotion,
   resolveOrderPromotion,
   updateOrderPromotion,
@@ -81,8 +85,9 @@ export async function requireSandboxOwner(
     if (lane.lane !== 'active' || user.isTestUser !== true) {
       return fail('FORBIDDEN', developmentOwnerRequired);
     }
-    const members = await ctx.db
-      .query('memberships')
+    const members = await (
+      await queryMemberships(ctx, account.environmentId)
+    )
       .withIndex('by_environment_account_role', (q) =>
         q
           .eq('environmentId', account.environmentId)
@@ -145,6 +150,55 @@ const quoteContext = {
   ),
 };
 
+const availableOfferView = v.object({
+  offers: v.array(v.string()),
+  personalOffer: v.optional(
+    v.object({
+      key: v.string(),
+      label: v.string(),
+      validBefore: v.number(),
+      offers: v.array(v.string()),
+      reminder: v.optional(
+        v.union(v.literal('scheduled'), v.literal('opted_out')),
+      ),
+    }),
+  ),
+});
+
+async function availableSandboxOffers(
+  ctx: QueryCtx | MutationCtx,
+  owner: ResolvedAccountContext,
+) {
+  return await ctx.db
+    .query('offerConfigs')
+    .withIndex('by_environment_enabled', (q) =>
+      q.eq('environmentId', owner.environment._id).eq('enabled', true),
+    )
+    .take(16);
+}
+
+async function readAvailability(
+  ctx: QueryCtx | MutationCtx,
+  owner: ResolvedAccountContext,
+  offers: Doc<'offerConfigs'>[],
+  now: number,
+  includePersonalOffer: boolean,
+) {
+  const personalOffer = includePersonalOffer
+    ? await visibleAccountPromotion(
+        ctx,
+        owner.account,
+        owner.user._id,
+        offers,
+        now,
+      )
+    : undefined;
+  return {
+    offers: offers.map((offer) => offer.offerKey),
+    ...(personalOffer ? { personalOffer } : {}),
+  };
+}
+
 export const available = internalQuery({
   args: {
     ...accountContextArgs,
@@ -152,44 +206,63 @@ export const available = internalQuery({
     now: v.number(),
     includePersonalOffer: v.optional(v.boolean()),
   },
-  returns: v.object({
-    offers: v.array(v.string()),
-    personalOffer: v.optional(
-      v.object({
-        key: v.string(),
-        label: v.string(),
-        validBefore: v.number(),
-        offers: v.array(v.string()),
-      }),
-    ),
-  }),
+  returns: availableOfferView,
   handler: async (ctx, args) => {
     try {
       const owner = await resolveAccountContext(ctx, args);
       await verifySession(ctx, owner, args.sessionPublicId, args.now);
       await requireSandboxOwner(ctx, owner, true);
-      const offers = await ctx.db
-        .query('offerConfigs')
-        .withIndex('by_environment_enabled', (q) =>
-          q.eq('environmentId', owner.environment._id).eq('enabled', true),
-        )
-        .take(16);
-      const personalOffer = args.includePersonalOffer
-        ? await visibleAccountPromotion(
-            ctx,
-            owner.account,
-            owner.user._id,
-            offers,
-            args.now,
-          )
-        : undefined;
-      return {
-        offers: offers.map((offer) => offer.offerKey),
-        ...(personalOffer ? { personalOffer } : {}),
-      };
+      const offers = await availableSandboxOffers(ctx, owner);
+      return await readAvailability(
+        ctx,
+        owner,
+        offers,
+        args.now,
+        args.includePersonalOffer === true,
+      );
     } catch {
       return { offers: [] };
     }
+  },
+});
+
+export const recordAuthenticatedReturn = internalMutation({
+  args: {
+    ...accountContextArgs,
+    sessionPublicId: v.string(),
+    now: v.number(),
+    optOutPromotionKey: v.optional(v.string()),
+  },
+  returns: availableOfferView,
+  handler: async (ctx, args) => {
+    const owner = await resolveAccountContext(ctx, args);
+    await verifySession(ctx, owner, args.sessionPublicId, args.now);
+    await requireSandboxOwner(ctx, owner, true);
+    const offers = await availableSandboxOffers(ctx, owner);
+    if (args.optOutPromotionKey) {
+      await optOutOfPromotionReminder(
+        ctx,
+        owner.account,
+        owner.user._id,
+        args.optOutPromotionKey,
+        args.now,
+      );
+    } else {
+      const issued = await issueReturningPromotion(ctx, {
+        account: owner.account,
+        userId: owner.user._id,
+        offers,
+        now: args.now,
+      });
+      if (issued?.reminderDueAt !== undefined) {
+        await ctx.scheduler.runAt(
+          issued.reminderDueAt,
+          internal.paymentSetup.captureScheduledPromotionReminder,
+          { authorizationId: issued.authorizationId },
+        );
+      }
+    }
+    return await readAvailability(ctx, owner, offers, args.now, true);
   },
 });
 
@@ -428,8 +501,7 @@ async function authorizedOrder(
     ctx.db.get(order.accountId),
     ctx.db.get(order.ownerUserId),
     ctx.db.get(order.offerConfigId),
-    ctx.db
-      .query('memberships')
+    (await queryMemberships(ctx, environment._id))
       .withIndex('by_environment_account_user', (q) =>
         q
           .eq('environmentId', environment._id)

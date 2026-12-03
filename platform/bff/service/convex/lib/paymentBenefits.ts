@@ -1,3 +1,4 @@
+import { queryMemberships } from './membershipStorage';
 import { MAX_ACCOUNT_SEAT_LIMIT } from '@bff/contracts';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
@@ -678,8 +679,9 @@ export async function reserveBenefitUnits(
   if (args.expiresAt <= args.now)
     fail('VALIDATION_ERROR', 'The hold must expire in the future');
   const user = await ctx.db.get(args.userId);
-  const membership = await ctx.db
-    .query('memberships')
+  const membership = await (
+    await queryMemberships(ctx, args.environmentId)
+  )
     .withIndex('by_environment_account_user', (q) =>
       q
         .eq('environmentId', args.environmentId)

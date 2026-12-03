@@ -537,9 +537,11 @@ test('review regression: Create shares application navigation, preserves drafts 
   }
   page.once('dialog', (dialog) => void dialog.accept());
   await navigation.getByRole('link', { name: 'Designs', exact: true }).click();
-  await expect(
-    page.getByRole('heading', { name: 'Designs', exact: true }),
-  ).toBeVisible();
+  const designsHeading = page.getByRole('heading', {
+    name: 'Designs',
+    exact: true,
+  });
+  await expect(designsHeading).toBeFocused();
   await expect(
     navigation.getByRole('link', { name: 'Designs', exact: true }),
   ).toHaveAttribute('aria-current', 'page');

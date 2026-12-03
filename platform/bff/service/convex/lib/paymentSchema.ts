@@ -341,6 +341,20 @@ export const paymentTables = {
         occurredAt: number,
         coveredThroughAt: v.optional(number),
         graceEndsAt: v.optional(number),
+        notice: v.optional(
+          v.union(
+            v.object({ state: v.literal('queued'), recipientUserId: userId }),
+            v.object({
+              state: v.literal('captured'),
+              recipientUserId: userId,
+              recipient: key,
+              subject: key,
+              text: key,
+              capturedAt: number,
+            }),
+            v.object({ state: v.literal('suppressed') }),
+          ),
+        ),
       }),
     ),
     effectiveOfferConfigId: offerConfigId,

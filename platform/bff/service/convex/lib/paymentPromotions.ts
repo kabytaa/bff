@@ -3,6 +3,9 @@ import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { findAccessGrant } from '../productAccess';
 import { fail } from './errors';
 
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+
 export type PromotionSelection = {
   kind: 'code' | 'link' | 'personal';
   value: string;
@@ -13,6 +16,166 @@ type PromotionOffer = Pick<
   Doc<'offerConfigs'>,
   'offerKey' | 'cadence' | 'currency'
 >;
+
+export function activeReturningPromotion(
+  ctx: ReadCtx,
+  environmentId: Id<'businessEnvironments'>,
+) {
+  return ctx.db
+    .query('discountConfigs')
+    .withIndex('by_environment_enabled_returning_wait', (q) =>
+      q
+        .eq('environmentId', environmentId)
+        .eq('enabled', true)
+        .gt('returningAccountRule.waitDays', 0),
+    )
+    .unique();
+}
+
+async function accountPromotionClaim(
+  ctx: ReadCtx,
+  account: PromotionAccount,
+  discountKey: string,
+) {
+  return await ctx.db
+    .query('accountCommercialAuthorizations')
+    .withIndex('by_environment_account_context_discount', (q) =>
+      q
+        .eq('environmentId', account.environmentId)
+        .eq('accountId', account._id)
+        .eq('contextKey', 'sandbox')
+        .eq('discountKey', discountKey),
+    )
+    .unique();
+}
+
+function offerMatches(config: Doc<'discountConfigs'>, offer: PromotionOffer) {
+  return (
+    config.offerKeys.includes(offer.offerKey) &&
+    config.appliesTo ===
+      (offer.cadence === 'monthly' ? 'first_bill' : 'this_order') &&
+    (config.amount.kind !== 'fixed' ||
+      config.amount.currency === offer.currency)
+  );
+}
+
+export async function issueReturningPromotion(
+  ctx: MutationCtx,
+  input: {
+    account: Doc<'accounts'>;
+    userId: Id<'businessUsers'>;
+    offers: readonly PromotionOffer[];
+    now: number;
+  },
+) {
+  const { account, userId, offers, now } = input;
+  const config = await activeReturningPromotion(ctx, account.environmentId);
+  const rule = config?.returningAccountRule;
+  if (
+    !config ||
+    !rule ||
+    !config.neverPaidOnly ||
+    config.availability.kind !== 'private' ||
+    now < config.validFrom ||
+    now >= config.validBefore ||
+    now < account.createdAt + rule.waitDays * DAY ||
+    (await accountPromotionClaim(ctx, account, config.discountKey))
+  )
+    return null;
+  const legacy = await findAccessGrant(ctx, account.environmentId, account._id);
+  if (legacy?.source !== 'default' || legacy.offerKey !== 'free') return null;
+  const offer = offers.find((candidate) => offerMatches(config, candidate));
+  if (!offer) return null;
+  try {
+    await assertPromotionEligible(ctx, {
+      config,
+      account,
+      offer,
+      userId,
+      now,
+      authorization: null,
+      issuing: true,
+    });
+  } catch {
+    return null;
+  }
+
+  const validBefore = Math.min(config.validBefore, now + rule.claimDays * DAY);
+  const due = validBefore - (rule.reminderLeadHours ?? 24) * HOUR;
+  const reminderDueAt = due > now ? due : undefined;
+  const authorizationId = await ctx.db.insert(
+    'accountCommercialAuthorizations',
+    {
+      environmentId: account.environmentId,
+      accountId: account._id,
+      contextKey: 'sandbox',
+      discountConfigId: config._id,
+      discountKey: config.discountKey,
+      recipientUserId: userId,
+      issuedAt: now,
+      validBefore,
+      delivery: 'fixture_capture',
+      ...(reminderDueAt ? { reminderDueAt } : {}),
+    },
+  );
+  return { authorizationId, reminderDueAt };
+}
+
+export async function optOutOfPromotionReminder(
+  ctx: MutationCtx,
+  account: PromotionAccount,
+  userId: Id<'businessUsers'>,
+  discountKey: string,
+  now: number,
+) {
+  const authorization = await accountPromotionClaim(ctx, account, discountKey);
+  if (
+    !authorization ||
+    authorization.recipientUserId !== userId ||
+    authorization.delivery !== 'fixture_capture' ||
+    authorization.reminderDueAt === undefined ||
+    authorization.reminderCapturedAt !== undefined ||
+    now >= authorization.validBefore ||
+    authorization.reminderOptedOutAt !== undefined
+  )
+    return;
+  await ctx.db.patch(authorization._id, { reminderOptedOutAt: now });
+}
+
+export async function issuedPromotionActionable(
+  ctx: ReadCtx,
+  config: Doc<'discountConfigs'>,
+  authorization: Doc<'accountCommercialAuthorizations'>,
+  account: PromotionAccount,
+  now: number,
+) {
+  for (const offerKey of config.offerKeys) {
+    const offer = await ctx.db
+      .query('offerConfigs')
+      .withIndex('by_environment_offer_enabled', (q) =>
+        q
+          .eq('environmentId', account.environmentId)
+          .eq('offerKey', offerKey)
+          .eq('enabled', true),
+      )
+      .unique();
+    if (!offer || !offerMatches(config, offer)) continue;
+    try {
+      await assertPromotionEligible(ctx, {
+        config,
+        authorization,
+        account,
+        now,
+        offer,
+        userId: authorization.recipientUserId,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
 const unavailable = () =>
   fail(
     'VALIDATION_ERROR',
@@ -49,6 +212,7 @@ async function assertPromotionEligible(
     userId: Id<'businessUsers'>;
     offer: PromotionOffer;
     now: number;
+    issuing?: boolean;
   },
 ) {
   const { config, authorization, account, userId, offer, now } = input;
@@ -57,12 +221,9 @@ async function assertPromotionEligible(
     !config.enabled ||
     now < config.validFrom ||
     now >= config.validBefore ||
-    config.appliesTo !==
-      (offer.cadence === 'monthly' ? 'first_bill' : 'this_order') ||
-    !config.offerKeys.includes(offer.offerKey) ||
-    (config.amount.kind === 'fixed' &&
-      config.amount.currency !== offer.currency) ||
-    (config.availability.kind === 'private') !== Boolean(authorization)
+    !offerMatches(config, offer) ||
+    (config.availability.kind === 'private') !==
+      Boolean(authorization || input.issuing)
   )
     return unavailable();
   if (authorization) {
@@ -246,14 +407,7 @@ export async function visibleAccountPromotion(
       authorization.validBefore <= now
     )
       continue;
-    const matches = offers.filter(
-      (offer) =>
-        config.offerKeys.includes(offer.offerKey) &&
-        config.appliesTo ===
-          (offer.cadence === 'monthly' ? 'first_bill' : 'this_order') &&
-        (config.amount.kind !== 'fixed' ||
-          config.amount.currency === offer.currency),
-    );
+    const matches = offers.filter((offer) => offerMatches(config, offer));
     const first = matches[0];
     if (!first) continue;
     try {
@@ -270,6 +424,15 @@ export async function visibleAccountPromotion(
         label: config.label,
         validBefore: Math.min(config.validBefore, authorization.validBefore),
         offers: matches.map((offer) => offer.offerKey),
+        ...(authorization.reminderDueAt !== undefined &&
+        authorization.reminderCapturedAt === undefined
+          ? {
+              reminder:
+                authorization.reminderOptedOutAt === undefined
+                  ? ('scheduled' as const)
+                  : ('opted_out' as const),
+            }
+          : {}),
       };
     } catch {
       // This issuance is not currently actionable for the workspace.

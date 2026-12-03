@@ -1,3 +1,8 @@
+import {
+  accountMemberships,
+  membershipIdValidator,
+  membershipStorageValidator,
+} from './lib/membershipSchema';
 import { defineSchema, defineTable } from 'convex/server';
 import { v } from 'convex/values';
 
@@ -35,7 +40,9 @@ export default defineSchema({
   ...paymentTables,
   ...paymentPromotionTables,
   ...messageTables,
+  accountMemberships,
   businessEnvironments: defineTable({
+    membershipStorage: v.optional(membershipStorageValidator),
     key: v.string(),
     businessName: v.string(),
     environmentName: v.string(),
@@ -418,13 +425,19 @@ export default defineSchema({
       v.object({
         sessionId: v.id('businessSessions'),
         accountId: v.id('accounts'),
-        targetMembershipId: v.id('memberships'),
+        targetMembershipId: membershipIdValidator,
+        legacyTargetMembershipId: v.optional(v.id('memberships')),
       }),
     ),
     createdAt: v.number(),
     expiresAt: v.number(),
     cleanupAt: v.number(),
   })
+    .index('by_environment_purpose_created_at', [
+      'environmentId',
+      'purpose',
+      'createdAt',
+    ])
     .index('by_environment_reference', ['environmentId', 'publicReference'])
     .index('by_environment_code_hash', ['environmentId', 'handoffCodeHash'])
     .index('by_development_grant_hash', ['developmentGrantHash'])
@@ -656,7 +669,8 @@ export default defineSchema({
     ),
     expiresAt: v.number(),
     acceptedUserId: v.optional(v.id('businessUsers')),
-    acceptedMembershipId: v.optional(v.id('memberships')),
+    acceptedMembershipId: v.optional(membershipIdValidator),
+    legacyAcceptedMembershipId: v.optional(v.id('memberships')),
     createdAt: v.number(),
     updatedAt: v.number(),
     cleanupAt: v.number(),
@@ -681,8 +695,10 @@ export default defineSchema({
     environmentId: v.id('businessEnvironments'),
     accountId: v.id('accounts'),
     sessionId: v.id('businessSessions'),
-    currentOwnerMembershipId: v.id('memberships'),
-    targetMembershipId: v.id('memberships'),
+    currentOwnerMembershipId: membershipIdValidator,
+    legacyCurrentOwnerMembershipId: v.optional(v.id('memberships')),
+    targetMembershipId: membershipIdValidator,
+    legacyTargetMembershipId: v.optional(v.id('memberships')),
     publicId: v.string(),
     proofHash: v.string(),
     expiresAt: v.number(),
@@ -701,8 +717,10 @@ export default defineSchema({
     proofId: v.id('ownershipTransferProofs'),
     previousOwnerUserId: v.id('businessUsers'),
     newOwnerUserId: v.id('businessUsers'),
-    previousOwnerMembershipId: v.id('memberships'),
-    newOwnerMembershipId: v.id('memberships'),
+    previousOwnerMembershipId: membershipIdValidator,
+    legacyPreviousOwnerMembershipId: v.optional(v.id('memberships')),
+    newOwnerMembershipId: membershipIdValidator,
+    legacyNewOwnerMembershipId: v.optional(v.id('memberships')),
     accountPublicId: v.string(),
     sessionPublicId: v.string(),
     proofPublicId: v.string(),
