@@ -97,11 +97,14 @@ review.
 The original managed key was recovered from the private server store and
 validated against the Sandbox API. A development-only connection, five
 synthetic price fixtures and a platform webhook destination are configured.
-Amounts on those fixtures support verification and do not change TableCards'
-public offers. TableCards owns offer revisions, selection, quantities and
-eligibility. This implementation binds the approved lines to Paddle price
-IDs. Paddle also supports inline prices and products for custom transactions
-and subscription items. [Paddle non-catalog pricing](https://developer.paddle.com/build/transactions/bill-create-custom-items-prices-products/).
+Amounts on those fixtures support verification and leave TableCards' public
+offers intact. `offerConfigs` holds the versioned TableCards offer, including
+the available items, quantities, terms and benefits. TableCards evaluates
+discount eligibility at quote time. The adapter uses reusable Paddle price IDs
+to verify approved lines at checkout, subscription update and settlement. One
+base price supports many seat quantities and promotions. Paddle also accepts
+inline prices and products for custom transactions and subscription items.
+[Paddle non-catalog pricing](https://developer.paddle.com/build/transactions/bill-create-custom-items-prices-products/).
 
 The browser test can load the compiled TableCards and shared billing bundles
 in an isolated browser while keeping the development sign-in, Convex services,
@@ -128,7 +131,10 @@ deployment remains an independent gate.
 | Scheduled seat reduction | Scheduling removal of the two extra seats left current capacity at seven. The next-bill quote showed zero due now, and the payment count stayed unchanged. |
 | Upgrade after a scheduled reduction | Previewing eight seats left the scheduled reduction intact. Confirming the verified increase replaced it, and TableCards showed eight seats on the same subscription and renewal date. |
 | Partial refund | One $1 adjustment against the original Event Pass payment reached Paddle’s approved state. BFF linked the successful operator operation to the adjustment on that payment and retained the fulfilled order. |
+| Studio Admin card replacement | A Studio Admin selected the paid workspace, confirmed the zero-charge notice, and completed Paddle’s Sandbox form. The form showed no existing card or payment history. The original orders, payments, renewal and access revision matched before and after. |
 | Phone-sized WebKit | In the 390-pixel viewport, a new development Owner completed a genuine Event Pass payment and saved the funded project’s premium design. The authenticated promo-code controls also fit the viewport. |
+| Decline and retry | Paddle declined the first test card. Server readback showed a single unfulfilled order and no collected payment. A valid test card paid the same order, and the funded project saved a premium design. |
+| Card authentication | Paddle Sandbox opened its authentication challenge. Approving it completed collection and the selected project saved a premium design. |
 
 The initial automatic-renewal fixture is waiting for its provider cycle.
 Scheduled execution at renewal, exact automatic renewal funding, recurring
@@ -136,6 +142,31 @@ three-month promotions, and payment recovery authority still have separate
 proof obligations. The public and private promotion tests above use
 single-order or first-bill discounts. Provider-dependent cap shapes remain
 gated. The recorded browser journeys cover test-card entry.
+
+## Hands-on development walkthrough
+
+After the updated development Workers are published, use a designated test
+Owner in a Sandbox-enabled synthetic workspace at
+[TableCards development](https://tablecards-dev.tofler.app). Use only
+[Paddle Sandbox test-card details](https://developer.paddle.com/sdks/sandbox/#test-cards).
+
+The opt-in hosted acceptance test supports an optional `cardScenario` of
+`decline_then_pay` or `authenticate` in a fresh Event Pass fixture manifest.
+Run each case against its own synthetic workspace and project pair.
+
+1. Create a project and open **Account**. Select the project and enter `EVENT50`
+   in the Sandbox checkout section. Review Event Pass, check the savings,
+   complete Sandbox checkout, and save a premium design on the selected project.
+2. In a separate synthetic workspace, buy Planner Pro. Buy the AI Credit Pack
+   using `AI50`. Check that the additional batches appear while Planner Pro
+   remains the current offer.
+3. On the paid workspace, review Studio with two extra seats. Compare **Due
+   now** and the next bill date before confirming. Remove two seats for the
+   next bill and check that current capacity remains seven. Confirm a subsequent
+   increase to eight and verify that it supersedes the pending reduction.
+4. As an eligible Studio Admin, open **Replace payment method**. Verify the
+   zero-charge notice, complete the Paddle Sandbox form, and confirm the next
+   billing date and current access are unchanged.
 
 ## Refund approval and payment evidence
 
@@ -187,3 +218,7 @@ The compatibility suite passed 37 cases on its first pass and skipped the
 two opt-in live-AI cases. The desktop focus case and longer mobile team
 journey both passed on focused recheck after synchronizing keyboard input
 with route focus and giving the multi-user journey more time.
+
+Both hosted development Convex services reported `24bf7ae` for the Admin,
+decline/retry and authentication browser checks. Repository validation passed
+for that deployed revision. [GitHub validation](https://github.com/kabytaa/bff/actions/runs/47207474074).

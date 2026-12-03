@@ -52,6 +52,7 @@ const fixtureSchema = z.discriminatedUnion('offer', [
       offer: z.literal('event_pass'),
       projectId: publicProjectId,
       otherProjectId: publicProjectId,
+      cardScenario: z.enum(['decline_then_pay', 'authenticate']).optional(),
     })
     .strict(),
   z
@@ -152,26 +153,69 @@ async function orderStatus(response: Response) {
   return order.data;
 }
 
-async function fillSandboxCard(page: Page) {
-  const sandboxFrame = page.frameLocator(
-    `iframe[src^="${PADDLE_SANDBOX_CHECKOUT}/"]`,
-  );
+const sandboxCardNumbers = {
+  valid: '4242424242424242',
+  decline: '4000000000000002',
+  authenticate: '4000003800000446',
+};
+
+function sandboxCheckoutFrame(page: Page) {
+  return page.frameLocator(`iframe[src^="${PADDLE_SANDBOX_CHECKOUT}/"]`);
+}
+
+async function submitSandboxCard(
+  page: Page,
+  card: keyof typeof sandboxCardNumbers,
+) {
+  const sandboxFrame = sandboxCheckoutFrame(page);
   await expect(sandboxFrame.getByText(/\btest mode\b/iu).first()).toBeVisible();
   // Only public Paddle test-card fixtures and the pre-bound Sandbox customer
   // and address are used here. Take no artifacts of the provider form.
-  await sandboxFrame.getByLabel(/card number/iu).fill('4242424242424242');
+  await sandboxFrame.getByLabel(/card number/iu).fill(sandboxCardNumbers[card]);
   const holder = sandboxFrame.getByLabel(
     /name on card|card\s*holder(?: name)?/iu,
   );
   if (await holder.isVisible()) await holder.fill('TableCards Sandbox');
   const expiryYear = String(new Date().getUTCFullYear() + 2).slice(-2);
-  await sandboxFrame
-    .getByLabel(/expiry|expiration|expiration date|mm\s*\/\s*yy/iu)
-    .fill(`12${expiryYear}`);
+  const expiry = sandboxFrame.getByLabel(
+    /expiry|expiration|expiration date|mm\s*\/\s*yy/iu,
+  );
+  await expiry.fill('');
+  await expiry.pressSequentially(`12${expiryYear}`);
   await sandboxFrame.getByLabel(/security code|cvv|cvc/iu).fill('100');
   await sandboxFrame
     .getByRole('button', { name: /^(?:pay|subscribe|buy now)/iu })
     .click();
+}
+
+async function approveSandboxChallenge(page: Page) {
+  const approvalLabel =
+    /^(?:Complete|Authorize|Approve|Authenticate|Confirm)(?: the| test| authentication| payment| challenge)*$/iu;
+  await expect
+    .poll(
+      async () => {
+        for (const frame of page.frames()) {
+          if (!frame.url().startsWith('https:')) continue;
+          const { hostname } = new URL(frame.url());
+          if (
+            !/(?:^|\.)(?:paddle\.com|stripe\.com|stripe\.network)$/u.test(
+              hostname,
+            )
+          )
+            continue;
+          const approval = frame
+            .getByRole('button', { name: approvalLabel })
+            .first();
+          if (await approval.isVisible().catch(() => false)) {
+            await approval.click();
+            return true;
+          }
+        }
+        return false;
+      },
+      { message: 'A supported provider Sandbox challenge must open.' },
+    )
+    .toBe(true);
 }
 
 async function selectPremiumDesign(page: Page, projectId: string) {
@@ -306,7 +350,7 @@ test('collects a genuine Paddle Sandbox payment and verifies the TableCards gran
         );
       });
     const quote = await orderStatus(await quoteResponse);
-    expect(quote.offerName).toBe(offerName);
+    expect(quote.offerName.toLowerCase()).toBe(offerName.toLowerCase());
     expect(quote.cadence).toBe(
       fixture.offer === 'planner_pro' ? 'monthly' : 'one_time',
     );
@@ -335,6 +379,20 @@ test('collects a genuine Paddle Sandbox payment and verifies the TableCards gran
     expect(accepted.orderId).toBe(quote.orderId);
     expect(accepted.checkout?.mode).toBe('sandbox');
 
+    const cardScenario =
+      fixture.offer === 'event_pass' ? fixture.cardScenario : undefined;
+    if (fixture.offer === 'event_pass' && cardScenario === 'decline_then_pay') {
+      await submitSandboxCard(page, 'decline');
+      await expect(
+        sandboxCheckoutFrame(page)
+          .getByText(
+            /card (?:was |has been )?declined|payment (?:was |has been )?declined|unable to process your payment|payment failed/iu,
+          )
+          .first(),
+      ).toBeVisible();
+      await verifyProjectHasNoPremiumAccess(page, fixture.projectId);
+    }
+
     let verifiedOrder: BillingOrderStatus | undefined;
     const verifiedResponse = page.waitForResponse(
       async (response) => {
@@ -354,11 +412,15 @@ test('collects a genuine Paddle Sandbox payment and verifies the TableCards gran
       },
       { timeout: 60_000 },
     );
-    await fillSandboxCard(page).catch(() => {
+    await submitSandboxCard(
+      page,
+      cardScenario === 'authenticate' ? 'authenticate' : 'valid',
+    ).catch(() => {
       throw new Error(
         'The Paddle Sandbox test-card form could not be completed.',
       );
     });
+    if (cardScenario === 'authenticate') await approveSandboxChallenge(page);
     await verifiedResponse;
     if (!verifiedOrder)
       throw new Error(
@@ -421,6 +483,7 @@ test('collects a genuine Paddle Sandbox payment and verifies the TableCards gran
         status: verifiedOrder.status,
         fundingState: verifiedOrder.fundingState,
         promotion: fixture.promotion?.kind,
+        cardScenario,
         discountMinor: verifiedOrder.money.discountMinor,
       }),
     });

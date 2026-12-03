@@ -4,8 +4,8 @@ Updated: 2026-12-03.
 
 ## Payments development
 
-- [Draft PR #3](https://github.com/kabytaa/bff/pull/3) has genuine development evidence for Event Pass, Planner Pro, public and private promos, prepaid AI credits, anchored Studio upgrades, a scheduled seat reduction and a partial refund. [Development checkpoint](projects/tablecards/docs/reviews/261203-payments-development.md).
-- All legacy TableCards development conversations migrated. Native account membership is active with matching fingerprints across 876 rows. Returning offers, renewal notice capture and the isolated zero-charge payment-method flow have integration coverage. [Membership cutover](docs/architecture/261203-account-membership-cutover.md).
+- [Draft PR #3](https://github.com/kabytaa/bff/pull/3) has genuine development evidence for Event Pass, Planner Pro, public and private promos, prepaid AI credits, anchored Studio upgrades, a scheduled seat reduction, partial refund, zero-charge Admin card replacement, declined-card recovery and card authentication. [Development checkpoint](projects/tablecards/docs/reviews/261203-payments-development.md).
+- All legacy TableCards development conversations migrated. Native account membership is active with matching fingerprints across 876 rows. Returning offers and renewal notice capture have integration coverage. [Membership cutover](docs/architecture/261203-account-membership-cutover.md).
 - Updated frontend Workers require a renewed Cloudflare development connection. The physical Business environment rename, paid-account simulation isolation and automatic renewal evidence remain open.
 
 ## Current checkpoint
