@@ -26,7 +26,11 @@ for a designated test Owner in an opted-in synthetic workspace. Use
    **Next bill on** before confirming. The account should show seven seats
    with the same renewal date after verification. Review a reduction to
    zero extra seats and confirm it for renewal. The seven current seats
-   remain available through the paid period.
+   remain available through the paid period. Confirm a subsequent increase to
+   eight and verify that it supersedes the pending reduction.
+4. As an eligible Studio Admin, open **Replace payment method**. Verify the
+   zero-charge notice, complete the Paddle Sandbox form, and confirm the next
+   billing date and current access are unchanged.
 
 Each example uses isolated test data and the Sandbox connection. Keep a
 dedicated monthly fixture when collecting actual renewal evidence.
@@ -34,6 +38,9 @@ dedicated monthly fixture when collecting actual renewal evidence.
 For the ordinary regression, run `pnpm test:e2e:tablecards-hosted`.
 The separate `pnpm exec nx run tablecards-e2e:e2e-paddle-sandbox` target uses
 an explicit development-only opt-in and a private owner-scoped fixture manifest.
+Use the optional `cardScenario` value `decline_then_pay` or `authenticate` for
+a fresh Event Pass fixture, with a separate synthetic workspace and project
+pair for each case.
 Its browser records omit provider screenshots, traces, and video. See the
 [fixture preflight](../../e2e/playwright.paddle-sandbox.config.ts).
 
@@ -142,31 +149,6 @@ three-month promotions, and payment recovery authority still have separate
 proof obligations. The public and private promotion tests above use
 single-order or first-bill discounts. Provider-dependent cap shapes remain
 gated. The recorded browser journeys cover test-card entry.
-
-## Hands-on development walkthrough
-
-After the updated development Workers are published, use a designated test
-Owner in a Sandbox-enabled synthetic workspace at
-[TableCards development](https://tablecards-dev.tofler.app). Use only
-[Paddle Sandbox test-card details](https://developer.paddle.com/sdks/sandbox/#test-cards).
-
-The opt-in hosted acceptance test supports an optional `cardScenario` of
-`decline_then_pay` or `authenticate` in a fresh Event Pass fixture manifest.
-Run each case against its own synthetic workspace and project pair.
-
-1. Create a project and open **Account**. Select the project and enter `EVENT50`
-   in the Sandbox checkout section. Review Event Pass, check the savings,
-   complete Sandbox checkout, and save a premium design on the selected project.
-2. In a separate synthetic workspace, buy Planner Pro. Buy the AI Credit Pack
-   using `AI50`. Check that the additional batches appear while Planner Pro
-   remains the current offer.
-3. On the paid workspace, review Studio with two extra seats. Compare **Due
-   now** and the next bill date before confirming. Remove two seats for the
-   next bill and check that current capacity remains seven. Confirm a subsequent
-   increase to eight and verify that it supersedes the pending reduction.
-4. As an eligible Studio Admin, open **Replace payment method**. Verify the
-   zero-charge notice, complete the Paddle Sandbox form, and confirm the next
-   billing date and current access are unchanged.
 
 ## Refund approval and payment evidence
 
