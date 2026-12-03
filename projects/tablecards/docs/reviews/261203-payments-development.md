@@ -113,6 +113,12 @@ base price supports many seat quantities and promotions. Paddle also accepts
 inline prices and products for custom transactions and subscription items.
 [Paddle non-catalog pricing](https://developer.paddle.com/build/transactions/bill-create-custom-items-prices-products/).
 
+A read-only Paddle Sandbox preview confirmed two fully inline cases. The
+one-time quote priced ten extras at $2 and two at $4 for $28 before tax.
+The monthly quote priced a $20 plan and two $3 seats for $26 before tax.
+Both requests supplied their own products and prices. This evidence covers
+provider preview. The shipped adapter still verifies reusable price IDs.
+
 The browser test can load the compiled TableCards and shared billing bundles
 in an isolated browser while keeping the development sign-in, Convex services,
 and hosted Paddle checkout real. This verifies app and provider behavior even
@@ -142,6 +148,7 @@ deployment remains an independent gate.
 | Phone-sized WebKit | In the 390-pixel viewport, a new development Owner completed a genuine Event Pass payment and saved the funded project’s premium design. The authenticated promo-code controls also fit the viewport. |
 | Decline and retry | Paddle declined the first test card. Server readback showed a single unfulfilled order and no collected payment. A valid test card paid the same order, and the funded project saved a premium design. |
 | Card authentication | Paddle Sandbox opened its authentication challenge. Approving it completed collection and the selected project saved a premium design. |
+| Cancellation at period end | A dedicated Planner Pro subscription received a Sandbox provider cancellation scheduled at its paid-through date. BFF recorded the scheduled cancellation and cleared the future renewal with one original payment. The app retained Planner Pro and saved another premium design before cutoff. |
 
 The initial automatic-renewal fixture is waiting for its provider cycle.
 Scheduled execution at renewal, exact automatic renewal funding, recurring
