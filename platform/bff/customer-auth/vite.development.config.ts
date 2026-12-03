@@ -63,6 +63,10 @@ export default mergeConfig(baseConfig, {
             '  ! Content-Security-Policy',
             `  Content-Security-Policy: ${policy}`,
             '',
+            '/billing/payment-method',
+            '  ! Content-Security-Policy',
+            `  Content-Security-Policy: ${policy}`,
+            '',
           ].join('\n'),
         );
       },

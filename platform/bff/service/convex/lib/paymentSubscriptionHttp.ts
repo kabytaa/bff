@@ -41,7 +41,7 @@ import { paddleSubscriptionChangesFromEnvironment } from './paddleSubscriptionCh
 import { paddleSandboxClientFromEnvironment } from './paddle';
 import { makeBillingHandoff, verifyBillingHandoff } from './paymentHandoff';
 
-function qualifier(account: AccountContextClaims) {
+export function qualifier(account: AccountContextClaims) {
   return {
     environmentKey: account.environmentKey,
     accountPublicId: account.accountId,
@@ -97,7 +97,7 @@ function view(
   };
 }
 
-function protectedSubscriptionAction(
+export function protectedSubscriptionAction(
   handler: (
     ctx: ActionCtx,
     request: Request,
@@ -121,7 +121,7 @@ function protectedSubscriptionAction(
   );
 }
 
-function confirmAccount(
+export function confirmAccount(
   account: AccountContextClaims,
   expected: string | null,
 ) {

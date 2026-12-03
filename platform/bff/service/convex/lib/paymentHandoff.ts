@@ -3,6 +3,15 @@ import { fail } from './errors';
 const encode = new TextEncoder();
 const handoffLifetime = 60 * 60 * 1000;
 
+export function billingHandoffExpiration(issuedAt: number) {
+  return issuedAt + handoffLifetime;
+}
+
+export function requireFreshBillingHandoff(expiresAt: number, now: number) {
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= now)
+    return fail('UNAUTHENTICATED', 'Payment link is invalid or expired');
+}
+
 function message(
   environmentKey: string,
   order: string,
@@ -40,7 +49,7 @@ export async function makeBillingHandoff(
   session: string,
   now: number,
 ) {
-  const expiresAt = now + handoffLifetime;
+  const expiresAt = billingHandoffExpiration(now);
   const signature = new Uint8Array(
     await crypto.subtle.sign(
       'HMAC',
@@ -55,25 +64,32 @@ export async function makeBillingHandoff(
   return `${session}.${expiresAt}.${mac}`;
 }
 
-export async function verifyBillingHandoff(
-  environmentKey: string,
-  order: string,
-  proof: string,
-  now: number,
-) {
+export function readUnverifiedBillingHandoffScope(proof: string, now: number) {
   const match = /^([\w-]{12,128})\.(\d{13})\.([\w-]{43})$/u.exec(proof);
   if (!match)
     return fail('UNAUTHENTICATED', 'Payment link is invalid or expired');
   const [, session, expiry, mac] = match;
   const expiresAt = Number(expiry);
-  if (
-    !session ||
-    !mac ||
-    expiresAt <= now ||
-    expiresAt - now > handoffLifetime
-  ) {
+  requireFreshBillingHandoff(expiresAt, now);
+  if (!session || !mac || expiresAt - now > handoffLifetime) {
     return fail('UNAUTHENTICATED', 'Payment link is invalid or expired');
   }
+  return {
+    session: session,
+    expiresAt,
+    issuedAt: expiresAt - handoffLifetime,
+    mac,
+  };
+}
+
+export async function verifyBillingHandoffDetails(
+  environmentKey: string,
+  order: string,
+  proof: string,
+  now: number,
+) {
+  const { session, expiresAt, issuedAt, mac } =
+    readUnverifiedBillingHandoffScope(proof, now);
   const bytes = Uint8Array.from(
     atob(mac.replace(/-/gu, '+').replace(/_/gu, '/') + '='),
     (character) => character.charCodeAt(0),
@@ -87,5 +103,15 @@ export async function verifyBillingHandoff(
     ))
   )
     return fail('UNAUTHENTICATED', 'Payment link is invalid or expired');
-  return session;
+  return { session, issuedAt, expiresAt };
+}
+
+export async function verifyBillingHandoff(
+  environmentKey: string,
+  order: string,
+  proof: string,
+  now: number,
+) {
+  return (await verifyBillingHandoffDetails(environmentKey, order, proof, now))
+    .session;
 }

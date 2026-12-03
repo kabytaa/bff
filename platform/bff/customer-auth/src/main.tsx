@@ -4,6 +4,7 @@ import { parseBillingHandoffFragment } from '@bff/contracts';
 
 import { CustomerAuthApp } from './app';
 import { BillingApp } from './billing';
+import { BillingMethodReplacement } from './billingMethodReplacement';
 import { BillingRecovery } from './billingRecovery';
 import { CheckoutApp } from './checkout';
 import './styles.css';
@@ -15,6 +16,17 @@ const bffSiteUrl = import.meta.env.VITE_BFF_SITE_URL ?? '';
 
 function renderApplication() {
   const { pathname, hash } = window.location;
+  if (__BFF_SANDBOX_BILLING__ && pathname === '/billing/payment-method') {
+    const handoff = parseBillingHandoffFragment(hash);
+    window.history.replaceState(null, '', pathname);
+    return (
+      <BillingMethodReplacement
+        bffSiteUrl={bffSiteUrl}
+        handoff={handoff}
+        clientToken={import.meta.env.VITE_PADDLE_CLIENT_TOKEN ?? ''}
+      />
+    );
+  }
   if (__BFF_SANDBOX_BILLING__ && pathname === '/billing/recovery') {
     const handoff = parseBillingHandoffFragment(hash);
     window.history.replaceState(null, '', pathname);

@@ -17,6 +17,7 @@ import {
   type PaddleTransactionObservation,
 } from './lib/paddle';
 import { fail } from './lib/errors';
+import { paddleMethodReplacementFromEnvironment } from './lib/paddleMethodReplacement';
 import {
   paddleSubscriptionChangesFromEnvironment,
   type PaddleSubscriptionChangeTransaction,
@@ -383,6 +384,36 @@ async function reconcile(ctx: ActionCtx, eventId: Id<'paymentProviderEvents'>) {
     }
   }
   const result = await client.getTransaction(event.providerObjectId);
+  if (
+    (!result.ok ||
+      result.data.origin === 'subscription_payment_method_change') &&
+    !order?.checkout &&
+    (event.kind === 'transaction.completed' ||
+      event.kind === 'transaction.canceled')
+  ) {
+    const observed = await paddleMethodReplacementFromEnvironment(
+      process.env,
+    ).lookup(event.providerObjectId);
+    if (observed.ok) {
+      if (
+        !(await ctx.runMutation(
+          internal.paymentMethodReplacement.noteReplacementObservation,
+          {
+            eventId,
+            provider: event.provider,
+            observation: observed.data,
+            now: Date.now(),
+          },
+        ))
+      )
+        await note('unmatched');
+      return;
+    }
+    if (result.ok) {
+      await note('provider_evidence_invalid');
+      return;
+    }
+  }
   if (!result.ok) {
     await note('provider_unavailable');
     return;

@@ -70,20 +70,34 @@ export async function requireSandboxOwner(
   context: ResolvedAccountContext,
   requireIntake: boolean,
 ) {
+  return await requireSandboxBillingActor(ctx, context, requireIntake, false);
+}
+
+export async function requireSandboxBillingActor(
+  ctx: MutationCtx | QueryCtx,
+  context: ResolvedAccountContext,
+  requireIntake: boolean,
+  allowAdmin: boolean,
+) {
   const provider = sandboxConnection(context.environment.key);
   const { account, membership, user } = context;
   const lane = account.sandboxBilling;
+  const allowedRole =
+    (membership.role === 'owner' && account.ownerUserId === user._id) ||
+    (allowAdmin && membership.role === 'admin');
+  const denial = allowAdmin
+    ? 'Only a designated Sandbox Owner or Admin can replace the payment method'
+    : developmentOwnerRequired;
   if (
     !lane?.providerBinding ||
-    membership.role !== 'owner' ||
-    account.ownerUserId !== user._id ||
+    !allowedRole ||
     !samePaymentProvider(provider, lane.providerBinding.provider)
   ) {
-    return fail('FORBIDDEN', developmentOwnerRequired);
+    return fail('FORBIDDEN', denial);
   }
   if (requireIntake) {
     if (lane.lane !== 'active' || user.isTestUser !== true) {
-      return fail('FORBIDDEN', developmentOwnerRequired);
+      return fail('FORBIDDEN', denial);
     }
     const members = await (
       await queryMemberships(ctx, account.environmentId)
@@ -98,7 +112,7 @@ export async function requireSandboxOwner(
       members.length > 100 ||
       members.length !== account.activeMembershipCount
     ) {
-      return fail('FORBIDDEN', developmentOwnerRequired);
+      return fail('FORBIDDEN', denial);
     }
     const users = await Promise.all(
       members.map((member) => ctx.db.get(member.userId)),
@@ -110,7 +124,7 @@ export async function requireSandboxOwner(
           member.isTestUser !== true,
       )
     ) {
-      return fail('FORBIDDEN', developmentOwnerRequired);
+      return fail('FORBIDDEN', denial);
     }
   }
   return lane.providerBinding;

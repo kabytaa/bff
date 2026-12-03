@@ -5,10 +5,22 @@ import {
   DEFAULT_ACCOUNT_POLICY,
   DEFAULT_BUSINESS_ACCOUNT_POLICY,
   DEFAULT_SESSION_POLICY,
+  SUBSCRIPTION_METHOD_HANDOFF_PATH,
+  SUBSCRIPTION_METHOD_REPLACEMENT_PATH,
+  parseBillingHandoffFragment,
+  permissionsForRole,
 } from '@bff/contracts';
 import { BACKOFFICE_OPERATOR_EMAILS } from '@bff/static-config';
 import { api, internal } from './_generated/api';
-import { makeBillingHandoff, verifyBillingHandoff } from './lib/paymentHandoff';
+import {
+  readCustomerSigningConfiguration,
+  signCustomerContextToken,
+} from './lib/customerCrypto';
+import {
+  billingHandoffExpiration,
+  makeBillingHandoff,
+  verifyBillingHandoff,
+} from './lib/paymentHandoff';
 import {
   resolveOrderPromotion,
   visibleAccountPromotion,
@@ -294,6 +306,610 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+});
+
+describe('Sandbox payment-method replacement', () => {
+  const replacementId = `txn_${'r'.repeat(26)}`;
+  const iso = (value: number) => new Date(value).toISOString();
+  const issuedAt = now + 31_000;
+  const expiresAt = billingHandoffExpiration(issuedAt);
+
+  async function activeReplacement(role: 'admin' | 'member', migrate = true) {
+    vi.useFakeTimers();
+    vi.setSystemTime(issuedAt);
+    const { t, auth, bind, event, settlement } = await fixture('monthly');
+    await bind();
+    await t.mutation(
+      internal.paymentEvents.settle,
+      settlement(await event('initial')),
+    );
+    const keys = await crypto.subtle.generateKey(
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      true,
+      ['sign', 'verify'],
+    );
+    const keyFields = { kid: 'fixture-signing-key', use: 'sig', alg: 'ES256' };
+    vi.stubEnv(
+      'BFF_CUSTOMER_SIGNING_PRIVATE_JWK',
+      JSON.stringify({
+        ...(await crypto.subtle.exportKey('jwk', keys.privateKey)),
+        ...keyFields,
+      }),
+    );
+    vi.stubEnv(
+      'BFF_CUSTOMER_SIGNING_PUBLIC_JWKS',
+      JSON.stringify({
+        keys: [
+          {
+            ...(await crypto.subtle.exportKey('jwk', keys.publicKey)),
+            ...keyFields,
+          },
+        ],
+      }),
+    );
+    vi.stubEnv('BFF_PADDLE_SANDBOX_HANDOFF_SECRET', 'a'.repeat(43));
+    vi.stubEnv(
+      'BFF_PADDLE_SANDBOX_API_KEY',
+      ['pdl', 'sdbx', 'apikey', 'a'.repeat(26), 'b'.repeat(22), 'ccc'].join(
+        '_',
+      ),
+    );
+
+    const actorSession = `session_checkout_${role}_0001`;
+    const actorHandle = (role === 'admin' ? 'm' : 'n').repeat(43);
+    const actorMembership = `membership_checkout_${role}_0001`;
+    const actorCandidate = await t.mutation(
+      internal.customerAuth.bootstrapCustomer,
+      {
+        environmentKey,
+        provider: 'google',
+        issuer: 'https://accounts.google.com',
+        subject: `sandbox-checkout-${role}`,
+        profile: {
+          verifiedEmail: `fixture-${role}@example.invalid`,
+          displayName: role,
+        },
+        candidates: {
+          userPublicId: `user_checkout_${role}_0001`,
+          accountPublicId: `other_account_checkout_${role}_0001`,
+          membershipPublicId: `other_membership_checkout_${role}_0001`,
+        },
+        now,
+      },
+    );
+    if (actorCandidate.kind !== 'ok')
+      throw new Error('Missing replacement test actor');
+    const userPublicId = actorCandidate.customer.user.id;
+    const subscription = await t.run(async (ctx) => {
+      const users = await ctx.db.query('businessUsers').collect();
+      const user = users.find(
+        (candidate) => candidate.publicId === userPublicId,
+      );
+      const accounts = await ctx.db.query('accounts').collect();
+      const account = accounts.find(
+        (candidate) => candidate.publicId === auth.accountPublicId,
+      );
+      const existing = await ctx.db.query('accountSubscriptions').first();
+      if (!user || !account || !existing)
+        throw new Error('Missing fixture subscription');
+      await ctx.db.patch(user._id, {
+        isTestUser: true,
+        activeMembershipCount: user.activeMembershipCount + 1,
+      });
+      await ctx.db.patch(account._id, {
+        activeMembershipCount: account.activeMembershipCount + 1,
+      });
+      await ctx.db.insert('memberships', {
+        environmentId: account.environmentId,
+        userId: user._id,
+        accountId: account._id,
+        publicId: actorMembership,
+        role,
+        createdAt: now,
+        updatedAt: now,
+      });
+      await ctx.db.insert('businessSessions', {
+        environmentId: account.environmentId,
+        userId: user._id,
+        publicId: actorSession,
+        handleHash: actorHandle,
+        provider: 'development',
+        providerAuthenticatedAt: now,
+        createdAt: now,
+        lastSeenAt: now,
+        idleExpiresAt: now + day,
+        absoluteExpiresAt: now + day,
+        cleanupAt: now + day,
+      });
+      return existing;
+    });
+    if (migrate) {
+      vi.stubEnv('BFF_DEVELOPMENT_OPERATOR_WORK_ENABLED', 'enabled');
+      const staged = await t.mutation(internal.membershipMigration.stage, {
+        environmentKey,
+      });
+      await t.mutation(internal.membershipMigration.activate, {
+        environmentKey,
+        expectedFingerprint: staged.fingerprint,
+      });
+    }
+    const purpose = `payment-method:${auth.accountPublicId}:${actorMembership}:${subscription.publicId}:${subscription.revision}`;
+    const consent = (timestamp: number, session = actorSession) =>
+      makeBillingHandoff(environmentKey, purpose, session, timestamp);
+    const read = async (
+      method: 'GET' | 'POST',
+      proof: string,
+      accountId = auth.accountPublicId,
+    ) =>
+      t.fetch(`${SUBSCRIPTION_METHOD_HANDOFF_PATH}?account=${accountId}`, {
+        method,
+        headers: {
+          origin: 'https://auth-dev.tofler.app',
+          authorization: `Bearer ${proof}`,
+          'x-tofler-environment': environmentKey,
+        },
+      });
+    const context = {
+      ...auth,
+      userPublicId,
+      membershipPublicId: actorMembership,
+      sessionPublicId: actorSession,
+      now: issuedAt,
+    };
+    const serviceSecret = 'synthetic-business-service-for-method-replacement';
+    vi.stubEnv(
+      'BFF_CHECKOUT_SERVICE_SECRETS_JSON',
+      JSON.stringify({ [environmentKey]: serviceSecret }),
+    );
+    const timestamp = Math.floor(issuedAt / 1000);
+    const token = await signCustomerContextToken(
+      readCustomerSigningConfiguration(),
+      {
+        contextType: 'account',
+        environmentKey,
+        accountPublicId: auth.accountPublicId,
+        membershipPublicId: actorMembership,
+        userPublicId,
+        sessionPublicId: actorSession,
+        tokenPublicId: 'token_method_replacement_fixture',
+        role,
+        permissions: permissionsForRole(role),
+        authorizedAt: timestamp,
+        expiresAt: timestamp + 60,
+      },
+    );
+    const launch = async (
+      trusted: boolean,
+      expectedAccountId = auth.accountPublicId,
+    ) =>
+      t.fetch(
+        `${SUBSCRIPTION_METHOD_REPLACEMENT_PATH}?expectedAccountId=${expectedAccountId}`,
+        {
+          headers: {
+            authorization: `Bearer ${token}`,
+            'x-tofler-environment': environmentKey,
+            ...(trusted
+              ? { 'x-tofler-service-authorization': `Bearer ${serviceSecret}` }
+              : {}),
+          },
+        },
+      );
+    return {
+      t,
+      event,
+      context,
+      subscription,
+      consent,
+      read,
+      launch,
+      actorMembership,
+      actorHandle,
+      auth,
+    };
+  }
+
+  it('issues active and restricted Sandbox Admin sessions from the effective Studio benefits', async () => {
+    const { t, subscription, actorHandle, auth } =
+      await activeReplacement('admin');
+    await t.run(async (ctx) => {
+      const environment = await ctx.db.get(subscription.environmentId);
+      if (!environment?.customerAuth) throw new Error('Missing fixture auth');
+      await ctx.db.patch(environment._id, {
+        customerAuth: {
+          ...environment.customerAuth,
+          accountPolicy: {
+            ...environment.customerAuth.accountPolicy,
+            maxAccountMembershipsPerUser: 2,
+          },
+        },
+      });
+      for (const [key, behavior, quantity] of [
+        ['team_access', 'permission', 1],
+        ['collaboration_seats', 'capacity', 5],
+      ] as const) {
+        await ctx.db.insert('accountBenefits', {
+          environmentId: subscription.environmentId,
+          accountId: subscription.accountId,
+          contextKey: 'sandbox',
+          effectKey: `studio-fixture:${key}`,
+          scope: { kind: 'account' },
+          scopeKey: 'account',
+          source: {
+            kind: 'order',
+            orderId: subscription.initialOrderId,
+            itemKey: 'studio',
+            occurrenceKey: 'fixture-studio',
+          },
+          capability: { key, behavior },
+          quantity,
+          priority: 0,
+          effectiveAt: subscription.periodStartAt,
+          expiresAt: subscription.paidThroughAt,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+    });
+    const extendSession = () =>
+      t.run(async (ctx) => {
+        const session = await ctx.db
+          .query('businessSessions')
+          .withIndex('by_handle_hash', (q) => q.eq('handleHash', actorHandle))
+          .unique();
+        if (!session) throw new Error('Missing fixture session');
+        await ctx.db.patch(session._id, {
+          absoluteExpiresAt: subscription.paidThroughAt + day,
+          idleExpiresAt: subscription.paidThroughAt + day,
+          cleanupAt: subscription.paidThroughAt + day,
+        });
+      });
+    const issue = (at: number) =>
+      t.mutation(internal.sessions.issueContext, {
+        environmentKey,
+        handleHash: actorHandle,
+        accountPublicId: auth.accountPublicId,
+        tokenPublicId: 'token_sandbox_admin_check',
+        now: at,
+      });
+    await extendSession();
+    await expect(issue(issuedAt)).resolves.toMatchObject({
+      kind: 'authorized',
+      issuance: { role: 'admin', accountPublicId: auth.accountPublicId },
+    });
+    await extendSession();
+    await expect(issue(subscription.paidThroughAt)).resolves.toMatchObject({
+      kind: 'authorized',
+      issuance: { role: 'admin', accountPublicId: auth.accountPublicId },
+    });
+  });
+
+  it('refuses a legacy Admin proof after demotion in native membership storage', async () => {
+    const { t, subscription, consent, read, actorMembership } =
+      await activeReplacement('admin', false);
+    const proof = await consent(issuedAt);
+    vi.stubEnv('BFF_DEVELOPMENT_OPERATOR_WORK_ENABLED', 'enabled');
+    const staged = await t.mutation(internal.membershipMigration.stage, {
+      environmentKey,
+    });
+    await t.mutation(internal.membershipMigration.activate, {
+      environmentKey,
+      expectedFingerprint: staged.fingerprint,
+    });
+    await t.run(async (ctx) => {
+      const current = await ctx.db
+        .query('accountMemberships')
+        .filter((q) => q.eq(q.field('publicId'), actorMembership))
+        .unique();
+      const retired = await ctx.db
+        .query('memberships')
+        .filter((q) => q.eq(q.field('publicId'), actorMembership))
+        .unique();
+      if (!current || retired?.role !== 'admin')
+        throw new Error('Legacy Admin evidence is missing');
+      await ctx.db.patch(current._id, { role: 'member' });
+    });
+    const provider = remote(subscription);
+    expect((await read('POST', proof)).status).toBe(403);
+    expect(provider.fetcher).not.toHaveBeenCalled();
+  });
+
+  function remote(
+    subscription: Awaited<ReturnType<typeof activeReplacement>>['subscription'],
+  ) {
+    const starts = iso(subscription.periodStartAt);
+    const ends = iso(subscription.paidThroughAt);
+    const providerSubscription = {
+      id: subscription.providerSubscriptionId,
+      customer_id: binding.customerId,
+      address_id: binding.addressId,
+      status: 'active',
+      collection_mode: 'automatic',
+      currency_code: 'USD',
+      billing_cycle: { interval: 'month', frequency: 1 },
+      current_billing_period: { starts_at: starts, ends_at: ends },
+      scheduled_change: null,
+      next_billed_at: ends,
+      updated_at: starts,
+      items: [
+        {
+          quantity: 1,
+          recurring: true,
+          status: 'active',
+          price: {
+            id: fixturePriceId,
+            unit_price: { amount: '500', currency_code: 'USD' },
+            tax_mode: 'external',
+            billing_cycle: { interval: 'month', frequency: 1 },
+            trial_period: null,
+          },
+        },
+      ],
+    };
+    const transaction = {
+      id: replacementId,
+      subscription_id: subscription.providerSubscriptionId,
+      customer_id: binding.customerId,
+      address_id: binding.addressId,
+      origin: 'subscription_payment_method_change',
+      collection_mode: 'automatic',
+      status: 'ready',
+      currency_code: 'USD',
+      created_at: iso(issuedAt),
+      payments: [],
+      details: {
+        totals: {
+          currency_code: 'USD',
+          subtotal: '0',
+          tax: '0',
+          total: '0',
+          grand_total: '0',
+          balance: '0',
+          credit: '0',
+          credit_to_balance: '0',
+        },
+      },
+    };
+    let allocations = 0;
+    const during: { subscription?: () => void; transaction?: () => void } = {};
+    const fetcher = vi.fn(async (url: string) => {
+      const path = new URL(url).pathname;
+      if (path === `/subscriptions/${subscription.providerSubscriptionId}`) {
+        during.subscription?.();
+        return Response.json({ data: providerSubscription });
+      }
+      if (path.endsWith('/update-payment-method-transaction')) {
+        allocations += 1;
+        return Response.json({ data: transaction });
+      }
+      if (path === `/transactions/${replacementId}`) {
+        during.transaction?.();
+        return Response.json({ data: transaction });
+      }
+      throw new Error('Unexpected mocked provider call');
+    });
+    vi.stubGlobal('fetch', fetcher);
+    return {
+      providerSubscription,
+      transaction,
+      during,
+      fetcher,
+      allocations: () => allocations,
+    };
+  }
+
+  it('lets an Admin confirm once while keeping orders, payments and benefits unchanged', async () => {
+    const { t, context, subscription, read, event, launch } =
+      await activeReplacement('admin');
+    const paddle = remote(subscription);
+    expect((await launch(false)).status).toBe(401);
+    expect((await launch(true, 'account_other_workspace_1')).status).toBe(403);
+    const reply = await launch(true);
+    expect(reply.status).toBe(200);
+    expect(reply.headers.get('cache-control')).toBe('no-store');
+    const { checkoutUrl } = (await reply.json()) as { checkoutUrl: string };
+    const url = new URL(checkoutUrl);
+    expect(url.origin).toBe('https://auth-dev.tofler.app');
+    expect(url.pathname).toBe('/billing/payment-method');
+    expect(url.search).toBe('');
+    const handoff = parseBillingHandoffFragment(url.hash);
+    if (!handoff) throw new Error('Missing fixture handoff');
+    const proof = handoff.proof;
+    const countBusinessRecords = () =>
+      t.run(async (ctx) => [
+        (await ctx.db.query('accountOrders').collect()).length,
+        (await ctx.db.query('accountPayments').collect()).length,
+        (await ctx.db.query('accountBenefits').collect()).length,
+      ]);
+    const before = await countBusinessRecords();
+    await expect(
+      t.query(internal.paymentMethodReplacement.authorizeLaunch, context),
+    ).resolves.toMatchObject({ _id: subscription._id });
+    expect(await (await read('GET', proof)).json()).toEqual({
+      state: 'available',
+    });
+    expect(paddle.fetcher).not.toHaveBeenCalled();
+    const responses = await Promise.all([
+      read('POST', proof),
+      read('POST', proof),
+    ]);
+    const views = await Promise.all(
+      responses.map((response) => response.json()),
+    );
+    expect(views).toContainEqual({
+      state: 'ready',
+      dueMinor: 0,
+      providerTransactionId: replacementId,
+    });
+    expect(paddle.allocations()).toBe(1);
+    paddle.transaction.status = 'completed';
+    const receiptId = await event(
+      'method_complete',
+      'transaction.completed',
+      replacementId,
+      issuedAt,
+    );
+    await t.action(internal.paymentReconciliation.run, { eventId: receiptId });
+    expect(await t.run((ctx) => ctx.db.get(receiptId))).toMatchObject({
+      state: 'processed',
+    });
+    expect(await (await read('POST', proof)).json()).toEqual({
+      state: 'completed',
+    });
+    expect(paddle.allocations()).toBe(1);
+    expect(await countBusinessRecords()).toEqual(before);
+  });
+
+  it('refuses a Member before provider allocation even with a correctly signed synthetic handoff', async () => {
+    const { t, context, consent, read, subscription, launch } =
+      await activeReplacement('member');
+    const paddle = remote(subscription);
+    expect((await launch(true)).status).toBe(403);
+    await expect(
+      t.query(internal.paymentMethodReplacement.authorizeLaunch, context),
+    ).rejects.toThrow('Only a designated Sandbox Owner or Admin');
+    const response = await read('POST', await consent(issuedAt));
+    expect(response.status).toBe(403);
+    expect(paddle.fetcher).not.toHaveBeenCalled();
+  });
+
+  it('leaves past-due collection to Owner recovery and never allocates a replacement for it', async () => {
+    const { consent, read, subscription } = await activeReplacement('admin');
+    const paddle = remote(subscription);
+    paddle.providerSubscription.status = 'past_due';
+    expect(await (await read('POST', await consent(issuedAt))).json()).toEqual({
+      state: 'review',
+    });
+    expect(paddle.allocations()).toBe(0);
+  });
+
+  it('refuses to dispatch when the proof expires during the active subscription read', async () => {
+    const { t, consent, read, subscription } = await activeReplacement('admin');
+    const paddle = remote(subscription);
+    paddle.during.subscription = () => vi.setSystemTime(expiresAt);
+    const response = await read('POST', await consent(issuedAt));
+    expect(response.status).toBe(401);
+    expect(await response.text()).not.toContain(replacementId);
+    expect(paddle.allocations()).toBe(0);
+    expect(
+      (await t.run((ctx) => ctx.db.get(subscription._id)))
+        ?.paymentMethodReplacement,
+    ).toBeUndefined();
+  });
+
+  it('fences expired consent and requires a new same-session confirmation for the already-bound zero transaction', async () => {
+    const { t, context, consent, read, subscription } =
+      await activeReplacement('admin');
+    const paddle = remote(subscription);
+    const old = await consent(issuedAt);
+    paddle.during.transaction = () => vi.setSystemTime(expiresAt);
+    const expired = await read('POST', old);
+    expect(expired.status).toBe(401);
+    expect(await expired.text()).not.toContain(replacementId);
+    const before = (await t.run((ctx) => ctx.db.get(subscription._id)))
+      ?.paymentMethodReplacement;
+    expect(before).toMatchObject({
+      state: 'bound',
+      transactionId: replacementId,
+      consentIssuedAt: issuedAt,
+    });
+    paddle.during.transaction = () => undefined;
+    const newSession = 'session_checkout_admin_other';
+    await t.run(async (ctx) => {
+      const session = await ctx.db
+        .query('businessSessions')
+        .withIndex('by_environment_public_id', (q) =>
+          q
+            .eq('environmentId', subscription.environmentId)
+            .eq('publicId', context.sessionPublicId),
+        )
+        .unique();
+      if (!session) throw new Error('Missing fixture session');
+      await ctx.db.insert('businessSessions', {
+        environmentId: session.environmentId,
+        userId: session.userId,
+        publicId: newSession,
+        handleHash: 'synthetic-new-session',
+        provider: 'development',
+        providerAuthenticatedAt: expiresAt,
+        createdAt: expiresAt,
+        lastSeenAt: expiresAt,
+        idleExpiresAt: expiresAt + day,
+        absoluteExpiresAt: expiresAt + day,
+        cleanupAt: expiresAt + day,
+      });
+    });
+    const fresh = await consent(expiresAt);
+    paddle.fetcher.mockClear();
+    expect((await read('GET', old)).status).toBe(401);
+    expect(await (await read('GET', fresh)).json()).toEqual({
+      state: 'available',
+    });
+    expect(
+      await (await read('POST', await consent(expiresAt, newSession))).json(),
+    ).toEqual({ state: 'review' });
+    expect(paddle.fetcher).not.toHaveBeenCalled();
+
+    paddle.transaction.details.totals.grand_total = '100';
+    expect(await (await read('POST', fresh)).json()).toEqual({
+      state: 'review',
+    });
+    expect(
+      (await t.run((ctx) => ctx.db.get(subscription._id)))
+        ?.paymentMethodReplacement?.claimKey,
+    ).toBe(before?.claimKey);
+    paddle.transaction.details.totals.grand_total = '0';
+    vi.setSystemTime(expiresAt + 1);
+    const concurrent = await consent(expiresAt + 1);
+    const responses = await Promise.all([
+      read('POST', fresh),
+      read('POST', concurrent),
+    ]);
+    const views = await Promise.all(
+      responses.map((response) => response.json()),
+    );
+    expect(views.filter((view) => view.state === 'ready')).toEqual([
+      { state: 'ready', dueMinor: 0, providerTransactionId: replacementId },
+    ]);
+    expect(views).toContainEqual({ state: 'review' });
+    expect((await read('POST', old)).status).toBe(401);
+    expect(paddle.allocations()).toBe(1);
+    const after = (await t.run((ctx) => ctx.db.get(subscription._id)))
+      ?.paymentMethodReplacement;
+    expect(after).toMatchObject({
+      state: 'bound',
+      transactionId: replacementId,
+      claimedAt: before?.claimedAt,
+    });
+    expect(after?.claimKey).not.toBe(before?.claimKey);
+  });
+
+  it.each(['due', 'wrong address'])(
+    'holds an ambiguous allocation when provider returns %s',
+    async (scenario) => {
+      const { t, consent, read, subscription } =
+        await activeReplacement('admin');
+      const paddle = remote(subscription);
+      if (scenario === 'due')
+        paddle.transaction.details.totals.grand_total = '100';
+      else paddle.transaction.address_id = `add_${'z'.repeat(26)}`;
+      const proof = await consent(issuedAt);
+      expect(await (await read('POST', proof)).json()).toEqual({
+        state: 'review',
+      });
+      expect(await (await read('POST', proof)).json()).toEqual({
+        state: 'review',
+      });
+      vi.setSystemTime(expiresAt);
+      expect((await read('POST', proof)).status).toBe(401);
+      expect(
+        await (await read('POST', await consent(expiresAt))).json(),
+      ).toEqual({ state: 'review' });
+      expect(paddle.allocations()).toBe(1);
+      expect(await t.run((ctx) => ctx.db.get(subscription._id))).toMatchObject({
+        paymentMethodReplacement: { state: 'unknown' },
+      });
+    },
+  );
 });
 
 const halfOffMoney = { ...money, discountMinor: 250, totalMinor: 250 };

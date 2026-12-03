@@ -36,6 +36,7 @@ const mocks = vi.hoisted(() => ({
     startCheckout: vi.fn(),
     getSandboxCheckoutAvailability: vi.fn(),
     previewSandboxCheckout: vi.fn(),
+    startPaymentMethodReplacement: vi.fn(),
   },
 }));
 vi.mock('@tofler/bff-auth/react', () => ({ useBffAuth: () => mocks.auth }));
@@ -47,6 +48,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();
   mocks.auth.snapshot.generation = 1;
+  mocks.auth.state.customer.accounts[0]!.membership.role = 'owner';
   mocks.backend.getCurrentAccess.mockResolvedValue({
     offerKey: 'free',
     offerName: 'Free',
@@ -240,6 +242,45 @@ describe('Paddle Sandbox purchase entry', () => {
 });
 
 describe('operation-specific Account recovery', () => {
+  it.each([
+    ['owner', true, true],
+    ['admin', true, true],
+    ['member', true, false],
+    ['admin', false, false],
+  ])(
+    'offers scoped payment-method replacement to %s in development=%s',
+    async (role, development, available) => {
+      mocks.auth.state.customer.accounts[0]!.membership.role = role;
+      mocks.backend.getCurrentAccess.mockResolvedValue({
+        offerKey: 'studio',
+        offerName: 'Studio',
+        source: 'provider',
+        maxActiveProjects: 25,
+      });
+      mocks.backend.startPaymentMethodReplacement.mockResolvedValue({
+        checkoutUrl: '#replace-method',
+      });
+      mount('/settings', development);
+      await screen.findByText('Studio');
+      const button = screen.queryByRole('button', {
+        name: 'Replace payment method',
+      });
+      expect(
+        mocks.backend.startPaymentMethodReplacement,
+      ).not.toHaveBeenCalled();
+      if (!available) {
+        expect(button).toBeNull();
+        return;
+      }
+      if (!button) throw new Error('Replacement button is unavailable');
+      fireEvent.click(button);
+      await waitFor(() => expect(window.location.hash).toBe('#replace-method'));
+      expect(mocks.backend.startPaymentMethodReplacement).toHaveBeenCalledTimes(
+        1,
+      );
+      expect(mocks.backend.startCheckout).not.toHaveBeenCalled();
+    },
+  );
   it('does not start mock checkout for an ineligible user', async () => {
     mocks.backend.getCurrentAccess.mockResolvedValue({
       offerKey: 'free',

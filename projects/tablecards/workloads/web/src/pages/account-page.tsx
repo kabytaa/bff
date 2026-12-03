@@ -32,7 +32,8 @@ export function Component() {
   } | null>(null);
   const [error, setError] = useState<{
     readonly message: string;
-    readonly operation: 'usage' | 'checkout' | 'rename' | 'permission';
+    readonly operation:
+      'usage' | 'checkout' | 'payment-method' | 'rename' | 'permission';
   } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [linkedPromotion] = useState(() => {
@@ -67,6 +68,13 @@ export function Component() {
   const workspace = projectList?.accountId === accountId ? projectList : null;
   const canCheckSandbox =
     developmentControlsEnabled && account?.membership.role === 'owner';
+  const canReplacePaymentMethod =
+    developmentControlsEnabled &&
+    workspace !== null &&
+    (account?.membership.role === 'owner' ||
+      account?.membership.role === 'admin') &&
+    access?.source === 'provider' &&
+    (access.offerKey === 'studio' || access.offerKey === 'planner_pro');
   useEffect(() => {
     forgetHeldPrivatePromotion();
     const { hash, pathname, search } = window.location;
@@ -380,6 +388,44 @@ export function Component() {
           service={backend.subscriptionChanges}
           onApplied={() => void load().catch(() => undefined)}
         />
+      ) : null}
+      {canReplacePaymentMethod && backend.startPaymentMethodReplacement ? (
+        <section
+          className="page-section"
+          aria-labelledby="sandbox-payment-method-heading"
+        >
+          <h2 id="sandbox-payment-method-heading">Sandbox payment method</h2>
+          <p>
+            Replace the card used for future subscription payments. No charge
+            today.
+          </p>
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              setError(null);
+              void backend
+                .startPaymentMethodReplacement?.()
+                .then(({ checkoutUrl }) => {
+                  window.location.assign(checkoutUrl);
+                })
+                .catch((caught: unknown) =>
+                  setError({
+                    operation: 'payment-method',
+                    message: safeProductMessage(
+                      caught,
+                      'Payment-method replacement is unavailable for this workspace.',
+                    ),
+                  }),
+                )
+                .finally(() => setBusy(false));
+            }}
+          >
+            Replace payment method
+          </button>
+        </section>
       ) : null}
       {canCheckSandbox && workspace?.sandboxCheckout.available ? (
         <SandboxCheckoutSection

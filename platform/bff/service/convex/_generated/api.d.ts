@@ -73,6 +73,7 @@ import type * as operationsRuntime from "../operationsRuntime.js";
 import type * as operationsState from "../operationsState.js";
 import type * as ownershipTransfers from "../ownershipTransfers.js";
 import type * as paymentEvents from "../paymentEvents.js";
+import type * as paymentMethodReplacement from "../paymentMethodReplacement.js";
 import type * as paymentOrders from "../paymentOrders.js";
 import type * as paymentReconciliation from "../paymentReconciliation.js";
 import type * as paymentSetup from "../paymentSetup.js";
@@ -157,6 +158,7 @@ declare const fullApi: ApiFromModules<{
   operationsState: typeof operationsState;
   ownershipTransfers: typeof ownershipTransfers;
   paymentEvents: typeof paymentEvents;
+  paymentMethodReplacement: typeof paymentMethodReplacement;
   paymentOrders: typeof paymentOrders;
   paymentReconciliation: typeof paymentReconciliation;
   paymentSetup: typeof paymentSetup;

@@ -8,25 +8,28 @@ subscription, funded contiguous renewals, verified cancellation readback,
 source-based product rights and scoped AI holds. The existing mock path remains
 available to eligible accounts outside the Sandbox billing lane.
 
-## Try the first Sandbox journey
+## Try the development journeys
 
-The [TableCards development app](https://tablecards-dev.tofler.app) uses its
-normal sign-in. Real Sandbox checkout requires a managed Paddle connection and
-an opted-in synthetic workspace. Once those are configured:
+Use normal sign-in on the [TableCards development app](https://tablecards-dev.tofler.app)
+after the updated frontend Workers are published. Sandbox checkout appears
+for a designated test Owner in an opted-in synthetic workspace. Use
+[Paddle’s Sandbox test cards](https://developer.paddle.com/sdks/sandbox/).
 
-1. As the Owner, create two active projects and open **Account settings**.
-2. In **Paddle Sandbox**, select the first project and choose **Test Event Pass**.
-   Review the quoted amount and terms. Accept once to hand off to Paddle.
-3. Use a documented Paddle Sandbox test card in Paddle’s form. The return
-   screen waits for verified funding before reporting access. Return to the app
-   and confirm the selected project’s premium save and export work. The
-   second project retains its previous access.
-4. Verify the selected project starts with two AI batches. Exercise a
-   development fixture batch and confirm one is consumed. Open the other
-   project to check the balances remain independent.
-5. In another fresh synthetic workspace, choose the monthly Sandbox fixture.
-   Verify account-wide rights and record the next billing date. Clean up
-   run-owned subscriptions in Paddle unless they are deliberate renewal fixtures.
+1. Save an event project. In **Account → Paddle Sandbox checkout**, enter
+   `EVENT50`, select that project, and review Event Pass. Verify the savings
+   on the quote and in Paddle. After the verified return, save a premium
+   design in that project.
+2. Start Planner Pro from a separate eligible workspace. After payment,
+   note the AI balance. Enter `AI50` and review **AI credit pack**. Verify
+   the prepaid credits add five batches while Planner Pro remains active.
+3. Review a switch to Studio with two extra seats. Compare **Due now** with
+   **Next bill on** before confirming. The account should show seven seats
+   with the same renewal date after verification. Review a reduction to
+   zero extra seats and confirm it for renewal. The seven current seats
+   remain available through the paid period.
+
+Each example uses isolated test data and the Sandbox connection. Keep a
+dedicated monthly fixture when collecting actual renewal evidence.
 
 For the ordinary regression, run `pnpm test:e2e:tablecards-hosted`.
 The separate `pnpm exec nx run tablecards-e2e:e2e-paddle-sandbox` target uses
@@ -123,8 +126,9 @@ deployment remains an independent gate.
 | Prepaid AI pack | Paddle collected $2.18. After a product-access fix, reopening the same paid account showed fifteen batches and the existing Planner Pro plan. No second pack was purchased. |
 | Studio upgrade | A prorated $17.41 Sandbox payment upgraded the existing subscription to Studio with two extra seats. TableCards showed seven seats and the updated AI balance. The native subscription ID and January 3 renewal date stayed the same. |
 | Scheduled seat reduction | Scheduling removal of the two extra seats left current capacity at seven. The next-bill quote showed zero due now, and the payment count stayed unchanged. |
+| Upgrade after a scheduled reduction | Previewing eight seats left the scheduled reduction intact. Confirming the verified increase replaced it, and TableCards showed eight seats on the same subscription and renewal date. |
 | Partial refund | One $1 adjustment against the original Event Pass payment reached Paddle’s approved state. BFF linked the successful operator operation to the adjustment on that payment and retained the fulfilled order. |
-| Phone-sized account settings | The authenticated offer and promo-code controls fit the 390-pixel viewport. |
+| Phone-sized WebKit | In the 390-pixel viewport, a new development Owner completed a genuine Event Pass payment and saved the funded project’s premium design. The authenticated promo-code controls also fit the viewport. |
 
 The initial automatic-renewal fixture is waiting for its provider cycle.
 Scheduled execution at renewal, exact automatic renewal funding, recurring
@@ -151,3 +155,35 @@ using `billingPayments:refreshPartialRefund`, which observes provider
 state without submitting another request. A signed adjustment webhook
 updates evidence only after a provider lookup. Refund and dispute events do
 not independently change product access.
+
+## Payment-method replacement
+
+One bounded `accountSubscriptions.paymentMethodReplacement` record holds the
+current authorized claim, verified provider transaction reference and outcome.
+It is optional for existing subscriptions. The change needs no historical
+backfill or fixture reset. Authorization checks the authoritative account
+membership and current subscription. The customer sees the zero-charge notice
+and confirms before any replacement is allocated. A fresh confirmation from
+the same eligible session can recover a previously bound zero-charge form.
+An ambiguous allocation waits for review. The handoff does not give access to
+stored card details or payment history. A development Admin session now uses
+the workspace's effective Studio benefits, including the restricted recovery
+case after coverage expires.
+
+## Hosted migration and regression
+
+All 145 legacy TableCards development conversations migrated. The readback
+found 427 native message rows at the end of the cutover and no remaining
+legacy conversations in the scope.
+
+The native membership writer is active for TableCards development. The
+staged and active fingerprints matched across 876 membership rows. The
+migration retained 47 legacy references to deleted members as historical
+evidence. The hosted team journey passed invitation acceptance, promotion,
+ownership transfer and removal after activation. A previously authenticated
+paid workspace retained access. [Membership cutover](../../../../docs/architecture/261203-account-membership-cutover.md).
+
+The compatibility suite passed 37 cases on its first pass and skipped the
+two opt-in live-AI cases. The desktop focus case and longer mobile team
+journey both passed on focused recheck after synchronizing keyboard input
+with route focus and giving the multi-user journey more time.

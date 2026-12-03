@@ -6,6 +6,7 @@ import {
   SUBSCRIPTION_CHANGE_ACCEPT_PATH,
   SUBSCRIPTION_CHANGE_STATUS_PATH,
   SUBSCRIPTION_RENEWAL_RECOVERY_PATH,
+  SUBSCRIPTION_METHOD_REPLACEMENT_PATH,
   billingAvailabilitySchema,
   billingAccountReturnSchema,
   billingPreviewRequestSchema,
@@ -17,6 +18,7 @@ import {
   subscriptionChangeStatusRequestSchema,
   subscriptionChangeQuoteSchema,
   subscriptionRenewalRecoverySchema,
+  subscriptionMethodLaunchSchema,
   productAccessErrorResponseSchema,
   type BillingAvailability,
   type BillingAccountReturn,
@@ -76,6 +78,10 @@ export interface BffBillingClient {
     context: BffBillingRequestContext,
     expectedAccountId: string,
   ): Promise<z.output<typeof subscriptionRenewalRecoverySchema>>;
+  paymentMethodReplacement(
+    context: BffBillingRequestContext,
+    expectedAccountId: string,
+  ): Promise<z.output<typeof subscriptionMethodLaunchSchema>>;
 }
 
 export class BffBillingError extends Error {
@@ -241,6 +247,12 @@ export function createBffBillingClient(
         context,
         `${SUBSCRIPTION_RENEWAL_RECOVERY_PATH}?${new URLSearchParams({ expectedAccountId })}`,
         subscriptionRenewalRecoverySchema,
+      ),
+    paymentMethodReplacement: (context, expectedAccountId) =>
+      request(
+        context,
+        `${SUBSCRIPTION_METHOD_REPLACEMENT_PATH}?${new URLSearchParams({ expectedAccountId })}`,
+        subscriptionMethodLaunchSchema,
       ),
   };
 }

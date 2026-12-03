@@ -265,6 +265,11 @@ const subscriptionRecoveryRef = makeFunctionReference<
   { accessToken: string },
   SubscriptionRenewalRecovery
 >('subscriptionChanges:recovery');
+const paymentMethodReplacementRef = makeFunctionReference<
+  'action',
+  { accessToken: string },
+  { checkoutUrl: string }
+>('subscriptionChanges:paymentMethodReplacement');
 const previewSandboxCheckoutRef = makeFunctionReference<
   'action',
   {
@@ -477,6 +482,7 @@ export interface TableCardsBackend {
     status(orderId: string): Promise<SubscriptionChangeQuote>;
     recovery(): Promise<SubscriptionRenewalRecovery>;
   };
+  startPaymentMethodReplacement?(): Promise<{ checkoutUrl: string }>;
   previewSandboxCheckout(
     offerKey: SandboxCheckoutOffer,
     projectId?: string,
@@ -860,6 +866,11 @@ export function createTableCardsBackend(
           accessToken: await requireToken(auth),
         });
       },
+    },
+    async startPaymentMethodReplacement() {
+      return await convex.action(paymentMethodReplacementRef, {
+        accessToken: await requireToken(auth),
+      });
     },
     async previewSandboxCheckout(offerKey, projectId, promotion) {
       const { checkoutUrl } = await convex.action(previewSandboxCheckoutRef, {

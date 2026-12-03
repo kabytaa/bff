@@ -1,7 +1,7 @@
 # Account membership storage cutover
 
-Created: 2026-12-03. Updated: 2026-12-03. Status: implemented in an isolated worktree; not deployed or migrated.
-Baseline: `87d1f8c0c7c77a90b4612a502d775050f1feaea2`. Scope: the physical `memberships` → `accountMemberships` part of [Task 2](../../.agent/plans/261203-paddle-payments-tablecards-development.md#2-add-the-billing-model-and-rehearse-compatible-cutover). Existing identity/routing and ongoing payments remain authoritative until an explicit scoped activation. `businessEnvironmentConfigs` and environment-reference renaming remain separate work.
+Created: 2026-12-03. Updated: 2026-12-03. Status: active and verified in TableCards development.
+Baseline: `87d1f8c0c7c77a90b4612a502d775050f1feaea2`. Scope: the physical `memberships` → `accountMemberships` part of the [payments development build](../../projects/tablecards/docs/reviews/261203-payments-development.md). Activation uses the exact staged identity and routing snapshot. `businessEnvironmentConfigs` and environment-reference renaming remain separate work.
 
 ## Exact structure and authority
 
@@ -38,7 +38,7 @@ Retaining native legacy references for deleted historical members is intentional
 
 ## Validation
 
-Dedicated tests cover stage repetition/rollback, mutation fencing, active-session and configuration continuity, target-only writes after activation, proof and login continuation, public-ID preservation, exact native invite/history remapping, historic deleted members, rejection of live missing members, stale review fingerprints, isolation and development gates. Relevant existing auth/account/ownership/payment/support regressions and TypeScript/lint are run before handoff. Hosted activation remains unperformed and must be recorded separately.
+Dedicated tests cover stage repetition/rollback, mutation fencing, active-session and configuration continuity, target-only writes after activation, proof and login continuation, public-ID preservation, exact native invite/history remapping, historic deleted members, rejection of live missing members, stale review fingerprints, isolation and development gates. Relevant existing auth/account/ownership/payment/support regressions and TypeScript/lint are run before handoff. Hosted activation succeeded for TableCards development on 2026-12-03. The reviewed snapshot covered 876 memberships in 2,730 source rows, with 1,167,074 serialized bytes and 1,024 projected writes. Activation matched the staged fingerprint and retained 47 references to historical deleted memberships. A previously signed-in paid workspace still loaded. The hosted team journey passed invitation acceptance, role promotion, ownership transfer and removal on the native writer, and a fresh phone-sized WebKit buyer completed Event Pass checkout.
 
 Local verification on 2026-12-03: all 255 BFF integration tests across 31 files passed. After the final optional historical-provenance refinement, the 12 focused membership/ownership tests passed again; Nx `bff-service:lint` and `bff-service:typecheck` passed on the final code. Normal non-deploy Convex codegen generated the bindings. No remote activation, reset, deployment or push was performed.
 

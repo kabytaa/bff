@@ -261,3 +261,27 @@ export const recovery = action({
     },
   ),
 });
+
+export const paymentMethodReplacement = action({
+  args: { accessToken: v.string() },
+  returns: v.object({ checkoutUrl: v.string() }),
+  handler: withBffAccountAction(
+    tablecardsCustomerAuth,
+    async (_ctx, args: { accessToken: string }, auth) => {
+      if (
+        tablecardsCustomerAuth.environmentKey !== 'tablecards-development' ||
+        (auth.role !== 'owner' && auth.role !== 'admin')
+      )
+        fail(
+          'FORBIDDEN',
+          'Only a workspace Owner or Admin can replace a Sandbox payment method',
+        );
+      return await subscriptionRequest(() =>
+        client.paymentMethodReplacement(
+          { contextToken: args.accessToken },
+          auth.accountId,
+        ),
+      );
+    },
+  ),
+});

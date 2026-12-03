@@ -19,6 +19,10 @@ export const SUBSCRIPTION_RENEWAL_RECOVERY_PATH =
   '/v1/billing/subscription-renewal/recovery';
 export const SUBSCRIPTION_RENEWAL_HANDOFF_PATH =
   '/v1/billing/subscription-renewal/handoff';
+export const SUBSCRIPTION_METHOD_REPLACEMENT_PATH =
+  '/v1/billing/subscription-payment-method';
+export const SUBSCRIPTION_METHOD_HANDOFF_PATH =
+  '/v1/billing/subscription-payment-method/handoff';
 
 const activeProjectCount = z.number().int().min(0).max(101);
 const moneyMinor = z.number().int().nonnegative();
@@ -169,6 +173,49 @@ export const subscriptionRenewalHandoffSchema = z
   .strict();
 export type SubscriptionRenewalRecovery = z.infer<
   typeof subscriptionRenewalRecoverySchema
+>;
+
+export const subscriptionMethodLaunchSchema = z
+  .object({
+    checkoutUrl: z
+      .url({ protocol: /^https$/u })
+      .max(2048)
+      .refine((value) => {
+        const url = new URL(value);
+        return (
+          url.pathname === '/billing/payment-method' &&
+          !url.search &&
+          !url.username &&
+          !url.password &&
+          parseBillingHandoffFragment(url.hash) !== null
+        );
+      }),
+  })
+  .strict();
+
+export const subscriptionMethodHandoffSchema = z.discriminatedUnion('state', [
+  z
+    .object({
+      state: z.enum([
+        'available',
+        'processing',
+        'review',
+        'completed',
+        'cancelled',
+      ]),
+    })
+    .strict(),
+  z
+    .object({
+      state: z.literal('ready'),
+      dueMinor: z.literal(0),
+      providerTransactionId: z.string().regex(/^txn_[a-z\d]{26}$/u),
+    })
+    .strict(),
+]);
+
+export type SubscriptionMethodHandoff = z.infer<
+  typeof subscriptionMethodHandoffSchema
 >;
 
 export type SubscriptionChangeOptions = z.infer<

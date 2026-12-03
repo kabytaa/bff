@@ -14,6 +14,7 @@ import {
   buildCurrentCustomer,
   currentCustomerViewValidator,
 } from './customerAuth';
+import { effectiveAccountPolicy } from './lib/accountPolicy';
 import { validateBusinessEnvironmentKey } from './lib/businessEnvironment';
 import { fail } from './lib/errors';
 import { requireExchangeableLoginTransaction } from './loginTransactions';
@@ -369,14 +370,15 @@ export const issueContext = internalMutation({
     if (!account || account.environmentId !== environment._id || !membership) {
       return fail('FORBIDDEN', 'Account membership is required');
     }
-    if (
-      membership.role === 'admin' &&
-      !(
-        account.policyOverrides?.adminRoleEnabled ??
-        environment.customerAuth.accountDefaults.adminRoleEnabled
-      )
-    ) {
-      return fail('CONFIGURATION_ERROR', 'Account role is not enabled');
+    if (membership.role === 'admin') {
+      const policy = await effectiveAccountPolicy(
+        ctx,
+        environment,
+        account,
+        args.now,
+      );
+      if (!policy.adminRoleEnabled && !policy.restricted)
+        return fail('CONFIGURATION_ERROR', 'Account role is not enabled');
     }
 
     return {
