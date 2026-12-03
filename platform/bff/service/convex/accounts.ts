@@ -13,6 +13,7 @@ import {
 } from './_generated/server';
 import { validateBusinessEnvironmentKey } from './lib/businessEnvironment';
 import { fail } from './lib/errors';
+import { effectiveAccountPolicy } from './lib/accountPolicy';
 import {
   findMembershipByPublicId,
   membershipViewValidator,
@@ -22,6 +23,7 @@ import {
 const policySourceValidator = v.union(
   v.literal('business_default'),
   v.literal('account_override'),
+  v.literal('billing_benefit'),
 );
 
 export const accountSummaryValidator = v.object({
@@ -78,7 +80,8 @@ export async function findAccountByPublicId(
     .unique();
 }
 
-export function toAccountSummary(
+export async function toAccountSummary(
+  ctx: QueryCtx | MutationCtx,
   environment: Doc<'businessEnvironments'>,
   account: Doc<'accounts'>,
   membership: Doc<'memberships'>,
@@ -88,7 +91,7 @@ export function toAccountSummary(
     throw new Error('Customer authentication is not configured');
   }
 
-  const defaults = environment.customerAuth.accountDefaults;
+  const effective = await effectiveAccountPolicy(ctx, environment, account);
   const overrides = account.policyOverrides;
   return {
     id: account.publicId,
@@ -98,24 +101,24 @@ export function toAccountSummary(
     membership: toMembershipView(membership, account, user),
     policy: {
       values: {
-        seatLimit: overrides?.seatLimit ?? defaults.seatLimit,
-        adminRoleEnabled:
-          overrides?.adminRoleEnabled ?? defaults.adminRoleEnabled,
-        memberInvitationsEnabled:
-          overrides?.memberInvitationsEnabled ??
-          defaults.memberInvitationsEnabled,
+        seatLimit: effective.seatLimit,
+        adminRoleEnabled: effective.adminRoleEnabled,
+        memberInvitationsEnabled: effective.memberInvitationsEnabled,
       },
       sources: {
-        seatLimit:
-          overrides?.seatLimit === undefined
+        seatLimit: account.sandboxBilling
+          ? ('billing_benefit' as const)
+          : overrides?.seatLimit === undefined
             ? ('business_default' as const)
             : ('account_override' as const),
-        adminRoleEnabled:
-          overrides?.adminRoleEnabled === undefined
+        adminRoleEnabled: account.sandboxBilling
+          ? ('billing_benefit' as const)
+          : overrides?.adminRoleEnabled === undefined
             ? ('business_default' as const)
             : ('account_override' as const),
-        memberInvitationsEnabled:
-          overrides?.memberInvitationsEnabled === undefined
+        memberInvitationsEnabled: account.sandboxBilling
+          ? ('billing_benefit' as const)
+          : overrides?.memberInvitationsEnabled === undefined
             ? ('business_default' as const)
             : ('account_override' as const),
       },
@@ -225,7 +228,13 @@ export const createForUser = internalMutation({
     }
     return {
       kind: 'ok' as const,
-      account: toAccountSummary(environment, account, membership, updatedUser),
+      account: await toAccountSummary(
+        ctx,
+        environment,
+        account,
+        membership,
+        updatedUser,
+      ),
     };
   },
 });
@@ -288,6 +297,8 @@ export async function applyAccountPolicyOverrides(
     return fail('FORBIDDEN', 'Only the Owner can change account policy');
   }
 
+  if (account.sandboxBilling)
+    return fail('FORBIDDEN', 'Sandbox billing controls this account policy');
   const effectiveSeatLimit =
     policyOverrides.seatLimit ??
     environment.customerAuth.accountDefaults.seatLimit;
@@ -344,7 +355,13 @@ export async function applyAccountPolicyOverrides(
   if (!updated) {
     return fail('CONFIGURATION_ERROR', 'Account policy update failed');
   }
-  return toAccountSummary(environment, updated, actorMembership, actor);
+  return await toAccountSummary(
+    ctx,
+    environment,
+    updated,
+    actorMembership,
+    actor,
+  );
 }
 
 export const updatePolicyOverrides = internalMutation({
@@ -405,7 +422,8 @@ export const rename = internalMutation({
     if (membership?.role !== 'owner')
       return fail('FORBIDDEN', 'Only the Owner can rename the workspace');
     await ctx.db.patch(account._id, { displayName, updatedAt: args.now });
-    return toAccountSummary(
+    return await toAccountSummary(
+      ctx,
       environment,
       { ...account, displayName, updatedAt: args.now },
       membership,

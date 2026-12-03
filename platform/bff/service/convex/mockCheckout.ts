@@ -10,6 +10,7 @@ export async function testCheckoutAvailable(
   context: ResolvedAccountContext,
 ): Promise<boolean> {
   if (
+    context.account.sandboxBilling !== undefined ||
     context.user.isTestUser !== true ||
     context.membership.role !== 'owner' ||
     context.account.ownerUserId !== context.user._id
@@ -72,7 +73,7 @@ export async function requireTestWorkspaceMember(
     )
     .unique();
   if (
-    grant?.source === 'test_mock' &&
+    (grant?.source === 'test_mock' || account.sandboxBilling !== undefined) &&
     (user.environmentId !== account.environmentId || user.isTestUser !== true)
   )
     return fail(

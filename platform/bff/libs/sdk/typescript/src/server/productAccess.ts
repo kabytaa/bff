@@ -3,6 +3,7 @@ import {
   developmentProductAccessGrantRequestSchema,
   productAccessErrorResponseSchema,
   productAccessProjectionSchema,
+  productAccessRequestSchema,
   reserveUnitsRequestSchema,
   transitionUnitReservationRequestSchema,
   unitBalanceRequestSchema,
@@ -12,6 +13,7 @@ import {
   type DefaultProductAccessGrantRequest,
   type ProductAccessErrorCode,
   type ProductAccessProjection,
+  type ProductAccessRequest,
   type ReserveUnitsRequest,
   type TransitionUnitReservationRequest,
   type UnitBalance,
@@ -33,6 +35,7 @@ export interface BffProductAccessClientOptions {
 
 export interface BffProductAccessRequestContext {
   readonly contextToken: string;
+  readonly serviceToken?: string;
 }
 
 export interface BffProductAccessClient {
@@ -42,6 +45,7 @@ export interface BffProductAccessClient {
   ): Promise<ProductAccessProjection>;
   getAccess(
     context: BffProductAccessRequestContext,
+    request?: ProductAccessRequest,
   ): Promise<ProductAccessProjection>;
   getUnitBalance(
     context: BffProductAccessRequestContext,
@@ -111,6 +115,16 @@ function contextToken(context: BffProductAccessRequestContext): string {
   return token;
 }
 
+function appendResourceScope(
+  search: URLSearchParams,
+  resource: ProductAccessRequest['resource'],
+): void {
+  if (resource) {
+    search.set('resourceKind', resource.resourceKind);
+    search.set('resourceKey', resource.resourceKey);
+  }
+}
+
 async function readBoundedJson(response: Response): Promise<unknown> {
   const declaredLength = Number(response.headers.get('content-length'));
   if (Number.isFinite(declaredLength) && declaredLength > MAX_RESPONSE_BYTES) {
@@ -158,7 +172,7 @@ export function createBffProductAccessClient(
     method = 'GET',
     body,
     responseSchema,
-    serviceToken,
+    serviceToken = context.serviceToken,
   }: {
     readonly context: BffProductAccessRequestContext;
     readonly path: string;
@@ -167,12 +181,19 @@ export function createBffProductAccessClient(
     readonly responseSchema: ZodType<T>;
     readonly serviceToken?: string;
   }): Promise<T> {
+    if (
+      serviceToken !== undefined &&
+      !/^[\x21-\x7e]{32,256}$/u.test(serviceToken)
+    ) {
+      throw new Error('serviceToken is invalid');
+    }
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), timeoutMilliseconds);
     try {
       const response = await fetchImplementation(`${baseUrl}${path}`, {
         method,
         cache: 'no-store',
+        redirect: 'error',
         headers: {
           accept: 'application/json',
           authorization: `Bearer ${contextToken(context)}`,
@@ -229,17 +250,24 @@ export function createBffProductAccessClient(
         serviceToken: context.serviceToken,
       });
     },
-    getAccess: async (context) =>
-      await request({
+    getAccess: async (context, input = {}) => {
+      const { resource } = productAccessRequestSchema.parse(input);
+      const search = new URLSearchParams();
+      appendResourceScope(search, resource);
+      return await request({
         context,
-        path: '/v1/product-access',
+        path: resource
+          ? `/v1/product-access?${search.toString()}`
+          : '/v1/product-access',
         responseSchema: productAccessProjectionSchema,
-      }),
+      });
+    },
     getUnitBalance: async (context, input) => {
       const parsed = unitBalanceRequestSchema.parse(input);
       const search = new URLSearchParams({
         unitType: parsed.unitType,
       });
+      appendResourceScope(search, parsed.resource);
       return await request({
         context,
         path: `/v1/product-access/units?${search.toString()}`,

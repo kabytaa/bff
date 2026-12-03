@@ -1,5 +1,6 @@
 import { defineSchema, defineTable } from 'convex/server';
 import { v } from 'convex/values';
+import { sandboxJobAuthorization } from './lib/jobAuthorization';
 
 const projectState = v.union(v.literal('active'), v.literal('archived'));
 const designKind = v.union(
@@ -81,6 +82,7 @@ export default defineSchema({
     .index('by_account_public_id', ['accountId', 'publicId'])
     .index('by_account_updated_at', ['accountId', 'updatedAt']),
   projectExports: defineTable({
+    sandboxAuthorization: v.optional(sandboxJobAuthorization),
     publicId: v.string(),
     accountId: v.string(),
     projectId: v.id('projects'),
@@ -120,6 +122,7 @@ export default defineSchema({
     .index('by_project_created_at', ['projectId', 'createdAt'])
     .index('by_storage_id', ['storageId']),
   aiBatches: defineTable({
+    sandboxAuthorization: v.optional(sandboxJobAuthorization),
     publicId: v.string(),
     accountId: v.string(),
     projectId: v.optional(v.id('projects')),

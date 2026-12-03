@@ -19,9 +19,20 @@ import {
   findAccessGrant,
   resolveAccountContext,
   resolveUnitGrantPeriod,
+  productResourceValidator,
+  requestedBenefitScope,
   type ResolvedAccountContext,
 } from './productAccess';
 import { fail } from './lib/errors';
+import {
+  benefitScopeFromKey,
+  expireBenefitReservations,
+  readApplicableBenefitSources,
+  reserveBenefitUnits,
+  settleBenefitReservation,
+  sandboxAccountPolicy,
+  type BenefitScope,
+} from './lib/paymentBenefits';
 
 export const unitBalanceValidator = v.object({
   accountId: v.string(),
@@ -190,10 +201,143 @@ async function expireReserved(
   return updated;
 }
 
+type BenefitReservation = Extract<
+  Doc<'accountBenefitTransactions'>,
+  { recordType: 'reservation' }
+>;
+
+async function sandboxBalance(
+  ctx: QueryCtx | MutationCtx,
+  context: ResolvedAccountContext,
+  unitType: string,
+  scope: BenefitScope,
+  now: number,
+) {
+  if (context.account.sandboxBilling?.lane === 'preparing')
+    return fail('FORBIDDEN', 'Sandbox access is not ready');
+  const { sources } = await readApplicableBenefitSources(ctx, {
+    environmentId: context.environment._id,
+    accountId: context.account._id,
+    contextKey: 'sandbox',
+    scope,
+    now,
+  });
+  let allowance = 0;
+  let consumed = 0;
+  let reserved = 0;
+  let updatedAt = context.account.sandboxBilling!.updatedAt;
+  for (const source of sources) {
+    if (source.capability.key !== unitType) continue;
+    if (source.capability.behavior !== 'consumable' || !source.counters)
+      return fail('CONFIGURATION_ERROR', 'Unit capability is not consumable');
+    allowance += source.quantity;
+    consumed += source.counters.consumed;
+    reserved += source.counters.reserved;
+    updatedAt = Math.max(updatedAt, source.updatedAt);
+  }
+  if (![allowance, consumed, reserved].every(Number.isSafeInteger))
+    return fail('CONFIGURATION_ERROR', 'Unit balance exceeds its bound');
+  return {
+    accountId: context.account.publicId,
+    unitType,
+    periodKey: 'sandbox-current',
+    allowance,
+    consumed,
+    reserved,
+    available: allowance - consumed - reserved,
+    updatedAt,
+  };
+}
+
+async function sandboxReservationResult(
+  ctx: QueryCtx | MutationCtx,
+  context: ResolvedAccountContext,
+  hold: BenefitReservation,
+  now: number,
+) {
+  return {
+    reservation: {
+      id: hold.publicId,
+      unitType: hold.capabilityKey,
+      periodKey: 'sandbox-current',
+      amount: hold.allocations.reduce(
+        (total, allocation) => total + allocation.amount,
+        0,
+      ),
+      state: hold.state,
+      expiresAt: hold.expiresAt,
+      createdAt: hold.createdAt,
+      updatedAt: hold.updatedAt,
+    },
+    balance: await sandboxBalance(
+      ctx,
+      context,
+      hold.capabilityKey,
+      benefitScopeFromKey(hold.scopeKey),
+      now,
+    ),
+  };
+}
+
+async function sandboxTransition(
+  ctx: MutationCtx,
+  context: ResolvedAccountContext,
+  args: {
+    reservationId: string;
+    idempotencyKey: string;
+    serviceAuthorized?: boolean;
+    now: number;
+  },
+  action: 'commit' | 'release',
+) {
+  if (args.serviceAuthorized !== true)
+    return fail(
+      'FORBIDDEN',
+      'Sandbox unit work requires the trusted Business service',
+    );
+  const hold = await ctx.db
+    .query('accountBenefitTransactions')
+    .withIndex('by_environment_type_public_id', (q) =>
+      q
+        .eq('environmentId', context.environment._id)
+        .eq('recordType', 'reservation')
+        .eq('publicId', args.reservationId),
+    )
+    .unique();
+  if (
+    !hold ||
+    hold.recordType !== 'reservation' ||
+    hold.accountId !== context.account._id ||
+    hold.userId !== context.user._id ||
+    hold.contextKey !== 'sandbox'
+  )
+    return fail('NOT_FOUND', 'Unit reservation was not found');
+  if (hold.workKey !== args.idempotencyKey)
+    return fail('CONFLICT', 'Reservation idempotency key does not match');
+  const policy = await sandboxAccountPolicy(ctx, {
+    environmentId: context.environment._id,
+    accountId: context.account._id,
+    contextKey: 'sandbox',
+    now: args.now,
+  });
+  const result = await settleBenefitReservation(ctx, {
+    environmentId: context.environment._id,
+    accountId: context.account._id,
+    contextKey: 'sandbox',
+    userId: context.user._id,
+    reservationId: hold._id,
+    workKey: args.idempotencyKey,
+    action: policy.restricted ? 'release' : action,
+    now: args.now,
+  });
+  return await sandboxReservationResult(ctx, context, result, args.now);
+}
+
 export const balanceForAccount = internalQuery({
   args: {
     ...accountContextArgs,
     unitType: v.string(),
+    resource: v.optional(productResourceValidator),
     now: v.number(),
   },
   returns: unitBalanceValidator,
@@ -202,6 +346,14 @@ export const balanceForAccount = internalQuery({
       unitType: args.unitType,
     });
     const context = await resolveAccountContext(ctx, args);
+    if (context.account.sandboxBilling)
+      return await sandboxBalance(
+        ctx,
+        context,
+        input.unitType,
+        requestedBenefitScope(args.resource),
+        args.now,
+      );
     const grant = await currentUnitGrant(
       ctx,
       context,
@@ -236,6 +388,8 @@ export const reserveForAccount = internalMutation({
     amount: v.number(),
     idempotencyKey: v.string(),
     reservationPublicId: v.string(),
+    resource: v.optional(productResourceValidator),
+    serviceAuthorized: v.optional(v.boolean()),
     now: v.number(),
   },
   returns: reserveResultValidator,
@@ -249,6 +403,64 @@ export const reserveForAccount = internalMutation({
       args.reservationPublicId,
     );
     const context = await resolveAccountContext(ctx, args);
+    if (context.account.sandboxBilling) {
+      if (args.serviceAuthorized !== true)
+        return fail(
+          'FORBIDDEN',
+          'Sandbox unit work requires the trusted Business service',
+        );
+      if (context.account.sandboxBilling.lane === 'preparing')
+        return fail('FORBIDDEN', 'Sandbox access is not ready');
+      const policy = await sandboxAccountPolicy(ctx, {
+        environmentId: context.environment._id,
+        accountId: context.account._id,
+        contextKey: 'sandbox',
+        now: args.now,
+      });
+      if (policy.restricted) {
+        const existing = await ctx.db
+          .query('accountBenefitTransactions')
+          .withIndex('by_environment_account_context_type_work_key', (q) =>
+            q
+              .eq('environmentId', context.environment._id)
+              .eq('accountId', context.account._id)
+              .eq('contextKey', 'sandbox')
+              .eq('recordType', 'reservation')
+              .eq('workKey', input.idempotencyKey),
+          )
+          .unique();
+        if (!existing)
+          return fail('FORBIDDEN', 'The account is over its paid seat limit');
+      }
+      let hold = await reserveBenefitUnits(ctx, {
+        environmentId: context.environment._id,
+        accountId: context.account._id,
+        contextKey: 'sandbox',
+        userId: context.user._id,
+        scope: requestedBenefitScope(args.resource),
+        capabilityKey: input.unitType,
+        amount: input.amount,
+        workKey: input.idempotencyKey,
+        publicId: reservationPublicId,
+        expiresAt: args.now + UNIT_RESERVATION_TTL_SECONDS * 1000,
+        now: args.now,
+      });
+      if (policy.restricted && hold.state === 'reserved')
+        hold = await settleBenefitReservation(ctx, {
+          environmentId: context.environment._id,
+          accountId: context.account._id,
+          contextKey: 'sandbox',
+          userId: context.user._id,
+          reservationId: hold._id,
+          workKey: input.idempotencyKey,
+          action: 'release',
+          now: args.now,
+        });
+      return {
+        kind: 'ok' as const,
+        result: await sandboxReservationResult(ctx, context, hold, args.now),
+      };
+    }
     const existing = await ctx.db
       .query('accountUnitReservations')
       .withIndex('by_environment_account_idempotency', (query) =>
@@ -386,6 +598,7 @@ const transitionArgs = {
   ...accountContextArgs,
   reservationId: v.string(),
   idempotencyKey: v.string(),
+  serviceAuthorized: v.optional(v.boolean()),
   now: v.number(),
 } as const;
 
@@ -398,6 +611,8 @@ export const commitForAccount = internalMutation({
       idempotencyKey: args.idempotencyKey,
     });
     const context = await resolveAccountContext(ctx, args);
+    if (context.account.sandboxBilling)
+      return await sandboxTransition(ctx, context, args, 'commit');
     let reservation = await findOwnedReservation(ctx, context, input);
     if (reservation.state === 'reserved' && reservation.expiresAt <= args.now) {
       reservation = await expireReserved(ctx, reservation, args.now);
@@ -442,6 +657,8 @@ export const releaseForAccount = internalMutation({
       idempotencyKey: args.idempotencyKey,
     });
     const context = await resolveAccountContext(ctx, args);
+    if (context.account.sandboxBilling)
+      return await sandboxTransition(ctx, context, args, 'release');
     let reservation = await findOwnedReservation(ctx, context, input);
     if (reservation.state === 'reserved') {
       if (reservation.expiresAt <= args.now) {
@@ -492,6 +709,10 @@ export const expireReservations = internalMutation({
     for (const reservation of reservations) {
       await expireReserved(ctx, reservation, now);
     }
-    return { expired: reservations.length };
+    const sandboxExpired = await expireBenefitReservations(ctx, {
+      now,
+      limit: 100,
+    });
+    return { expired: reservations.length + sandboxExpired };
   },
 });

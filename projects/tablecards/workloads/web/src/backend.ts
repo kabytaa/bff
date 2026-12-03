@@ -25,6 +25,8 @@ export interface SavedProject extends ProjectSummary {
   readonly guests?: readonly GuestRow[];
 }
 
+export type SandboxCheckoutOffer = 'event_pass' | 'planner_pro';
+
 export interface CurrentProductAccess {
   readonly offerKey: OfferId;
   readonly offerName?: string;
@@ -207,7 +209,7 @@ const saveProjectRef = makeFunctionReference<
 >('productAccess:saveProject');
 const currentProductAccessRef = makeFunctionReference<
   'action',
-  { accessToken: string },
+  { accessToken: string; projectId?: string },
   BackendOfferView
 >('productAccess:current');
 const startCheckoutRef = makeFunctionReference<
@@ -215,6 +217,16 @@ const startCheckoutRef = makeFunctionReference<
   { accessToken: string; offerKey: OfferId; idempotencyKey: string },
   { provider: 'mock' | 'paddle'; checkoutUrl: string; expiresAt: number }
 >('productAccess:startCheckout');
+const sandboxCheckoutAvailabilityRef = makeFunctionReference<
+  'action',
+  { accessToken: string },
+  { available: boolean }
+>('productAccess:getSandboxCheckoutAvailability');
+const previewSandboxCheckoutRef = makeFunctionReference<
+  'action',
+  { accessToken: string; offerKey: SandboxCheckoutOffer; projectId?: string },
+  { checkoutUrl: string; expiresAt: number }
+>('productAccess:previewSandboxCheckout');
 const requestExportRef = makeFunctionReference<
   'action',
   { accessToken: string; projectId: string; layoutId: PrintLayoutId },
@@ -392,7 +404,7 @@ export interface TableCardsBackend {
     state?: 'active' | 'archived',
   ): Promise<readonly ProjectSummary[]>;
   getProject(projectId: string): Promise<SavedProject | null>;
-  getCurrentAccess(): Promise<CurrentProductAccess>;
+  getCurrentAccess(projectId?: string): Promise<CurrentProductAccess>;
   saveProject(input: {
     readonly projectId?: string;
     readonly title: string;
@@ -406,6 +418,11 @@ export interface TableCardsBackend {
   startCheckout(
     offerKey: OfferId,
     idempotencyKey: string,
+  ): Promise<{ readonly checkoutUrl: string }>;
+  getSandboxCheckoutAvailability(): Promise<boolean>;
+  previewSandboxCheckout(
+    offerKey: SandboxCheckoutOffer,
+    projectId?: string,
   ): Promise<{ readonly checkoutUrl: string }>;
   requestExport(
     projectId: string,
@@ -721,10 +738,11 @@ export function createTableCardsBackend(
       const project = await convex.query(getProjectRef, { projectId });
       return project === null ? null : projectView(project);
     },
-    async getCurrentAccess() {
+    async getCurrentAccess(projectId) {
       return accessView(
         await convex.action(currentProductAccessRef, {
           accessToken: await requireToken(auth),
+          ...(projectId === undefined ? {} : { projectId }),
         }),
       );
     },
@@ -748,6 +766,23 @@ export function createTableCardsBackend(
         idempotencyKey,
       });
       return { checkoutUrl: result.checkoutUrl };
+    },
+    async getSandboxCheckoutAvailability() {
+      const { available } = await convex.action(
+        sandboxCheckoutAvailabilityRef,
+        {
+          accessToken: await requireToken(auth),
+        },
+      );
+      return available;
+    },
+    async previewSandboxCheckout(offerKey, projectId) {
+      const { checkoutUrl } = await convex.action(previewSandboxCheckoutRef, {
+        accessToken: await requireToken(auth),
+        offerKey,
+        ...(projectId === undefined ? {} : { projectId }),
+      });
+      return { checkoutUrl };
     },
     async requestExport(projectId, layoutId) {
       return await convex.action(requestExportRef, {

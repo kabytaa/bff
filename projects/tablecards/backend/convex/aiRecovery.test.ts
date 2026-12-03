@@ -158,6 +158,199 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe('AI action interruption recovery', () => {
+  it.each(['expiry before commit', 'archive during commit'] as const)(
+    'keeps late outputs private after %s with accurate unit accounting',
+    async (interruption) => {
+      const t = convexTest(schema, modules);
+      const projectId = 'project_sandbox_late_batch';
+      const batchId = 'ai_batch_sandbox_late';
+      const now = Date.now();
+      const project = await t.run(async (ctx) => {
+        const project = await ctx.db.insert('projects', {
+          accountId,
+          publicId: projectId,
+          state: 'active',
+          createdByUserId: userId,
+          title: 'Reception',
+          designKind: 'predefined',
+          designReference: 'minimal-ivory',
+          guestCount: 1,
+          revision: 1,
+          createdAt: now,
+          updatedAt: now,
+        });
+        const generatedAssets = await Promise.all(
+          ['one', 'two', 'three', 'four'].map(async (label) => ({
+            storageId: await ctx.storage.store(new Blob([label])),
+            mimeType: 'image/png' as const,
+            width: 1344,
+            height: 768,
+          })),
+        );
+        await ctx.db.insert('aiBatches', {
+          accountId,
+          publicId: batchId,
+          projectId: project,
+          requestedByUserId: userId,
+          prompt: input.prompt,
+          idempotencyKey: input.idempotencyKey,
+          provider: 'development',
+          status: 'generating',
+          unitReservationId: reservationId,
+          generatedAssets,
+          outputsPersisted: true,
+          assetIds: [],
+          createdAt: now,
+          updatedAt: now,
+          sandboxAuthorization: {
+            contextKey: 'sandbox',
+            projectPublicId: projectId,
+            accessRevision: 3,
+            authorizationId: 'job_access_earlier',
+            authorizedAt: now - 60_000,
+            validBefore:
+              interruption === 'expiry before commit' ? now : now + 60_000,
+          },
+        });
+        return project;
+      });
+      bff.getAccess.mockResolvedValue({
+        accountId,
+        featureFlags: [{ key: 'ai_backgrounds', enabled: true }],
+        unitGrants: [{ unitType: 'ai_background_batch', allowance: 2 }],
+        sandbox: {
+          contextKey: 'sandbox',
+          accessRevision: 4,
+          validBefore: now + 60_000,
+          restricted: false,
+        },
+      });
+      const reservation = {
+        id: reservationId,
+        unitType: 'ai_background_batch',
+        amount: 1,
+      };
+      bff.releaseUnits.mockResolvedValue({
+        balance: { accountId },
+        reservation: { ...reservation, state: 'released' },
+      });
+      bff.commitUnits.mockImplementation(async () => {
+        await t.run((ctx) => ctx.db.patch(project, { state: 'archived' }));
+        return {
+          balance: { accountId },
+          reservation: { ...reservation, state: 'committed' },
+        };
+      });
+      const owner = t.withIdentity(identity());
+      const request = { ...input, projectId };
+      await expect(owner.action(generateBatch, request)).resolves.toEqual({
+        batchId,
+        status: 'failed',
+      });
+      const charged = interruption === 'archive during commit';
+      expect(bff.commitUnits).toHaveBeenCalledTimes(charged ? 1 : 0);
+      expect(bff.releaseUnits).toHaveBeenCalledTimes(charged ? 0 : 1);
+      expect(bff.reserveUnits).not.toHaveBeenCalled();
+      const row = await assertPreservedOutputs(t, batchId);
+      expect(row?.unitCommitConfirmed === true).toBe(charged);
+      expect(row?.unitCommitRejected === true).toBe(!charged);
+      expect(row?.assetIds).toEqual([]);
+      await expect(owner.query(getBatch, { batchId })).resolves.toMatchObject({
+        status: 'failed',
+        choices: [],
+      });
+      await t.run((ctx) => ctx.db.patch(project, { state: 'active' }));
+      await expect(owner.action(generateBatch, request)).resolves.toEqual({
+        batchId,
+        status: 'failed',
+      });
+      expect(bff.commitUnits).toHaveBeenCalledTimes(charged ? 1 : 0);
+      expect(bff.releaseUnits).toHaveBeenCalledTimes(charged ? 0 : 1);
+    },
+  );
+
+  it('binds a Sandbox batch and its unit hold to an active, local project', async () => {
+    const t = convexTest(schema, modules);
+    const projectId = 'project_sandbox_pass_0001';
+    const otherProject = 'project_sandbox_other_0001';
+    await t.run(async (ctx) => {
+      for (const [publicId, owner] of [
+        [projectId, accountId],
+        [otherProject, 'account_other_workspace'],
+      ] as const) {
+        await ctx.db.insert('projects', {
+          publicId,
+          accountId: owner,
+          createdByUserId: userId,
+          title: 'Reception',
+          state: 'active',
+          designKind: 'predefined',
+          designReference: 'minimal-ivory',
+          guestCount: 1,
+          revision: 1,
+          createdAt: 1,
+          updatedAt: 1,
+        });
+      }
+    });
+    bff.getAccess.mockResolvedValue({
+      accountId,
+      featureFlags: [{ key: 'ai_backgrounds', enabled: true }],
+      unitGrants: [{ unitType: 'ai_background_batch', allowance: 2 }],
+      sandbox: {
+        contextKey: 'sandbox',
+        accessRevision: 3,
+        validBefore: Date.now() + 60_000,
+        restricted: false,
+      },
+    });
+    const reservation = {
+      id: reservationId,
+      unitType: 'ai_background_batch',
+      amount: 1,
+      expiresAt: Date.now() + 60_000,
+    };
+    bff.reserveUnits.mockResolvedValue({
+      balance: { accountId },
+      reservation: { ...reservation, state: 'reserved' },
+    });
+    bff.commitUnits.mockResolvedValue({
+      balance: { accountId },
+      reservation: { ...reservation, state: 'committed' },
+    });
+    const authed = t.withIdentity(identity());
+    await expect(
+      authed.action(generateBatch, { ...input, projectId: otherProject }),
+    ).rejects.toThrow('NOT_FOUND');
+    expect(bff.getAccess).not.toHaveBeenCalled();
+    const result = await authed.action(generateBatch, { ...input, projectId });
+    expect(result.status).toBe('ready');
+    const context = {
+      contextToken: input.accessToken,
+      serviceToken: 'checkout_service_secret_000000000001',
+    };
+    const resource = { resourceKind: 'project', resourceKey: projectId };
+    expect(bff.getAccess).toHaveBeenCalledWith(context, { resource });
+    expect(bff.reserveUnits).toHaveBeenCalledExactlyOnceWith(context, {
+      resource,
+      unitType: 'ai_background_batch',
+      amount: 1,
+      idempotencyKey: input.idempotencyKey,
+    });
+    expect(bff.commitUnits).toHaveBeenCalledExactlyOnceWith(context, {
+      reservationId,
+      idempotencyKey: input.idempotencyKey,
+    });
+    expect(await batchRow(t, result.batchId)).toMatchObject({
+      unitReservationId: reservationId,
+      sandboxAuthorization: {
+        contextKey: 'sandbox',
+        projectPublicId: projectId,
+        accessRevision: 3,
+      },
+    });
+  }, 20_000);
+
   it.each(['0', 'invalid', undefined])(
     'refuses new paid-provider work for budget %s before units or inference',
     async (budget) => {

@@ -2,6 +2,7 @@ import { defineSchema, defineTable } from 'convex/server';
 import { v } from 'convex/values';
 
 import { storedCustomerAuthConfigurationValidator } from './lib/customerConfiguration';
+import { paymentTables, sandboxBilling } from './lib/paymentSchema';
 import {
   actorValidator,
   attachmentStateValidator,
@@ -29,6 +30,7 @@ const accountPolicyOverrides = v.object({
 });
 
 export default defineSchema({
+  ...paymentTables,
   businessEnvironments: defineTable({
     key: v.string(),
     businessName: v.string(),
@@ -447,6 +449,7 @@ export default defineSchema({
     displayName: v.optional(v.string()),
     ownerUserId: v.id('businessUsers'),
     policyOverrides: v.optional(accountPolicyOverrides),
+    sandboxBilling: v.optional(sandboxBilling),
     activeMembershipCount: v.number(),
     pendingInvitationCount: v.number(),
     createdAt: v.number(),

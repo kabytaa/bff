@@ -23,7 +23,18 @@ import {
   tablecardsCustomerSession,
 } from './environment';
 import { fail } from './lib/productErrors';
+import {
+  pinSandboxJobAuthorization,
+  type SandboxJobAuthorization,
+} from './lib/jobAuthorization';
 import { readPrintAsset } from './lib/printAssets';
+import {
+  benefitEnabled,
+  benefitLimit,
+  getAuthorizedProductAccess,
+  requireProductWrites,
+  resolveProjectResource,
+} from './lib/productRights';
 
 type ExportStatus = 'failed' | 'generating' | 'queued' | 'ready';
 type ExportInput = {
@@ -54,6 +65,7 @@ const createReference = makeFunctionReference<
     allowUploadedDesigns: boolean;
     allowAiDesigns: boolean;
     layoutId: PrintLayoutId;
+    sandboxAuthorization?: SandboxJobAuthorization;
   },
   { publicId: string; status: ExportStatus; created: boolean }
 >('exportState:create');
@@ -144,30 +156,6 @@ async function loadPredefinedArtwork(designId: DesignId): Promise<{
   return { bytes, mimeType: design.artwork.mimeType };
 }
 
-function featureEnabled(
-  access: {
-    readonly featureFlags: readonly { key: string; enabled: boolean }[];
-  },
-  key: string,
-): boolean {
-  return access.featureFlags.some(
-    (feature) => feature.key === key && feature.enabled,
-  );
-}
-
-function numericLimit(
-  access: {
-    readonly numericLimits: readonly { key: string; value: number }[];
-  },
-  key: string,
-): number {
-  const limit = access.numericLimits.find((entry) => entry.key === key)?.value;
-  if (limit === undefined) {
-    fail('ENTITLEMENT_REQUIRED', 'The current offer is incomplete');
-  }
-  return limit;
-}
-
 export const request = action({
   args: {
     accessToken: v.string(),
@@ -194,22 +182,34 @@ export const request = action({
       },
       auth,
     ) => {
-      const access = await client.getAccess({
-        contextToken: args.accessToken,
-      });
-      if (access.accountId !== auth.accountId) {
-        fail('FORBIDDEN', 'The account context does not match');
-      }
-      const offer = getOfferDefinition(access.offerKey);
+      const resource = await resolveProjectResource(
+        ctx,
+        auth.accountId,
+        args.projectId,
+      );
+      const access = await getAuthorizedProductAccess(
+        client,
+        args.accessToken,
+        auth.accountId,
+        resource,
+      );
+      requireProductWrites(access);
+      const sandboxAuthorization = pinSandboxJobAuthorization(
+        access,
+        resource?.resourceKey,
+      );
       const created = await ctx.runMutation(createReference, {
         accountId: auth.accountId,
         userId: auth.userId,
         projectId: args.projectId,
-        maximumCards: numericLimit(access, 'maximum_cards_per_project'),
-        premiumDesigns: offer.designTier === 'premium',
-        allowUploadedDesigns: featureEnabled(access, 'custom_artwork'),
-        allowAiDesigns: featureEnabled(access, 'ai_backgrounds'),
+        maximumCards: benefitLimit(access, 'maximum_cards_per_project'),
+        premiumDesigns: access.sandbox
+          ? benefitEnabled(access, 'premium_designs')
+          : getOfferDefinition(access.offerKey).designTier === 'premium',
+        allowUploadedDesigns: benefitEnabled(access, 'custom_artwork'),
+        allowAiDesigns: benefitEnabled(access, 'ai_backgrounds'),
         layoutId: args.layoutId,
+        ...(sandboxAuthorization ? { sandboxAuthorization } : {}),
       });
       return { exportId: created.publicId, status: created.status };
     },

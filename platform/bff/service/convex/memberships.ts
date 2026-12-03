@@ -14,6 +14,7 @@ import {
 } from './_generated/server';
 import { validateBusinessEnvironmentKey } from './lib/businessEnvironment';
 import { fail } from './lib/errors';
+import { effectiveAccountPolicy } from './lib/accountPolicy';
 
 export const membershipViewValidator = v.object({
   id: v.string(),
@@ -238,10 +239,16 @@ export const changeRole = internalMutation({
     if (target.role === 'owner') {
       return fail('FORBIDDEN', 'The Owner role changes only by transfer');
     }
-    const adminRoleEnabled =
-      context.account.policyOverrides?.adminRoleEnabled ??
-      context.environment.customerAuth.accountDefaults.adminRoleEnabled;
-    if (args.role === 'admin' && !adminRoleEnabled) {
+    const policy = await effectiveAccountPolicy(
+      ctx,
+      context.environment,
+      context.account,
+      args.now,
+    );
+    if (
+      args.role === 'admin' &&
+      (!policy.adminRoleEnabled || policy.restricted)
+    ) {
       return fail('FORBIDDEN', 'The Admin role is not enabled');
     }
 

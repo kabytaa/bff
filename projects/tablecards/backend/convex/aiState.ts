@@ -1,11 +1,22 @@
 import { v } from 'convex/values';
 
 import { withBffAccountQuery } from '@tofler/bff-auth/convex/server';
-import type { Id } from './_generated/dataModel';
-import { internalMutation, query } from './_generated/server';
+import type { Doc, Id } from './_generated/dataModel';
+import {
+  internalMutation,
+  internalQuery,
+  query,
+  type QueryCtx,
+} from './_generated/server';
 import { tablecardsCustomerAuth } from './environment';
 import { dailyAiBatchLimit } from './lib/aiBudget';
 import { assetFileAddress } from './lib/fileAddresses';
+import {
+  requireSandboxJobAuthorization,
+  sameJobScope,
+  sandboxJobAuthorization,
+  sandboxJobAuthorizationIsCurrent,
+} from './lib/jobAuthorization';
 import { fail } from './lib/productErrors';
 import { createPublicId } from './lib/publicIds';
 import { outcomeReason, queueOperationOutcome } from './operationEvents';
@@ -18,6 +29,25 @@ const batchState = v.union(
 );
 type BatchState = 'failed' | 'generating' | 'queued' | 'ready';
 
+async function batchAuthorizationIsCurrent(
+  ctx: Pick<QueryCtx, 'db'>,
+  batch: Doc<'aiBatches'>,
+) {
+  if (!batch.sandboxAuthorization) return true;
+  const project = batch.projectId ? await ctx.db.get(batch.projectId) : null;
+  if (
+    batch.projectId &&
+    (!project ||
+      project.accountId !== batch.accountId ||
+      project.state !== 'active')
+  )
+    return false;
+  return sandboxJobAuthorizationIsCurrent(
+    batch.sandboxAuthorization,
+    project?.publicId,
+  );
+}
+
 export const start = internalMutation({
   args: {
     accountId: v.string(),
@@ -29,6 +59,7 @@ export const start = internalMutation({
     provider: v.optional(
       v.union(v.literal('cloudflare'), v.literal('development')),
     ),
+    sandboxAuthorization: v.optional(sandboxJobAuthorization),
   },
   returns: v.object({
     publicId: v.string(),
@@ -40,6 +71,7 @@ export const start = internalMutation({
     unitCommitRejected: v.boolean(),
   }),
   handler: async (ctx, args) => {
+    requireSandboxJobAuthorization(args.sandboxAuthorization, args.projectId);
     const existing = await ctx.db
       .query('aiBatches')
       .withIndex('by_account_idempotency_key', (queryBuilder) =>
@@ -49,6 +81,13 @@ export const start = internalMutation({
       )
       .unique();
     if (existing) {
+      if (
+        !sameJobScope(existing.sandboxAuthorization, args.sandboxAuthorization)
+      )
+        fail(
+          'CONFLICT',
+          'The idempotency key was used in another authorization context',
+        );
       if (existing.prompt !== args.prompt) {
         fail('CONFLICT', 'The idempotency key was used for another prompt');
       }
@@ -109,7 +148,8 @@ export const start = internalMutation({
             .eq('publicId', requestedProjectId),
         )
         .unique();
-      if (!project) fail('NOT_FOUND', 'The project was not found');
+      if (!project || (args.sandboxAuthorization && project.state !== 'active'))
+        fail('NOT_FOUND', 'The project was not found');
       projectId = project._id;
     }
     const now = Date.now();
@@ -153,6 +193,9 @@ export const start = internalMutation({
         ? {}
         : { referenceDigest: args.referenceDigest }),
       ...(args.provider === undefined ? {} : { provider: args.provider }),
+      ...(args.sandboxAuthorization === undefined
+        ? {}
+        : { sandboxAuthorization: args.sandboxAuthorization }),
       ...(providerBudgetDay === undefined ? {} : { providerBudgetDay }),
       status: 'queued',
       assetIds: [],
@@ -195,6 +238,22 @@ export const markGenerating = internalMutation({
     }
     if (batch.status !== 'queued') {
       fail('CONFLICT', 'The AI batch cannot begin again');
+    }
+    if (batch.sandboxAuthorization) {
+      const project = batch.projectId
+        ? await ctx.db.get(batch.projectId)
+        : null;
+      if (
+        batch.projectId &&
+        (!project ||
+          project.accountId !== args.accountId ||
+          project.state !== 'active')
+      )
+        fail('NOT_FOUND', 'The project was not found');
+      requireSandboxJobAuthorization(
+        batch.sandboxAuthorization,
+        project?.publicId,
+      );
     }
     await ctx.db.patch(batch._id, {
       status: 'generating',
@@ -286,9 +345,32 @@ export const confirmUnitCommit = internalMutation({
   },
 });
 
+export const canCommitUnits = internalQuery({
+  args: {
+    accountId: v.string(),
+    batchId: v.string(),
+    reservationId: v.string(),
+  },
+  returns: v.boolean(),
+  handler: async (ctx, { accountId, batchId, reservationId }) => {
+    const batch = await ctx.db
+      .query('aiBatches')
+      .withIndex('by_account_public_id', (q) =>
+        q.eq('accountId', accountId).eq('publicId', batchId),
+      )
+      .unique();
+    return (
+      batch?.status === 'generating' &&
+      batch.unitReservationId === reservationId &&
+      batch.generatedAssets?.length === 4 &&
+      (await batchAuthorizationIsCurrent(ctx, batch))
+    );
+  },
+});
+
 export const complete = internalMutation({
   args: { accountId: v.string(), batchId: v.string() },
-  returns: v.null(),
+  returns: v.union(v.literal('ready'), v.literal('failed')),
   handler: async (ctx, args) => {
     const batch = await ctx.db
       .query('aiBatches')
@@ -299,7 +381,8 @@ export const complete = internalMutation({
       )
       .unique();
     if (!batch) fail('NOT_FOUND', 'The AI batch was not found');
-    if (batch.status === 'ready') return null;
+    if (batch.status === 'ready' || batch.status === 'failed')
+      return batch.status;
     if (
       batch.generatedAssets?.length !== 4 ||
       batch.unitCommitConfirmed !== true
@@ -307,6 +390,26 @@ export const complete = internalMutation({
       fail('CONFLICT', 'The AI batch completion is not confirmed');
     }
     const now = Date.now();
+    if (!(await batchAuthorizationIsCurrent(ctx, batch))) {
+      const errorCode = 'AI_AUTHORIZATION_LOST';
+      // The confirmed BFF charge remains durable. Generated bytes stay private
+      // and the batch cannot publish assets or request another charge.
+      await ctx.db.patch(batch._id, {
+        status: 'failed',
+        errorCode,
+        updatedAt: now,
+      });
+      await queueOperationOutcome(ctx, {
+        name: 'ai.batch_failed',
+        deduplicationId: `${batch.publicId}:failed`,
+        occurredAt: now,
+        productReference: batch.publicId,
+        userPublicId: batch.requestedByUserId,
+        accountPublicId: batch.accountId,
+        properties: { batch_reference: batch.publicId, reason: errorCode },
+      });
+      return 'failed';
+    }
     const assetIds: Id<'designAssets'>[] = [];
     for (const asset of batch.generatedAssets) {
       assetIds.push(
@@ -342,7 +445,7 @@ export const complete = internalMutation({
         completed_choices: assetIds.length,
       },
     });
-    return null;
+    return 'ready';
   },
 });
 

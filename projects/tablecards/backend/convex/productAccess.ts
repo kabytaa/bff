@@ -9,16 +9,26 @@ import {
 } from '@tablecards/core';
 import { withBffAccountAction } from '@tofler/bff-auth/convex/server';
 import {
+  BffBillingError,
+  createBffBillingClient,
   createBffCheckoutClient,
   createBffProductAccessClient,
 } from '@tofler/bff-auth/server';
-import { action } from './_generated/server';
+import { action, type ActionCtx } from './_generated/server';
 import {
   tablecardsCustomerAuth,
   tablecardsCheckoutServiceToken,
   tablecardsCustomerSession,
 } from './environment';
 import { fail } from './lib/productErrors';
+import {
+  benefitEnabled,
+  getAuthorizedProductAccess,
+  productAccessContext,
+  projectRights,
+  requireProductWrites,
+  resolveProjectResource,
+} from './lib/productRights';
 
 const client = createBffProductAccessClient({
   bffBaseUrl: tablecardsCustomerSession.bffBaseUrl,
@@ -29,6 +39,15 @@ const checkoutClient = createBffCheckoutClient({
   environmentKey: tablecardsCustomerAuth.environmentKey,
   serviceToken: tablecardsCheckoutServiceToken,
 });
+const billingClient = createBffBillingClient({
+  bffBaseUrl: tablecardsCustomerSession.bffBaseUrl,
+  environmentKey: tablecardsCustomerAuth.environmentKey,
+  serviceToken: tablecardsCheckoutServiceToken,
+});
+
+function isSandboxDevelopmentEnvironment(): boolean {
+  return tablecardsCustomerAuth.environmentKey === 'tablecards-development';
+}
 
 const offerId = v.union(
   v.literal('free'),
@@ -70,7 +89,7 @@ const offerView = v.object({
 });
 
 function isOfferId(value: string): value is OfferId {
-  return value in TABLECARDS_OFFERS;
+  return Object.hasOwn(TABLECARDS_OFFERS, value);
 }
 
 function fixedAllocationKey(offer: OfferDefinition): string {
@@ -117,20 +136,30 @@ function view(
   access: Awaited<ReturnType<typeof client.getAccess>>,
   balance: Awaited<ReturnType<typeof client.getUnitBalance>>,
 ) {
+  const rights = projectRights(access, offer);
+  const sandbox = access.sandbox !== undefined;
   return {
     id: offer.id,
     name: offer.name,
     billing: offer.billing,
     priceUsd: offer.priceUsd,
-    maximumCardsPerProject: offer.numericLimits.maximum_cards_per_project,
-    maximumActiveProjects: offer.numericLimits.maximum_active_projects,
-    customArtwork: offer.featureFlags.custom_artwork,
-    premiumDesigns: offer.designTier === 'premium',
-    aiBackgrounds: offer.featureFlags.ai_backgrounds,
-    reusablePresets: offer.featureFlags.reusable_presets,
-    teamAccess: offer.featureFlags.team_access,
-    collaborationSeats: offer.collaborationSeats,
-    aiAllowance: offer.aiUnitPolicy.allowance,
+    maximumCardsPerProject: rights.maximumCards,
+    maximumActiveProjects: rights.maximumActiveProjects,
+    customArtwork: rights.allowUploadedDesigns,
+    premiumDesigns: rights.allowPremiumDesigns,
+    aiBackgrounds: rights.allowAiDesigns,
+    reusablePresets: sandbox
+      ? benefitEnabled(access, 'reusable_presets')
+      : offer.featureFlags.reusable_presets,
+    teamAccess: sandbox
+      ? benefitEnabled(access, 'team_access')
+      : offer.featureFlags.team_access,
+    collaborationSeats: sandbox
+      ? (access.numericLimits.find(
+          (limit) => limit.key === 'collaboration_seats',
+        )?.value ?? 1)
+      : offer.collaborationSeats,
+    aiAllowance: sandbox ? balance.allowance : offer.aiUnitPolicy.allowance,
     aiBatchesRemaining: balance.available,
     aiAllocationLabel:
       offer.aiUnitPolicy.period === 'monthly'
@@ -140,12 +169,30 @@ function view(
   };
 }
 
-async function effectiveOffer(accessToken: string, accountId: string) {
-  let access = await client.getAccess({ contextToken: accessToken });
-  if (access.accountId !== accountId) {
-    fail('FORBIDDEN', 'The account context does not match');
-  }
-  if (access.source === 'default' && access.unitGrants.length === 0) {
+async function effectiveOffer(
+  ctx: ActionCtx,
+  accessToken: string,
+  accountId: string,
+  projectId?: string,
+  allowArchived = false,
+) {
+  const resource = await resolveProjectResource(
+    ctx,
+    accountId,
+    projectId,
+    allowArchived,
+  );
+  let access = await getAuthorizedProductAccess(
+    client,
+    accessToken,
+    accountId,
+    resource,
+  );
+  if (
+    !access.sandbox &&
+    access.source === 'default' &&
+    access.unitGrants.length === 0
+  ) {
     const free = getOfferDefinition('free');
     access = await client.ensureDefaultAccess(
       {
@@ -163,6 +210,13 @@ async function effectiveOffer(accessToken: string, accountId: string) {
         ],
       },
     );
+    if (resource || access.sandbox)
+      access = await getAuthorizedProductAccess(
+        client,
+        accessToken,
+        accountId,
+        resource,
+      );
   }
   // An upgrade can win the initialization race. Use the returned current offer.
   if (access.accountId !== accountId) {
@@ -171,7 +225,7 @@ async function effectiveOffer(accessToken: string, accountId: string) {
   if (!isOfferId(access.offerKey)) {
     fail('ENTITLEMENT_REQUIRED', 'The account offer is not supported');
   }
-  return { access, offer: getOfferDefinition(access.offerKey) };
+  return { access, offer: getOfferDefinition(access.offerKey), resource };
 }
 
 const saveAuthorizedReference = makeFunctionReference<
@@ -188,6 +242,7 @@ const saveAuthorizedReference = makeFunctionReference<
       nameStyle?: ProjectNameStyle;
     };
     maximumActiveProjects: number;
+    enforceActiveProjectLimitOnEdit?: boolean;
     maximumCards: number;
     allowUploadedDesigns: boolean;
     allowAiDesigns: boolean;
@@ -305,19 +360,27 @@ const presetStyleArgs = {
 };
 
 export const current = action({
-  args: { accessToken: v.string() },
+  args: { accessToken: v.string(), projectId: v.optional(v.string()) },
   returns: offerView,
   handler: withBffAccountAction(
     tablecardsCustomerAuth,
-    async (ctx, args: { accessToken: string }, auth) => {
-      const { access, offer } = await effectiveOffer(
+    async (ctx, args: { accessToken: string; projectId?: string }, auth) => {
+      const { access, offer, resource } = await effectiveOffer(
+        ctx,
         args.accessToken,
         auth.accountId,
+        args.projectId,
+        true,
       );
       const balance = await client.getUnitBalance(
-        { contextToken: args.accessToken },
-        { unitType: offer.aiUnitPolicy.unitType },
+        productAccessContext(args.accessToken, access.sandbox !== undefined),
+        {
+          unitType: offer.aiUnitPolicy.unitType,
+          ...(resource && access.sandbox ? { resource } : {}),
+        },
       );
+      if (access.sandbox && balance.accountId !== auth.accountId)
+        fail('FORBIDDEN', 'The account context does not match');
       const availability = await checkoutClient
         .getAvailability({ contextToken: args.accessToken })
         .catch(() => ({ available: false }));
@@ -380,6 +443,93 @@ export const startCheckout = action({
   ),
 });
 
+export const getSandboxCheckoutAvailability = action({
+  args: { accessToken: v.string() },
+  returns: v.object({ available: v.boolean() }),
+  handler: withBffAccountAction(
+    tablecardsCustomerAuth,
+    async (_ctx, { accessToken }: { accessToken: string }, auth) => {
+      if (!isSandboxDevelopmentEnvironment() || auth.role !== 'owner') {
+        return { available: false };
+      }
+      return await billingClient
+        .getAvailability({ contextToken: accessToken })
+        .catch(() => ({ available: false }));
+    },
+  ),
+});
+
+export const previewSandboxCheckout = action({
+  args: {
+    accessToken: v.string(),
+    offerKey: v.union(v.literal('event_pass'), v.literal('planner_pro')),
+    projectId: v.optional(v.string()),
+  },
+  returns: v.object({ checkoutUrl: v.string(), expiresAt: v.number() }),
+  handler: withBffAccountAction(
+    tablecardsCustomerAuth,
+    async (
+      ctx,
+      args: {
+        accessToken: string;
+        offerKey: 'event_pass' | 'planner_pro';
+        projectId?: string;
+      },
+      auth,
+    ) => {
+      if (!isSandboxDevelopmentEnvironment() || auth.role !== 'owner') {
+        fail('FORBIDDEN', 'Sandbox checkout is unavailable for this workspace');
+      }
+      let resource: { kind: 'project'; publicId: string } | undefined;
+      if (args.offerKey === 'event_pass') {
+        if (
+          !args.projectId ||
+          !/^[A-Za-z0-9_-]{16,128}$/u.test(args.projectId)
+        ) {
+          fail('INVALID_INPUT', 'Select a saved project for Event Pass');
+        }
+        const selected = await resolveProjectResource(
+          ctx,
+          auth.accountId,
+          args.projectId,
+        );
+        if (!selected)
+          fail('NOT_FOUND', 'Select an active project in this workspace');
+        resource = { kind: 'project', publicId: selected.resourceKey };
+      } else if (args.projectId !== undefined) {
+        fail('INVALID_INPUT', 'Planner Pro applies to the whole workspace');
+      }
+      const webOrigin = tablecardsCustomerSession.transport.webOrigins[0];
+      if (!webOrigin) fail('PROVIDER_UNAVAILABLE', 'Web origin is unavailable');
+      try {
+        const preview = await billingClient.preview(
+          { contextToken: args.accessToken },
+          {
+            offerKey: args.offerKey,
+            expectedAccountId: auth.accountId,
+            returnUrl: new URL('/settings', `${webOrigin}/`).href,
+            ...(resource ? { resource } : {}),
+          },
+        );
+        if (
+          new URL(preview.checkoutUrl).origin !== tablecardsCustomerAuth.issuer
+        ) {
+          fail('PROVIDER_UNAVAILABLE', 'Sandbox checkout is unavailable');
+        }
+        return preview;
+      } catch (error) {
+        if (error instanceof BffBillingError && error.code === 'FORBIDDEN') {
+          fail(
+            'FORBIDDEN',
+            'Sandbox checkout is unavailable for this workspace',
+          );
+        }
+        fail('PROVIDER_UNAVAILABLE', 'Sandbox checkout could not be started');
+      }
+    },
+  ),
+});
+
 export const saveProject = action({
   args: {
     accessToken: v.string(),
@@ -435,7 +585,14 @@ export const saveProject = action({
       },
       auth,
     ) => {
-      const { offer } = await effectiveOffer(args.accessToken, auth.accountId);
+      const { access, offer } = await effectiveOffer(
+        ctx,
+        args.accessToken,
+        auth.accountId,
+        args.projectId,
+        true,
+      );
+      requireProductWrites(access);
       return await ctx.runMutation(saveAuthorizedReference, {
         accountId: auth.accountId,
         userId: auth.userId,
@@ -443,11 +600,11 @@ export const saveProject = action({
         title: args.title,
         guests: args.guests,
         design: args.design,
-        maximumActiveProjects: offer.numericLimits.maximum_active_projects,
-        maximumCards: offer.numericLimits.maximum_cards_per_project,
-        allowUploadedDesigns: offer.featureFlags.custom_artwork,
-        allowAiDesigns: offer.featureFlags.ai_backgrounds,
-        allowPremiumDesigns: offer.designTier === 'premium',
+        ...projectRights(access, offer),
+        // A valid Event Pass grants edits to this exact project independently
+        // of the account-wide subscription's active-project limit.
+        enforceActiveProjectLimitOnEdit:
+          access.sandbox !== undefined && offer.id !== 'event_pass',
       });
     },
   ),
@@ -474,23 +631,25 @@ export const duplicateProject = action({
   handler: withBffAccountAction(
     tablecardsCustomerAuth,
     async (ctx, args: { accessToken: string; projectId: string }, auth) => {
-      const { offer } = await effectiveOffer(args.accessToken, auth.accountId);
+      // The copy has a new project ID and therefore needs account-wide rights.
+      const { access, offer } = await effectiveOffer(
+        ctx,
+        args.accessToken,
+        auth.accountId,
+      );
       const source = await ctx.runQuery(loadForDuplicateReference, {
         accountId: auth.accountId,
         projectId: args.projectId,
       });
       if (!source) fail('NOT_FOUND', 'The project was not found');
+      requireProductWrites(access);
       return await ctx.runMutation(saveAuthorizedReference, {
         accountId: auth.accountId,
         userId: auth.userId,
         title: `${source.title} copy`.slice(0, 120),
         guests: source.guests,
         design: source.design,
-        maximumActiveProjects: offer.numericLimits.maximum_active_projects,
-        maximumCards: offer.numericLimits.maximum_cards_per_project,
-        allowUploadedDesigns: offer.featureFlags.custom_artwork,
-        allowAiDesigns: offer.featureFlags.ai_backgrounds,
-        allowPremiumDesigns: offer.designTier === 'premium',
+        ...projectRights(access, offer),
       });
     },
   ),
@@ -517,15 +676,18 @@ export const restoreProject = action({
   handler: withBffAccountAction(
     tablecardsCustomerAuth,
     async (ctx, args: { accessToken: string; projectId: string }, auth) => {
-      const { offer } = await effectiveOffer(args.accessToken, auth.accountId);
+      const { access, offer } = await effectiveOffer(
+        ctx,
+        args.accessToken,
+        auth.accountId,
+        args.projectId,
+        true,
+      );
+      requireProductWrites(access);
       return await ctx.runMutation(restoreAuthorizedReference, {
         accountId: auth.accountId,
         projectId: args.projectId,
-        maximumActiveProjects: offer.numericLimits.maximum_active_projects,
-        maximumCards: offer.numericLimits.maximum_cards_per_project,
-        allowPremiumDesigns: offer.designTier === 'premium',
-        allowUploadedDesigns: offer.featureFlags.custom_artwork,
-        allowAiDesigns: offer.featureFlags.ai_backgrounds,
+        ...projectRights(access, offer),
       });
     },
   ),
@@ -545,8 +707,17 @@ export const createPreset = action({
       args: { accessToken: string; assetPublicId: string } & PresetStyle,
       auth,
     ) => {
-      const { offer } = await effectiveOffer(args.accessToken, auth.accountId);
-      if (!offer.featureFlags.reusable_presets) {
+      const { access, offer } = await effectiveOffer(
+        ctx,
+        args.accessToken,
+        auth.accountId,
+      );
+      requireProductWrites(access);
+      if (
+        !(access.sandbox
+          ? benefitEnabled(access, 'reusable_presets')
+          : offer.featureFlags.reusable_presets)
+      ) {
         fail('ENTITLEMENT_REQUIRED', 'Reusable presets require Planner Pro');
       }
       return await ctx.runMutation(createPresetAuthorizedReference, {
@@ -577,8 +748,17 @@ export const updatePreset = action({
       args: { accessToken: string; presetId: string } & PresetStyle,
       auth,
     ) => {
-      const { offer } = await effectiveOffer(args.accessToken, auth.accountId);
-      if (!offer.featureFlags.reusable_presets) {
+      const { access, offer } = await effectiveOffer(
+        ctx,
+        args.accessToken,
+        auth.accountId,
+      );
+      requireProductWrites(access);
+      if (
+        !(access.sandbox
+          ? benefitEnabled(access, 'reusable_presets')
+          : offer.featureFlags.reusable_presets)
+      ) {
         fail('ENTITLEMENT_REQUIRED', 'Reusable presets require Planner Pro');
       }
       return await ctx.runMutation(updatePresetAuthorizedReference, {
@@ -600,8 +780,17 @@ export const deletePreset = action({
   handler: withBffAccountAction(
     tablecardsCustomerAuth,
     async (ctx, args: { accessToken: string; presetId: string }, auth) => {
-      const { offer } = await effectiveOffer(args.accessToken, auth.accountId);
-      if (!offer.featureFlags.reusable_presets) {
+      const { access, offer } = await effectiveOffer(
+        ctx,
+        args.accessToken,
+        auth.accountId,
+      );
+      requireProductWrites(access);
+      if (
+        !(access.sandbox
+          ? benefitEnabled(access, 'reusable_presets')
+          : offer.featureFlags.reusable_presets)
+      ) {
         fail('ENTITLEMENT_REQUIRED', 'Reusable presets require Planner Pro');
       }
       return await ctx.runMutation(deletePresetAuthorizedReference, {

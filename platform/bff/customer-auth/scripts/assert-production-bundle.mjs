@@ -20,6 +20,9 @@ const forbidden = [
   BACKOFFICE_DEVELOPMENT_AUTOMATION_SUBJECT,
   BACKOFFICE_GOOGLE_CLIENT_ID,
   'ops-dev.tofler.tech',
+  'cdn.paddle.com',
+  'sandbox-buy.paddle.com',
+  'Paddle Sandbox',
 ];
 const forbiddenFileNames = ['developmentAuth', 'index.development-auth.html'];
 

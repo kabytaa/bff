@@ -15,6 +15,20 @@ const current = makeFunctionReference<
 const projects = makeFunctionReference<'query', { state: 'active' }, unknown[]>(
   'projects:list',
 );
+const preview = makeFunctionReference<
+  'action',
+  {
+    accessToken: string;
+    offerKey: 'event_pass' | 'planner_pro';
+    projectId?: string;
+  },
+  { checkoutUrl: string; expiresAt: number }
+>('productAccess:previewSandboxCheckout');
+const availability = makeFunctionReference<
+  'action',
+  { accessToken: string },
+  { available: boolean }
+>('productAccess:getSandboxCheckoutAvailability');
 
 function identity() {
   return {
@@ -31,6 +45,90 @@ function identity() {
     permissions: ['account:read'],
   };
 }
+
+describe('TableCards Sandbox purchase entry', () => {
+  it('lets an owner preview an Event Pass for an active project in that workspace', async () => {
+    const projectId = 'project_active_in_workspace';
+    const otherProjectId = 'project_other_workspace';
+    const archivedProjectId = 'project_archived_in_workspace';
+    const accessToken = 'synthetic_sandbox_account_token';
+    const checkoutUrl = `https://auth-dev.tofler.app/billing#environment=tablecards-development&order=billing_order_reference_1&proof=${'a'.repeat(43)}`;
+    const fixture = vi.fn<typeof fetch>(async (input, init) => {
+      expect(new Headers(init?.headers).get('authorization')).toBe(
+        `Bearer ${accessToken}`,
+      );
+      if (new URL(String(input)).pathname.endsWith('/availability')) {
+        return Response.json({ available: true });
+      }
+      expect(JSON.parse(String(init?.body))).toEqual({
+        offerKey: 'event_pass',
+        expectedAccountId: accountId,
+        returnUrl: 'https://tablecards-dev.tofler.app/settings',
+        resource: { kind: 'project', publicId: projectId },
+      });
+      return Response.json({ checkoutUrl, expiresAt: 1_800_000_000_000 });
+    });
+    vi.stubGlobal('fetch', fixture);
+    const t = convexTest({ schema, modules, transactionLimits: true });
+    await t.run(async (ctx) => {
+      for (const [publicId, owner, state] of [
+        [projectId, accountId, 'active'],
+        [otherProjectId, 'account_other_workspace', 'active'],
+        [archivedProjectId, accountId, 'archived'],
+      ] as const) {
+        await ctx.db.insert('projects', {
+          accountId: owner,
+          publicId,
+          state,
+          createdByUserId: userId,
+          title: 'Sandbox test reception',
+          designKind: 'predefined',
+          designReference: 'minimal-ivory',
+          guestCount: 1,
+          revision: 1,
+          createdAt: 1,
+          updatedAt: 1,
+        });
+      }
+    });
+    const owner = t.withIdentity(identity());
+    const member = t.withIdentity({ ...identity(), role: 'member' });
+    await expect(owner.action(availability, { accessToken })).resolves.toEqual({
+      available: true,
+    });
+    await expect(member.action(availability, { accessToken })).resolves.toEqual(
+      { available: false },
+    );
+    await expect(
+      member.action(preview, {
+        accessToken,
+        offerKey: 'event_pass',
+        projectId,
+      }),
+    ).rejects.toThrow('FORBIDDEN');
+    for (const projectId of [otherProjectId, archivedProjectId]) {
+      await expect(
+        owner.action(preview, {
+          accessToken,
+          offerKey: 'event_pass',
+          projectId,
+        }),
+      ).rejects.toThrow('NOT_FOUND');
+    }
+    await expect(
+      owner.action(preview, {
+        accessToken,
+        offerKey: 'planner_pro',
+        projectId,
+      }),
+    ).rejects.toThrow('INVALID_INPUT');
+    expect(fixture).toHaveBeenCalledTimes(1);
+    await expect(
+      owner.action(preview, { accessToken, offerKey: 'event_pass', projectId }),
+    ).resolves.toMatchObject({ checkoutUrl });
+    expect(fixture).toHaveBeenCalledTimes(2);
+  });
+});
 
 // Each action module creates an SDK client that captures its transport at import.
 beforeEach(() => vi.resetModules());

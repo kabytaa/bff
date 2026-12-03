@@ -1,0 +1,762 @@
+import { v } from 'convex/values';
+import type { Doc } from './_generated/dataModel';
+import {
+  internalMutation,
+  internalQuery,
+  type MutationCtx,
+  type QueryCtx,
+} from './_generated/server';
+import { fail } from './lib/errors';
+import {
+  samePaymentProvider,
+  sandboxConnection,
+} from './lib/paymentConfiguration';
+import { paymentMoney } from './lib/paymentSchema';
+import {
+  accountContextArgs,
+  resolveAccountContext,
+  type ResolvedAccountContext,
+} from './productAccess';
+
+const quoteLifetime = 15 * 60 * 1000;
+const developmentOwnerRequired = 'Only a designated Sandbox Owner can purchase';
+const contextKey = 'sandbox' as const;
+const orderContext = {
+  environmentKey: v.string(),
+  orderPublicId: v.string(),
+  sessionPublicId: v.string(),
+  now: v.number(),
+};
+
+async function verifySession(
+  ctx: MutationCtx | QueryCtx,
+  owner: ResolvedAccountContext,
+  sessionPublicId: string,
+  now: number,
+) {
+  const session = await ctx.db
+    .query('businessSessions')
+    .withIndex('by_environment_public_id', (q) =>
+      q
+        .eq('environmentId', owner.environment._id)
+        .eq('publicId', sessionPublicId),
+    )
+    .unique();
+  if (
+    !session ||
+    session.userId !== owner.user._id ||
+    session.revokedAt !== undefined ||
+    session.idleExpiresAt <= now ||
+    session.absoluteExpiresAt <= now
+  ) {
+    return fail('UNAUTHENTICATED', 'A current session is required');
+  }
+}
+
+async function requireSandboxOwner(
+  ctx: MutationCtx | QueryCtx,
+  context: ResolvedAccountContext,
+  requireIntake: boolean,
+) {
+  const provider = sandboxConnection(context.environment.key);
+  const { account, membership, user } = context;
+  const lane = account.sandboxBilling;
+  if (
+    !lane?.providerBinding ||
+    membership.role !== 'owner' ||
+    account.ownerUserId !== user._id ||
+    !samePaymentProvider(provider, lane.providerBinding.provider)
+  ) {
+    return fail('FORBIDDEN', developmentOwnerRequired);
+  }
+  if (requireIntake) {
+    if (lane.lane !== 'active' || user.isTestUser !== true) {
+      return fail('FORBIDDEN', developmentOwnerRequired);
+    }
+    const members = await ctx.db
+      .query('memberships')
+      .withIndex('by_environment_account_role', (q) =>
+        q
+          .eq('environmentId', account.environmentId)
+          .eq('accountId', account._id),
+      )
+      .take(101);
+    if (
+      members.length > 100 ||
+      members.length !== account.activeMembershipCount
+    ) {
+      return fail('FORBIDDEN', developmentOwnerRequired);
+    }
+    const users = await Promise.all(
+      members.map((member) => ctx.db.get(member.userId)),
+    );
+    if (
+      users.some(
+        (member) =>
+          member?.environmentId !== context.environment._id ||
+          member.isTestUser !== true,
+      )
+    ) {
+      return fail('FORBIDDEN', developmentOwnerRequired);
+    }
+  }
+  return lane.providerBinding;
+}
+
+async function currentOffer(
+  ctx: QueryCtx | MutationCtx,
+  environmentId: Doc<'businessEnvironments'>['_id'],
+  offerKey: string,
+) {
+  const offer = await ctx.db
+    .query('offerConfigs')
+    .withIndex('by_environment_offer_enabled', (q) =>
+      q
+        .eq('environmentId', environmentId)
+        .eq('offerKey', offerKey)
+        .eq('enabled', true),
+    )
+    .unique();
+  if (!offer) return fail('NOT_FOUND', 'Offer is unavailable');
+  return offer;
+}
+
+const quoteContext = {
+  ...accountContextArgs,
+  sessionPublicId: v.string(),
+  now: v.number(),
+  offerKey: v.string(),
+  returnUrl: v.string(),
+  projectPublicId: v.optional(v.string()),
+};
+
+export const available = internalQuery({
+  args: { ...accountContextArgs, sessionPublicId: v.string(), now: v.number() },
+  returns: v.boolean(),
+  handler: async (ctx, args) => {
+    try {
+      const owner = await resolveAccountContext(ctx, args);
+      await verifySession(ctx, owner, args.sessionPublicId, args.now);
+      await requireSandboxOwner(ctx, owner, true);
+      const offer = await ctx.db
+        .query('offerConfigs')
+        .withIndex('by_environment_enabled', (q) =>
+          q.eq('environmentId', owner.environment._id).eq('enabled', true),
+        )
+        .first();
+      return offer !== null;
+    } catch {
+      return false;
+    }
+  },
+});
+
+async function quoteInputs(
+  ctx: QueryCtx | MutationCtx,
+  args: {
+    environmentKey: string;
+    userPublicId: string;
+    accountPublicId: string;
+    membershipPublicId: string;
+    sessionPublicId: string;
+    now: number;
+    offerKey: string;
+    returnUrl: string;
+    projectPublicId?: string;
+  },
+) {
+  const context = await resolveAccountContext(ctx, args);
+  const binding = await requireSandboxOwner(ctx, context, true);
+  await verifySession(ctx, context, args.sessionPublicId, args.now);
+  const returnUrl = new URL(args.returnUrl);
+  if (
+    !context.environment.customerAuth?.transport.webOrigins.includes(
+      returnUrl.origin,
+    )
+  ) {
+    return fail('VALIDATION_ERROR', 'The return origin is unregistered');
+  }
+  const offer = await currentOffer(ctx, context.environment._id, args.offerKey);
+  if (!samePaymentProvider(offer.provider, binding.provider)) {
+    return fail('CONFIGURATION_ERROR', 'The Sandbox offer is unavailable');
+  }
+  const needsResource = offer.items.some((item) =>
+    item.benefits.some((benefit) => benefit.scope === 'selected_resource'),
+  );
+  if (needsResource !== Boolean(args.projectPublicId)) {
+    return fail('VALIDATION_ERROR', 'Select the project for this offer');
+  }
+  const items = offer.items.map((item) => ({
+    itemKey: item.key,
+    providerPriceId: item.providerPriceId,
+    quantity: item.minQuantity,
+    unitAmountMinor: item.unitAmountMinor,
+    scope: args.projectPublicId
+      ? {
+          kind: 'resource' as const,
+          resourceKind: 'project',
+          resourceKey: args.projectPublicId,
+        }
+      : { kind: 'account' as const },
+    benefits: item.benefits,
+  }));
+  return { context, binding, offer, items };
+}
+
+export const prepareQuote = internalQuery({
+  args: quoteContext,
+  handler: async (ctx, args) => {
+    const { context, binding, offer, items } = await quoteInputs(ctx, args);
+    const active = await pendingAccountOrder(ctx, context.account);
+    if (active) {
+      if (
+        active.offerConfigId !== offer._id ||
+        active.ownerUserId !== context.user._id ||
+        active.items.some((item) =>
+          item.scope.kind === 'resource'
+            ? item.scope.resourceKey !== args.projectPublicId
+            : Boolean(args.projectPublicId),
+        )
+      ) {
+        return fail('CONFLICT', 'An existing order still needs to finish');
+      }
+      return {
+        kind: 'resume' as const,
+        orderPublicId: active.publicId,
+        expiresAt: args.now + quoteLifetime,
+      };
+    }
+    return { kind: 'preview' as const, binding, offer, items };
+  },
+});
+
+async function pendingAccountOrder(
+  ctx: QueryCtx | MutationCtx,
+  account: Doc<'accounts'>,
+) {
+  for (const state of [
+    'accepted',
+    'checkout_pending',
+    'reconciling',
+  ] as const) {
+    const active = await ctx.db
+      .query('accountOrders')
+      .withIndex('by_environment_account_context_state', (q) =>
+        q
+          .eq('environmentId', account.environmentId)
+          .eq('accountId', account._id)
+          .eq('contextKey', contextKey)
+          .eq('state', state),
+      )
+      .first();
+    if (active) return active;
+  }
+  return null;
+}
+
+export const saveQuote = internalMutation({
+  args: {
+    ...quoteContext,
+    orderPublicId: v.string(),
+    offerConfigId: v.id('offerConfigs'),
+    bindingCustomerId: v.string(),
+    bindingAddressId: v.string(),
+    money: paymentMoney,
+  },
+  handler: async (ctx, args) => {
+    const { context, offer, items, binding } = await quoteInputs(ctx, args);
+    if (
+      offer._id !== args.offerConfigId ||
+      binding.customerId !== args.bindingCustomerId ||
+      binding.addressId !== args.bindingAddressId
+    ) {
+      return fail(
+        'CONFLICT',
+        'Offer or customer changed. Request a new quote.',
+      );
+    }
+    if (
+      args.money.currency !== offer.currency ||
+      args.money.totalMinor <= 0 ||
+      args.money.discountMinor !== 0 ||
+      Object.values(args.money).some(
+        (amount) =>
+          typeof amount === 'number' &&
+          (!Number.isSafeInteger(amount) || amount < 0),
+      )
+    ) {
+      return fail('VALIDATION_ERROR', 'The Sandbox preview amount is invalid');
+    }
+    const expiresAt = args.now + quoteLifetime;
+    await ctx.db.insert('accountOrders', {
+      environmentId: context.environment._id,
+      accountId: context.account._id,
+      contextKey,
+      publicId: args.orderPublicId,
+      ownerUserId: context.user._id,
+      kind: 'initial',
+      revision: 1,
+      state: 'quoted',
+      offerConfigId: offer._id,
+      offerRevision: offer.revision,
+      items,
+      money: args.money,
+      termsVersion: offer.termsVersion,
+      termsDigest: offer.termsDigest,
+      expiresAt,
+      checkout: {
+        binding,
+        returnPath: args.returnUrl,
+        claim: {
+          key: args.orderPublicId,
+          fingerprint: '',
+          state: 'ready',
+          attemptCount: 0,
+        },
+      },
+      funding: { state: 'awaiting' },
+      createdAt: args.now,
+      updatedAt: args.now,
+    });
+    return { expiresAt };
+  },
+});
+
+async function authorizedOrder(
+  ctx: QueryCtx | MutationCtx,
+  args: {
+    environmentKey: string;
+    orderPublicId: string;
+    sessionPublicId: string;
+    now: number;
+  },
+  requireIntake: boolean,
+) {
+  sandboxConnection(args.environmentKey);
+  const environment = await ctx.db
+    .query('businessEnvironments')
+    .withIndex('by_key', (q) => q.eq('key', args.environmentKey))
+    .unique();
+  if (!environment) return fail('NOT_FOUND', 'Order was not found');
+  const order = await ctx.db
+    .query('accountOrders')
+    .withIndex('by_environment_public_id', (q) =>
+      q.eq('environmentId', environment._id).eq('publicId', args.orderPublicId),
+    )
+    .unique();
+  if (!order?.checkout) return fail('NOT_FOUND', 'Order was not found');
+  const [account, user, offer, membership] = await Promise.all([
+    ctx.db.get(order.accountId),
+    ctx.db.get(order.ownerUserId),
+    ctx.db.get(order.offerConfigId),
+    ctx.db
+      .query('memberships')
+      .withIndex('by_environment_account_user', (q) =>
+        q
+          .eq('environmentId', environment._id)
+          .eq('accountId', order.accountId)
+          .eq('userId', order.ownerUserId),
+      )
+      .unique(),
+  ]);
+  if (
+    !account ||
+    !user ||
+    !offer ||
+    !membership ||
+    account.environmentId !== environment._id ||
+    user.environmentId !== environment._id ||
+    offer.environmentId !== environment._id
+  ) {
+    return fail('FORBIDDEN', 'Order access is unavailable');
+  }
+  const context = { environment, account, user, membership };
+  await verifySession(ctx, context, args.sessionPublicId, args.now);
+  const binding = await requireSandboxOwner(ctx, context, requireIntake);
+  if (
+    binding.customerId !== order.checkout.binding.customerId ||
+    binding.addressId !== order.checkout.binding.addressId ||
+    !samePaymentProvider(binding.provider, order.checkout.binding.provider)
+  ) {
+    return fail('FORBIDDEN', 'Order access is unavailable');
+  }
+  return { order, checkout: order.checkout, offer, context };
+}
+
+export const readOrder = internalQuery({
+  args: orderContext,
+  handler: async (ctx, args) => {
+    const { order, checkout, offer } = await authorizedOrder(ctx, args, false);
+    const status =
+      order.state === 'quoted' && order.expiresAt <= args.now
+        ? 'cancelled'
+        : order.state;
+    return {
+      orderId: order.publicId,
+      revision: order.revision,
+      offerName: offer.label,
+      cadence: offer.cadence,
+      items: order.items.map((item) => ({
+        label:
+          offer.items.find((entry) => entry.key === item.itemKey)?.label ??
+          item.itemKey,
+        quantity: item.quantity,
+      })),
+      money: order.money,
+      termsVersion: order.termsVersion,
+      termsDigest: order.termsDigest,
+      termsUrl: new URL('/terms', checkout.returnPath).href,
+      expiresAt: order.expiresAt,
+      status,
+      fundingState: order.funding.state,
+      returnUrl: checkout.returnPath,
+      ...(status === 'checkout_pending' && checkout.providerTransactionId
+        ? {
+            checkout: {
+              provider: 'paddle' as const,
+              mode: 'sandbox' as const,
+              transactionId: checkout.providerTransactionId,
+            },
+          }
+        : {}),
+    };
+  },
+});
+
+export const claimOrderLookup = internalMutation({
+  args: orderContext,
+  returns: v.union(v.null(), v.id('accountOrders')),
+  handler: async (ctx, args) => {
+    const { order, checkout } = await authorizedOrder(ctx, args, false);
+    if (
+      order.state !== 'checkout_pending' ||
+      !checkout.providerTransactionId ||
+      (checkout.claim.nextAttemptAt ?? 0) > args.now
+    )
+      return null;
+    await ctx.db.patch(order._id, {
+      checkout: {
+        ...checkout,
+        claim: { ...checkout.claim, nextAttemptAt: args.now + 15_000 },
+      },
+    });
+    return order._id;
+  },
+});
+
+export const loadOrderLookup = internalQuery({
+  args: { orderId: v.id('accountOrders') },
+  handler: async (ctx, { orderId }) => {
+    const order = await ctx.db.get(orderId);
+    if (
+      !order?.checkout?.providerTransactionId ||
+      order.state !== 'checkout_pending'
+    )
+      return null;
+    const offer = await ctx.db.get(order.offerConfigId);
+    const environment = await ctx.db.get(order.environmentId);
+    if (
+      !offer ||
+      !environment ||
+      !samePaymentProvider(
+        order.checkout.binding.provider,
+        sandboxConnection(environment.key),
+      )
+    )
+      return null;
+    return {
+      order,
+      offer,
+      transactionId: order.checkout.providerTransactionId,
+    };
+  },
+});
+
+export const noteCancelledOrderLookup = internalMutation({
+  args: {
+    orderId: v.id('accountOrders'),
+    transactionId: v.string(),
+    now: v.number(),
+  },
+  returns: v.null(),
+  handler: async (ctx, { orderId, transactionId, now }) => {
+    const order = await ctx.db.get(orderId);
+    if (
+      order?.state === 'checkout_pending' &&
+      order.checkout?.providerTransactionId === transactionId
+    ) {
+      await ctx.db.patch(orderId, { state: 'cancelled', updatedAt: now });
+    }
+    return null;
+  },
+});
+
+export const claimAcceptance = internalMutation({
+  args: {
+    ...orderContext,
+    revision: v.number(),
+    termsVersion: v.string(),
+    termsDigest: v.string(),
+    acceptanceKey: v.string(),
+    dispatchKey: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const { order, checkout, offer, context } = await authorizedOrder(
+      ctx,
+      args,
+      true,
+    );
+    if (
+      order.revision !== args.revision ||
+      order.termsVersion !== args.termsVersion ||
+      order.termsDigest !== args.termsDigest
+    ) {
+      return fail('CONFLICT', 'This quote changed. Request a fresh quote.');
+    }
+    if (order.acceptanceKey === args.acceptanceKey) return null;
+    if (!/^[\w-]{30,128}$/u.test(args.dispatchKey))
+      return fail('VALIDATION_ERROR', 'Invalid checkout command identity');
+    if (
+      order.state !== 'quoted' ||
+      order.expiresAt <= args.now ||
+      !offer.enabled
+    ) {
+      return fail('CONFLICT', 'This quote expired or is no longer available.');
+    }
+    const existing = await ctx.db
+      .query('accountOrders')
+      .withIndex('by_environment_account_context_acceptance_key', (q) =>
+        q
+          .eq('environmentId', order.environmentId)
+          .eq('accountId', order.accountId)
+          .eq('contextKey', contextKey)
+          .eq('acceptanceKey', args.acceptanceKey),
+      )
+      .unique();
+    if (existing)
+      return fail('CONFLICT', 'This confirmation is already in use');
+    if (await pendingAccountOrder(ctx, context.account)) {
+      return fail('CONFLICT', 'An existing order still needs to finish');
+    }
+    if (offer.cadence === 'monthly') {
+      const active = await ctx.db
+        .query('accountSubscriptions')
+        .withIndex('by_environment_account_context_state', (q) =>
+          q
+            .eq('environmentId', order.environmentId)
+            .eq('accountId', order.accountId)
+            .eq('contextKey', contextKey)
+            .eq('state', 'active'),
+        )
+        .first();
+      const ending = await ctx.db
+        .query('accountSubscriptions')
+        .withIndex('by_environment_account_context_state_paid_through', (q) =>
+          q
+            .eq('environmentId', order.environmentId)
+            .eq('accountId', order.accountId)
+            .eq('contextKey', contextKey)
+            .eq('state', 'ended')
+            .gt('paidThroughAt', args.now),
+        )
+        .first();
+      if (active || ending)
+        return fail(
+          'CONFLICT',
+          'This account already has an active subscription',
+        );
+    }
+    const fingerprint = JSON.stringify([
+      order.publicId,
+      order.revision,
+      order.termsDigest,
+      order.money,
+      order.items,
+    ]);
+    await ctx.db.patch(order._id, {
+      acceptedAt: args.now,
+      acceptanceKey: args.acceptanceKey,
+      acceptanceFingerprint: fingerprint,
+      state: 'accepted',
+      updatedAt: args.now,
+      checkout: {
+        ...checkout,
+        claim: {
+          ...checkout.claim,
+          key: args.dispatchKey,
+          fingerprint,
+          state: 'dispatching',
+          attemptCount: 1,
+          claimedAt: args.now,
+        },
+      },
+    });
+    return {
+      orderId: order._id,
+      correlationKey: args.dispatchKey,
+      binding: checkout.binding,
+      cadence: offer.cadence,
+      items: order.items,
+      money: order.money,
+    };
+  },
+});
+
+export const resolveDispatch = internalMutation({
+  args: {
+    orderId: v.id('accountOrders'),
+    result: v.union(
+      v.object({ kind: v.literal('bound'), transactionId: v.string() }),
+      v.object({
+        kind: v.literal('review'),
+        transactionId: v.optional(v.string()),
+        code: v.string(),
+      }),
+      v.object({ kind: v.literal('cancelled'), code: v.string() }),
+    ),
+    now: v.number(),
+  },
+  returns: v.null(),
+  handler: async (ctx, { orderId, result, now }) => {
+    const order = await ctx.db.get(orderId);
+    if (!order?.checkout || order.checkout.claim.state !== 'dispatching')
+      return null;
+    const checkout = order.checkout;
+    if (result.kind !== 'cancelled' && result.transactionId) {
+      const { connectionKey, mode } = checkout.binding.provider;
+      const sameId = await ctx.db
+        .query('accountOrders')
+        .withIndex('by_provider_connection_mode_transaction', (q) =>
+          q
+            .eq('checkout.binding.provider.connectionKey', connectionKey)
+            .eq('checkout.binding.provider.mode', mode)
+            .eq('checkout.providerTransactionId', result.transactionId),
+        )
+        .unique();
+      if (sameId && sameId._id !== orderId) {
+        return fail('CONFLICT', 'Provider transaction already has an order');
+      }
+    }
+    await ctx.db.patch(orderId, {
+      state:
+        result.kind === 'bound'
+          ? 'checkout_pending'
+          : result.kind === 'review'
+            ? 'reconciling'
+            : 'cancelled',
+      updatedAt: now,
+      ...(result.kind === 'bound'
+        ? {}
+        : {
+            funding: {
+              state:
+                result.kind === 'review'
+                  ? ('unknown' as const)
+                  : ('declined' as const),
+              reasonCode: result.code,
+            },
+          }),
+      checkout: {
+        ...checkout,
+        ...(result.kind !== 'cancelled' && result.transactionId
+          ? { providerTransactionId: result.transactionId }
+          : {}),
+        claim: {
+          ...checkout.claim,
+          state:
+            result.kind === 'review'
+              ? 'unknown'
+              : result.kind === 'bound'
+                ? 'resolved'
+                : 'terminal',
+          ...(result.kind !== 'bound' ? { errorCode: result.code } : {}),
+        },
+      },
+    });
+    return null;
+  },
+});
+
+export const loadInterruptedDispatch = internalQuery({
+  args: { orderPublicId: v.string(), now: v.number() },
+  handler: async (ctx, { orderPublicId, now }) => {
+    const environmentKey = 'tablecards-development';
+    const provider = sandboxConnection(environmentKey);
+    const environment = await ctx.db
+      .query('businessEnvironments')
+      .withIndex('by_key', (q) => q.eq('key', environmentKey))
+      .unique();
+    if (!environment) return fail('NOT_FOUND', 'Order was not found');
+    const order = await ctx.db
+      .query('accountOrders')
+      .withIndex('by_environment_public_id', (q) =>
+        q.eq('environmentId', environment._id).eq('publicId', orderPublicId),
+      )
+      .unique();
+    const checkout = order?.checkout;
+    if (
+      !order ||
+      !checkout ||
+      checkout.providerTransactionId ||
+      !samePaymentProvider(checkout.binding.provider, provider) ||
+      (checkout.claim.state !== 'unknown' &&
+        (checkout.claim.state !== 'dispatching' ||
+          checkout.claim.claimedAt === undefined ||
+          checkout.claim.claimedAt + 30_000 > now))
+    )
+      return fail('CONFLICT', 'The order has no recoverable dispatch');
+    const offer = await ctx.db.get(order.offerConfigId);
+    if (!offer || offer.environmentId !== environment._id)
+      return fail('NOT_FOUND', 'Offer was not found');
+    return { order, checkout, offer };
+  },
+});
+
+export const bindRecoveredDispatch = internalMutation({
+  args: {
+    orderId: v.id('accountOrders'),
+    dispatchKey: v.string(),
+    transactionId: v.string(),
+    now: v.number(),
+  },
+  returns: v.null(),
+  handler: async (ctx, { orderId, dispatchKey, transactionId, now }) => {
+    const order = await ctx.db.get(orderId);
+    const checkout = order?.checkout;
+    if (
+      !order ||
+      !checkout ||
+      checkout.claim.key !== dispatchKey ||
+      (checkout.claim.state !== 'unknown' &&
+        checkout.claim.state !== 'dispatching') ||
+      checkout.providerTransactionId
+    )
+      return fail('CONFLICT', 'The order changed during recovery');
+    const { connectionKey, mode } = checkout.binding.provider;
+    const prior = await ctx.db
+      .query('accountOrders')
+      .withIndex('by_provider_connection_mode_transaction', (q) =>
+        q
+          .eq('checkout.binding.provider.connectionKey', connectionKey)
+          .eq('checkout.binding.provider.mode', mode)
+          .eq('checkout.providerTransactionId', transactionId),
+      )
+      .unique();
+    if (prior)
+      return fail(
+        'CONFLICT',
+        'The transaction is already bound to another order',
+      );
+    await ctx.db.patch(orderId, {
+      state: 'checkout_pending',
+      funding: { state: 'awaiting' },
+      checkout: {
+        ...checkout,
+        providerTransactionId: transactionId,
+        claim: { ...checkout.claim, state: 'resolved', errorCode: undefined },
+      },
+      updatedAt: now,
+    });
+    return null;
+  },
+});

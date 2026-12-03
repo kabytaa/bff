@@ -3,6 +3,7 @@ import { httpRouter } from 'convex/server';
 
 import { httpAction } from './_generated/server';
 import { getServiceVersion } from './lib/serviceMetadata';
+import { registerPaymentRoutes } from './lib/paymentHttp';
 import {
   publicCustomerJwks,
   readCustomerSigningConfiguration,
@@ -63,6 +64,7 @@ import {
 } from './lib/operationsHttp';
 
 const http = httpRouter();
+registerPaymentRoutes(http);
 
 http.route({
   path: '/v1/health',

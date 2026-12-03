@@ -8,6 +8,7 @@ const workspaceRoot = resolve(projectRoot, '../../..');
 
 export default defineConfig({
   root: projectRoot,
+  define: { __BFF_SANDBOX_BILLING__: 'false' },
   plugins: [react()],
   resolve: {
     alias: {

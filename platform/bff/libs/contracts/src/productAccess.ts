@@ -121,6 +121,19 @@ export const productAccessSourceSchema = z.enum([
   'provider',
 ]);
 
+export const productAccessResourceSchema = z
+  .object({
+    resourceKind: productAccessKeySchema,
+    resourceKey: publicIdentifierSchema,
+  })
+  .strict();
+
+export const productAccessRequestSchema = z
+  .object({ resource: productAccessResourceSchema.optional() })
+  .strict();
+
+export type ProductAccessRequest = z.infer<typeof productAccessRequestSchema>;
+
 export const productAccessProjectionSchema = z
   .object({
     version: z.literal(PRODUCT_ACCESS_VERSION),
@@ -133,6 +146,15 @@ export const productAccessProjectionSchema = z
     unitGrants: unitGrantsSchema,
     effectiveAt: z.number().int().nonnegative(),
     updatedAt: z.number().int().nonnegative(),
+    sandbox: z
+      .object({
+        contextKey: z.literal('sandbox'),
+        accessRevision: z.number().int().nonnegative(),
+        validBefore: z.number().int().positive(),
+        restricted: z.boolean(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -174,8 +196,8 @@ export type DefaultProductAccessGrantRequest = z.infer<
   typeof defaultProductAccessGrantRequestSchema
 >;
 
-export const unitBalanceRequestSchema = z
-  .object({
+export const unitBalanceRequestSchema = productAccessRequestSchema
+  .extend({
     unitType: productAccessKeySchema,
   })
   .strict();

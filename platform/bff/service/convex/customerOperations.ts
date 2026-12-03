@@ -1,3 +1,4 @@
+import { effectiveAccountPolicy } from './lib/accountPolicy';
 import {
   paginationOptsValidator,
   paginationResultValidator,
@@ -72,6 +73,7 @@ const accountPolicyOverridesValidator = v.object({
 const accountPolicySourceValidator = v.union(
   v.literal('business_default'),
   v.literal('account_override'),
+  v.literal('billing_benefit'),
 );
 
 export const operatorUserViewValidator = v.object({
@@ -206,14 +208,15 @@ async function environmentForConfiguration(
   return environment;
 }
 
-function operatorAccountView(
+async function operatorAccountView(
+  ctx: QueryCtx | MutationCtx,
   environment: Doc<'businessEnvironments'> & {
     customerAuth: NonNullable<Doc<'businessEnvironments'>['customerAuth']>;
   },
   account: Doc<'accounts'>,
   owner: Doc<'businessUsers'>,
 ) {
-  const defaults = environment.customerAuth.accountDefaults;
+  const effective = await effectiveAccountPolicy(ctx, environment, account);
   return {
     id: account.publicId,
     ...(account.displayName === undefined
@@ -224,24 +227,24 @@ function operatorAccountView(
       ? {}
       : { policyOverrides: account.policyOverrides }),
     effectivePolicy: {
-      seatLimit: account.policyOverrides?.seatLimit ?? defaults.seatLimit,
-      adminRoleEnabled:
-        account.policyOverrides?.adminRoleEnabled ?? defaults.adminRoleEnabled,
-      memberInvitationsEnabled:
-        account.policyOverrides?.memberInvitationsEnabled ??
-        defaults.memberInvitationsEnabled,
+      seatLimit: effective.seatLimit,
+      adminRoleEnabled: effective.adminRoleEnabled,
+      memberInvitationsEnabled: effective.memberInvitationsEnabled,
     },
     policySources: {
-      seatLimit:
-        account.policyOverrides?.seatLimit === undefined
+      seatLimit: account.sandboxBilling
+        ? ('billing_benefit' as const)
+        : account.policyOverrides?.seatLimit === undefined
           ? ('business_default' as const)
           : ('account_override' as const),
-      adminRoleEnabled:
-        account.policyOverrides?.adminRoleEnabled === undefined
+      adminRoleEnabled: account.sandboxBilling
+        ? ('billing_benefit' as const)
+        : account.policyOverrides?.adminRoleEnabled === undefined
           ? ('business_default' as const)
           : ('account_override' as const),
-      memberInvitationsEnabled:
-        account.policyOverrides?.memberInvitationsEnabled === undefined
+      memberInvitationsEnabled: account.sandboxBilling
+        ? ('billing_benefit' as const)
+        : account.policyOverrides?.memberInvitationsEnabled === undefined
           ? ('business_default' as const)
           : ('account_override' as const),
     },
@@ -345,7 +348,13 @@ async function createManagedAccount(
   if (!account || !membership || !updatedUser) {
     return fail('CONFIGURATION_ERROR', 'Managed account creation failed');
   }
-  return toAccountSummary(environment, account, membership, updatedUser);
+  return await toAccountSummary(
+    ctx,
+    environment,
+    account,
+    membership,
+    updatedUser,
+  );
 }
 
 const managedAccountArgs = {
@@ -391,6 +400,8 @@ export const updateAccountPolicy = internalMutation({
       accountPublicId,
     );
     if (!account) return fail('NOT_FOUND', 'Account was not found');
+    if (account.sandboxBilling)
+      return fail('FORBIDDEN', 'Sandbox billing controls this account policy');
     const owner = await ctx.db.get(account.ownerUserId);
     if (!owner || owner.environmentId !== environment._id) {
       return fail('CONFIGURATION_ERROR', 'Account owner is invalid');
@@ -448,7 +459,7 @@ export const updateAccountPolicy = internalMutation({
     if (!updated) {
       return fail('CONFIGURATION_ERROR', 'Account policy update failed');
     }
-    return operatorAccountView(environment, updated, owner);
+    return await operatorAccountView(ctx, environment, updated, owner);
   },
 });
 
@@ -561,6 +572,8 @@ export const checkConfigurationAccountsPage = internalQuery({
       .paginate(boundedPagination(args.paginationOpts));
     const conflicts: string[] = [];
     for (const account of page.page) {
+      // Migrated Sandbox rights no longer depend on mutable auth defaults.
+      if (account.sandboxBilling) continue;
       const seatLimit =
         account.policyOverrides?.seatLimit ??
         configuration.accountDefaults.seatLimit;
@@ -775,7 +788,7 @@ export async function paginateCustomerAccounts(
     if (!owner || owner.environmentId !== environment._id) {
       return fail('CONFIGURATION_ERROR', 'Account owner is invalid');
     }
-    views.push(operatorAccountView(environment, account, owner));
+    views.push(await operatorAccountView(ctx, environment, account, owner));
   }
   return { ...page, page: views };
 }

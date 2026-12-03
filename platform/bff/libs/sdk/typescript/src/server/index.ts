@@ -25,6 +25,14 @@ export {
   type BffCheckoutRequestContext,
 } from './checkout';
 
+export {
+  BffBillingError,
+  createBffBillingClient,
+  type BffBillingClient,
+  type BffBillingClientOptions,
+  type BffBillingRequestContext,
+} from './billing';
+
 export const BFF_SESSION_COOKIE_NAME = '__Host-tofler-session' as const;
 export const BFF_CSRF_HEADER = CUSTOMER_AUTH_CSRF_HEADER;
 export const BFF_CSRF_HEADER_VALUE = CUSTOMER_AUTH_CSRF_HEADER_VALUE;

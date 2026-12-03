@@ -188,6 +188,18 @@ describe('TableCards projects', () => {
     ).rejects.toThrow(/ENTITLEMENT_REQUIRED|paid offer/u);
   });
 
+  it('keeps existing legacy edits when the workspace has more projects than the supplied limit', async () => {
+    const t = convexTest(schema, modules);
+    const first = await t.mutation(saveAuthorized, saveArgs());
+    await t.mutation(saveAuthorized, saveArgs({ maximumActiveProjects: 2 }));
+    await expect(
+      t.mutation(
+        saveAuthorized,
+        saveArgs({ projectId: first.publicId, title: 'Updated legacy event' }),
+      ),
+    ).resolves.toMatchObject({ title: 'Updated legacy event' });
+  });
+
   it('archives, lists, restores and loads a scoped duplication source', async () => {
     const t = convexTest(schema, modules);
     const saved = await t.mutation(saveAuthorized, saveArgs());

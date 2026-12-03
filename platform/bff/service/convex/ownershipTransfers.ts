@@ -13,6 +13,7 @@ import type { Doc } from './_generated/dataModel';
 import { internalMutation, type MutationCtx } from './_generated/server';
 import { validateBusinessEnvironmentKey } from './lib/businessEnvironment';
 import { fail } from './lib/errors';
+import { effectiveAccountPolicy } from './lib/accountPolicy';
 import { findMembershipByPublicId } from './memberships';
 import { recordSecurityEvent } from './securityEvents';
 
@@ -695,11 +696,15 @@ export const transfer = internalMutation({
     }
 
     await requireTestWorkspaceMember(ctx, account, newOwner);
-    const previousOwnerRole =
-      (account.policyOverrides?.adminRoleEnabled ??
-      environment.customerAuth.accountDefaults.adminRoleEnabled)
-        ? ('admin' as const)
-        : ('member' as const);
+    const policy = await effectiveAccountPolicy(
+      ctx,
+      environment,
+      account,
+      args.now,
+    );
+    const previousOwnerRole = policy.adminRoleEnabled
+      ? ('admin' as const)
+      : ('member' as const);
     await ctx.db.patch(previousOwnerMembership._id, {
       role: previousOwnerRole,
       updatedAt: args.now,

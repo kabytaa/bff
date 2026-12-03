@@ -779,7 +779,7 @@ export function Creator({
     setActiveProjectCount(null);
     setAssetLoadState('loading');
     void backend
-      .getCurrentAccess()
+      .getCurrentAccess(initialProjectId)
       .then((nextAccess) => {
         if (cancelled) return;
         setAccess(nextAccess);
@@ -816,6 +816,7 @@ export function Creator({
   }, [
     artworkRetry,
     backend,
+    initialProjectId,
     presetLibrary.refresh,
     snapshot.generation,
     state.status,
@@ -1485,7 +1486,7 @@ export function Creator({
       aiAttempt.current = null;
       setAiRecovery(false);
       const [nextAccess, nextAssets] = await Promise.all([
-        backend.getCurrentAccess(),
+        backend.getCurrentAccess(initialProjectId),
         backend.listAssets(),
       ]);
       setAccess(nextAccess);
@@ -1498,7 +1499,9 @@ export function Creator({
     } catch (error) {
       if (aiInputWasRejected(error)) aiAttempt.current = null;
       setAiRecovery(aiAttempt.current !== null);
-      const nextAccess = await backend.getCurrentAccess().catch(() => null);
+      const nextAccess = await backend
+        .getCurrentAccess(initialProjectId)
+        .catch(() => null);
       if (nextAccess) setAccess(nextAccess);
       setNotice({
         kind: 'error',

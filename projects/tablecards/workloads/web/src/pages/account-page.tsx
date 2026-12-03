@@ -3,16 +3,23 @@ import { useBffAuth } from '@tofler/bff-auth/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 
-import type { CurrentProductAccess } from '../backend';
+import { useTableCardsApplication } from '../application-context';
+import type { CurrentProductAccess, ProjectSummary } from '../backend';
 import { useTableCardsBackend } from '../use-tablecards-backend';
 import { safeProductMessage } from '../product-error';
+import { SandboxCheckoutSection } from './sandbox-checkout-section';
 
 export function Component() {
   const { client, state, snapshot } = useBffAuth();
   const backend = useTableCardsBackend();
+  const { developmentControlsEnabled } = useTableCardsApplication();
   const [searchParams, setSearchParams] = useSearchParams();
   const [access, setAccess] = useState<CurrentProductAccess | null>(null);
-  const [activeProjects, setActiveProjects] = useState(0);
+  const [projectList, setProjectList] = useState<{
+    accountId: string;
+    projects: readonly ProjectSummary[];
+    sandboxCheckoutAvailable: boolean;
+  } | null>(null);
   const [error, setError] = useState<{
     readonly message: string;
     readonly operation: 'usage' | 'checkout' | 'rename' | 'permission';
@@ -35,6 +42,10 @@ export function Component() {
           (candidate) => candidate.id === state.accountId,
         )
       : undefined;
+  const accountId = account?.id;
+  const workspace = projectList?.accountId === accountId ? projectList : null;
+  const canCheckSandbox =
+    developmentControlsEnabled && account?.membership.role === 'owner';
   useEffect(() => {
     setWorkspaceName(
       account?.displayName ??
@@ -46,15 +57,20 @@ export function Component() {
 
   const load = useCallback(async () => {
     const sequence = ++loadSequence.current;
-    const [nextAccess, projects] = await Promise.all([
+    const [nextAccess, projects, sandboxCheckoutAvailable] = await Promise.all([
       backend.getCurrentAccess(),
       backend.listProjects('active'),
+      canCheckSandbox
+        ? backend.getSandboxCheckoutAvailability().catch(() => false)
+        : false,
     ]);
     if (sequence !== loadSequence.current) return;
     setAccess(nextAccess);
-    setActiveProjects(projects.length);
+    setProjectList(
+      accountId ? { accountId, projects, sandboxCheckoutAvailable } : null,
+    );
     setError((current) => (current?.operation === 'usage' ? null : current));
-  }, [backend]);
+  }, [accountId, backend, canCheckSandbox]);
 
   useEffect(() => {
     void load().catch((caught: unknown) =>
@@ -210,7 +226,8 @@ export function Component() {
         <article>
           <span>Active projects</span>
           <strong>
-            {activeProjects} / {access?.maxActiveProjects ?? '—'}
+            {workspace?.projects.length ?? 0} /{' '}
+            {access?.maxActiveProjects ?? '—'}
           </strong>
           <small>Maximum {access?.maxCardsPerProject ?? '—'} cards each</small>
         </article>
@@ -324,6 +341,14 @@ export function Component() {
           </p>
         ) : null}
       </section>
+
+      {canCheckSandbox && workspace?.sandboxCheckoutAvailable ? (
+        <SandboxCheckoutSection
+          key={workspace.accountId}
+          backend={backend}
+          activeProjects={workspace.projects}
+        />
+      ) : null}
 
       {busy && requestedOfferId ? (
         <section className="page-section" aria-live="polite">

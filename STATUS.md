@@ -1,6 +1,14 @@
 # Business Factory Handoff
 
-Updated: 2026-10-14.
+Updated: 2026-12-03.
+
+## Payments development
+
+- The first TableCards Sandbox checkout slice adds verified order funding,
+  event-scoped access, initial subscriptions, renewal and cancellation readback,
+  and guarded product actions. See the [development checkpoint](projects/tablecards/docs/reviews/261203-payments-development.md).
+- Genuine Sandbox checkout awaits a managed development connection. The later
+  billing phases and production activation are separate from this draft PR.
 
 ## Current checkpoint
 
