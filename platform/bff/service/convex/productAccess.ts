@@ -352,8 +352,7 @@ export async function sandboxProductAccess(
           item.benefits.every(
             (benefit) =>
               benefit.capability.behavior === 'consumable' &&
-              benefit.scope === 'account' &&
-              benefit.interval.kind === 'fixed_days',
+              benefit.scope === 'account',
           ),
       );
     if (prepaidPack) continue;

@@ -490,105 +490,116 @@ describe('Sandbox promotions and independent packs', () => {
     }
   });
 
-  it('grants an independent expiring pack without replacing a monthly plan', async () => {
-    const {
-      t,
-      operator,
-      auth,
-      quote,
-      acceptance,
-      offer,
-      bind,
-      event,
-      settlement,
-    } = await fixture('monthly');
-    await bind();
-    await t.mutation(
-      internal.paymentEvents.settle,
-      settlement(await event('monthly_before_pack')),
-    );
-    const offerConfigId = await operator.mutation(
-      api.paymentSetup.publishOffer,
-      {
-        ...offer,
-        offerKey: 'ai_credit_pack',
-        cadence: 'one_time',
-        label: 'AI credit pack',
-        items: [
-          {
-            ...offer.items[0]!,
-            benefits: [
-              {
-                capability: {
-                  key: 'ai_background_batch',
-                  behavior: 'consumable',
+  it.each(['fixed_days', 'persistent'] as const)(
+    'grants an independent %s pack without replacing a monthly plan',
+    async (lifetime) => {
+      const {
+        t,
+        operator,
+        auth,
+        quote,
+        acceptance,
+        offer,
+        bind,
+        event,
+        settlement,
+      } = await fixture('monthly');
+      await bind();
+      await t.mutation(
+        internal.paymentEvents.settle,
+        settlement(await event('monthly_before_pack')),
+      );
+      const offerConfigId = await operator.mutation(
+        api.paymentSetup.publishOffer,
+        {
+          ...offer,
+          offerKey: 'ai_credit_pack',
+          cadence: 'one_time',
+          label: 'AI credit pack',
+          items: [
+            {
+              ...offer.items[0]!,
+              benefits: [
+                {
+                  capability: {
+                    key: 'ai_background_batch',
+                    behavior: 'consumable',
+                  },
+                  quantity: 5,
+                  scope: 'account',
+                  interval:
+                    lifetime === 'fixed_days'
+                      ? { kind: 'fixed_days', days: 7 }
+                      : { kind: 'persistent' },
                 },
-                quantity: 5,
-                scope: 'account',
-                interval: { kind: 'fixed_days', days: 7 },
-              },
-            ],
+              ],
+            },
+          ],
+          expectedActiveRevision: null,
+        },
+      );
+      const pack = {
+        ...quote,
+        offerConfigId,
+        offerKey: 'ai_credit_pack',
+        orderPublicId: 'order_credit_pack_000001',
+      };
+      await t.mutation(internal.paymentOrders.saveQuote, pack);
+      const claim = await t.mutation(internal.paymentOrders.claimAcceptance, {
+        ...acceptance,
+        orderPublicId: pack.orderPublicId,
+        acceptanceKey: 'accept_credit_pack_order_001',
+      });
+      if (!claim) throw new Error('Missing credit pack acceptance');
+      const packTransactionId = `txn_${'p'.repeat(26)}`;
+      await t.mutation(internal.paymentOrders.resolveDispatch, {
+        orderId: claim.orderId,
+        result: { kind: 'bound', transactionId: packTransactionId },
+        now,
+      });
+      const settled = settlement(
+        await event('pack_funded', 'transaction.completed', packTransactionId),
+      );
+      await t.mutation(internal.paymentEvents.settle, {
+        ...settled,
+        subscription: undefined,
+        paymentPublicId: 'payment_credit_pack_001',
+      });
+      const active = await t.query(internal.productAccess.currentForAccount, {
+        ...auth,
+        now: now + 31_000,
+      });
+      const expired = await t.query(internal.productAccess.currentForAccount, {
+        ...auth,
+        now: now + 8 * day,
+      });
+      expect(active).toMatchObject({
+        offerKey: 'planner_pro',
+        unitGrants: [{ unitType: 'ai_background_batch', allowance: 7 }],
+      });
+      expect(expired).toMatchObject({
+        offerKey: 'planner_pro',
+        unitGrants: [
+          {
+            unitType: 'ai_background_batch',
+            allowance: lifetime === 'fixed_days' ? 2 : 7,
           },
         ],
-        expectedActiveRevision: null,
-      },
-    );
-    const pack = {
-      ...quote,
-      offerConfigId,
-      offerKey: 'ai_credit_pack',
-      orderPublicId: 'order_credit_pack_000001',
-    };
-    await t.mutation(internal.paymentOrders.saveQuote, pack);
-    const claim = await t.mutation(internal.paymentOrders.claimAcceptance, {
-      ...acceptance,
-      orderPublicId: pack.orderPublicId,
-      acceptanceKey: 'accept_credit_pack_order_001',
-    });
-    if (!claim) throw new Error('Missing credit pack acceptance');
-    const packTransactionId = `txn_${'p'.repeat(26)}`;
-    await t.mutation(internal.paymentOrders.resolveDispatch, {
-      orderId: claim.orderId,
-      result: { kind: 'bound', transactionId: packTransactionId },
-      now,
-    });
-    const settled = settlement(
-      await event('pack_funded', 'transaction.completed', packTransactionId),
-    );
-    await t.mutation(internal.paymentEvents.settle, {
-      ...settled,
-      subscription: undefined,
-      paymentPublicId: 'payment_credit_pack_001',
-    });
-    const active = await t.query(internal.productAccess.currentForAccount, {
-      ...auth,
-      now: now + 31_000,
-    });
-    const expired = await t.query(internal.productAccess.currentForAccount, {
-      ...auth,
-      now: now + 8 * day,
-    });
-    expect(active).toMatchObject({
-      offerKey: 'planner_pro',
-      unitGrants: [{ unitType: 'ai_background_batch', allowance: 7 }],
-    });
-    expect(expired).toMatchObject({
-      offerKey: 'planner_pro',
-      unitGrants: [{ unitType: 'ai_background_batch', allowance: 2 }],
-    });
-    const packSources = await t.run(async (ctx) =>
-      (await ctx.db.query('accountBenefits').collect()).filter(
-        (source) =>
-          source.source.kind === 'order' &&
-          source.source.orderId === claim.orderId,
-      ),
-    );
-    expect(packSources).toHaveLength(1);
-    expect(packSources[0]).toMatchObject({
-      quantity: 5,
-      expiresAt: now + 30_000 + 7 * day,
-    });
-  });
+      });
+      const packSources = await t.run(async (ctx) =>
+        (await ctx.db.query('accountBenefits').collect()).filter(
+          (source) =>
+            source.source.kind === 'order' &&
+            source.source.orderId === claim.orderId,
+        ),
+      );
+      expect(packSources).toHaveLength(1);
+      expect(packSources[0]?.quantity).toBe(5);
+      expect(packSources[0]?.expiresAt).toBe(
+        lifetime === 'fixed_days' ? now + 30_000 + 7 * day : undefined,
+      );
+    },
+  );
 
   it('reserves an account claim once under parallel acceptance and reopens it after verified cancellation', async () => {
     vi.useFakeTimers();
