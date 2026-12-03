@@ -78,7 +78,21 @@ export and AI publication checks. Desktop Chromium and phone WebKit exercised
 the real checkout UI with local response fixtures. The deployment and hosted
 verification results belong in the PR and this review.
 
-The managed Paddle Sandbox connection has not been configured. Actual
+On December 3, `pnpm check` passed and both Convex development deployments
+reported release `5e358aad3b8f4292d1181abc5497477621e9977f`. Development
+anonymous order availability returned 401 and the disabled Sandbox event ingress
+returned 403 for an unsigned request. The checkout and TableCards development
+Worker assets built and passed Wrangler's dry run.
+
+The Cloudflare Wrangler OAuth session expired, and the connected Cloudflare app
+also returned a reauthentication error. The updated frontend assets await a
+renewed development deployment connection. The existing hosted TableCards
+frontend can exercise its compatibility paths against the updated backends.
+The [development changes](https://github.com/kabytaa/bff/pull/3) are under draft
+review.
+
+The managed Paddle Sandbox connection has not been configured. Its dedicated
+browser test stopped during preflight before contacting Paddle. Actual
 Paddle checkout, native provider renewal and live Sandbox timing remain
 unverified. Same-subscription changes and deferred attribution, promotions and
 paid add-on configuration, operator refunds/disputes, failed-renewal recovery,
