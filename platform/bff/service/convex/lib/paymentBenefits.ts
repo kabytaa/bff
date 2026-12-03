@@ -2,6 +2,10 @@ import { MAX_ACCOUNT_SEAT_LIMIT } from '@bff/contracts';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { fail } from './errors';
+import {
+  periodicBenefitIncrease,
+  subscriptionCapabilities,
+} from './subscriptionChanges';
 
 type Benefit = Doc<'accountBenefits'>;
 export type BenefitScope = Benefit['scope'];
@@ -503,6 +507,114 @@ export async function grantOrderBenefits(
       });
   }
   return ids;
+}
+
+/** Replace the funded subscription's reusable rights and add only verified incremental units. */
+export async function grantSubscriptionChangeBenefits(
+  ctx: MutationCtx,
+  subscription: Doc<'accountSubscriptions'>,
+  order: Doc<'accountOrders'>,
+  effectiveAt: number,
+  now: number,
+) {
+  const { environmentId, accountId, contextKey, periodStartAt, paidThroughAt } =
+    subscription;
+  const scope = { environmentId, accountId, contextKey };
+  const resource = { kind: 'account' } as const;
+  if (
+    order.subscriptionId !== subscription._id ||
+    !sameScope(order, scope) ||
+    order.kind !== 'subscription_change' ||
+    order.state !== 'fulfilled' ||
+    order.subscriptionChange?.mode === 'at_renewal' ||
+    !['collected', 'no_charge', 'deferred'].includes(order.funding.state) ||
+    !order.fulfillmentKey ||
+    effectiveAt < periodStartAt ||
+    effectiveAt >= paidThroughAt
+  )
+    fail('CONFLICT', 'Subscription change funding or scope is invalid');
+
+  const before = subscriptionCapabilities(subscription.effectiveItems);
+  const after = subscriptionCapabilities(order.items);
+  const active = (await sourcesFor(ctx, scope, resource)).filter((source) =>
+    applicable(source, effectiveAt),
+  );
+  for (const source of active) {
+    if (
+      source.capability.behavior === 'consumable' ||
+      source.source.kind !== 'order'
+    )
+      continue;
+    const owner = await ctx.db.get(source.source.orderId);
+    if (owner?.subscriptionId !== subscription._id || !sameScope(owner, scope))
+      continue;
+    await ctx.db.patch(source._id, { expiresAt: effectiveAt, updatedAt: now });
+  }
+
+  for (const key of new Set([...before.keys(), ...after.keys()])) {
+    const prior = before.get(key);
+    const target = after.get(key);
+    const capability = (target ?? prior)!.capability;
+    const consumable = capability.behavior === 'consumable';
+    const quantity = consumable
+      ? periodicBenefitIncrease(
+          prior?.quantity ?? 0,
+          target?.quantity ?? 0,
+          periodStartAt,
+          paidThroughAt,
+          effectiveAt,
+        )
+      : (target?.quantity ?? 0);
+    if (consumable && quantity === 0) continue;
+    const effectKey = JSON.stringify(['subscription-change', order._id, key]);
+    const existing = await ctx.db
+      .query('accountBenefits')
+      .withIndex('by_environment_account_context_effect_key', (q) =>
+        q
+          .eq('environmentId', environmentId)
+          .eq('accountId', accountId)
+          .eq('contextKey', contextKey)
+          .eq('effectKey', effectKey),
+      )
+      .unique();
+    if (existing)
+      fail('CONFLICT', 'Subscription change was previously applied');
+    const item = order.items.find((candidate) =>
+      candidate.benefits.some((spec) => spec.capability.key === key),
+    );
+    const benefitId = await ctx.db.insert('accountBenefits', {
+      ...scope,
+      effectKey,
+      capability,
+      scope: resource,
+      scopeKey: benefitScopeKey(resource),
+      quantity,
+      source: {
+        kind: 'order',
+        orderId: order._id,
+        itemKey: item?.itemKey ?? 'removed',
+        occurrenceKey: order.fulfillmentKey,
+      },
+      effectiveAt,
+      expiresAt: paidThroughAt,
+      priority: 0,
+      ...(consumable ? { counters: { consumed: 0, reserved: 0 } } : {}),
+      createdAt: now,
+      updatedAt: now,
+    });
+    await recordEffect(ctx, scope, {
+      effectKey: JSON.stringify(['grant', effectKey]),
+      benefitId,
+      kind: 'grant',
+      availableDelta: quantity,
+      reservedDelta: 0,
+      consumedDelta: 0,
+      occurredAt: effectiveAt,
+      now,
+    });
+  }
+  await advanceRevision(ctx, scope, now);
+  await rebuildBenefitSummary(ctx, { ...scope, scope: resource, now });
 }
 
 export async function reserveBenefitUnits(

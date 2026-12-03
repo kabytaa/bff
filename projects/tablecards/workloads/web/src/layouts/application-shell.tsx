@@ -3,11 +3,15 @@ import {
   BffSignOutButton,
   useBffAuth,
 } from '@tofler/bff-auth/react';
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { WorkspaceSelector } from '../auth-navigation';
 import { RouteFocus } from '../route-focus';
 import { HelpActions } from '../help';
+import {
+  holdPrivatePromotionDuringSignIn,
+  privatePromotionFromHash,
+} from '../promotion-link';
 
 const primaryNavigation = [
   { to: '/projects', label: 'Projects' },
@@ -19,6 +23,15 @@ const primaryNavigation = [
 function SetupRequired() {
   const { client, state } = useBffAuth();
   const location = useLocation();
+  const promotion =
+    location.pathname === '/settings'
+      ? privatePromotionFromHash(location.hash)?.value
+      : undefined;
+  useEffect(() => {
+    if (promotion && state.status === 'signed_out') {
+      holdPrivatePromotionDuringSignIn({ kind: 'link', value: promotion });
+    }
+  }, [promotion, state.status]);
   if (state.status === 'loading') {
     return <p className="route-state">Checking your TableCards session…</p>;
   }
@@ -29,7 +42,7 @@ function SetupRequired() {
         <BffAuthLink
           className="button"
           intent="login"
-          returnPath={`${location.pathname}${location.search}${location.hash}`}
+          returnPath={`${location.pathname}${location.search}${promotion ? '' : location.hash}`}
         >
           Log in with Google
         </BffAuthLink>

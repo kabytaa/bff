@@ -21,6 +21,8 @@ const supportedEvent = z.enum([
   'subscription.created',
   'subscription.updated',
   'subscription.canceled',
+  'adjustment.created',
+  'adjustment.updated',
 ]);
 
 export interface PaddleWebhookObservation {
@@ -152,7 +154,9 @@ export async function verifyPaddleWebhook({
     if (!eventType.success) return { ok: false, code: 'unsupported_event' };
     const idPattern = eventType.data.startsWith('subscription.')
       ? /^sub_[a-z\d]{26}$/
-      : /^txn_[a-z\d]{26}$/;
+      : eventType.data.startsWith('adjustment.')
+        ? /^adj_[a-z\d]{26}$/
+        : /^txn_[a-z\d]{26}$/;
     const occurredAt = Date.parse(occurred_at);
     if (!idPattern.test(data.id) || !Number.isSafeInteger(occurredAt))
       return { ok: false, code: 'invalid_payload' };

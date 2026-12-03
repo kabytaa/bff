@@ -16,11 +16,17 @@ import {
   sandboxEnvironmentKey,
 } from './lib/paymentConfiguration';
 import { offerConfigFields, paymentProviderBinding } from './lib/paymentSchema';
+import { discountConfigInput } from './lib/paymentPromotionSchema';
+import {
+  accountHasPaid,
+  normalizePromotionCode,
+} from './lib/paymentPromotions';
 import { testCheckoutAvailable } from './mockCheckout';
 import { findAccessGrant } from './productAccess';
 
 const businessKey = /^[a-z][a-z0-9_]{0,79}$/u;
 const MAX_SOURCE_QUANTITY = 1_000_000;
+const DAY_MILLISECONDS = 86_400_000;
 
 async function getDevelopmentEnvironment(ctx: MutationCtx | QueryCtx) {
   const provider = sandboxConnection(sandboxEnvironmentKey);
@@ -55,7 +61,7 @@ export const inspectSandboxAccount = query({
       accountId: account._id,
       contextKey: 'sandbox' as const,
     };
-    const [orders, payments, active, ended] = await Promise.all([
+    const [orders, payments, active, ended, operations] = await Promise.all([
       ctx.db
         .query('accountOrders')
         .withIndex('by_environment_account_context_created_at', (q) =>
@@ -97,6 +103,15 @@ export const inspectSandboxAccount = query({
         )
         .order('desc')
         .take(15),
+      ctx.db
+        .query('accountOperations')
+        .withIndex('by_environment_account_created_at', (q) =>
+          q
+            .eq('environmentId', scope.environmentId)
+            .eq('accountId', scope.accountId),
+        )
+        .order('desc')
+        .take(20),
     ]);
     return {
       accountPublicId,
@@ -120,6 +135,23 @@ export const inspectSandboxAccount = query({
         verification: payment.verification,
         allocatedOrderCount: payment.allocations.length,
         occurredAt: payment.providerOccurredAt,
+        adjustments: payment.adjustments?.map((adjustment) => ({
+          state: adjustment.state,
+          amountMinor: adjustment.amountMinor,
+          providerAdjustmentId: adjustment.providerAdjustmentId,
+          observedAt: adjustment.observedAt,
+        })),
+        adjustmentEvidence: payment.adjustmentEvidence,
+      })),
+      operations: operations.map((operation) => ({
+        operationId: operation.publicId,
+        kind: operation.kind,
+        state: operation.state,
+        amountMinor: operation.proposal.amountMinor,
+        currency: operation.proposal.currency,
+        createdAt: operation.createdAt,
+        approvedAt: operation.approvedAt,
+        updatedAt: operation.updatedAt,
       })),
       subscriptions: [...active, ...ended].map((subscription) => ({
         subscriptionId: subscription.publicId,
@@ -160,6 +192,7 @@ function validOffer(
     !/^[a-f0-9]{64}$/u.test(input.termsDigest) ||
     input.items.length === 0 ||
     input.items.length > 8 ||
+    !input.items.some((item) => item.minQuantity > 0) ||
     new Set(input.items.map((item) => item.key)).size !== input.items.length ||
     new Set(input.items.map((item) => item.providerPriceId)).size !==
       input.items.length
@@ -172,8 +205,16 @@ function validOffer(
       item.label.trim() &&
       item.label.length <= 120 &&
       /^pri_[a-z0-9]{26}$/u.test(item.providerPriceId) &&
-      boundedInteger(item.minQuantity, 1, MAX_SOURCE_QUANTITY) &&
-      boundedInteger(item.maxQuantity, item.minQuantity, MAX_SOURCE_QUANTITY) &&
+      boundedInteger(
+        item.minQuantity,
+        input.cadence === 'monthly' ? 0 : 1,
+        MAX_SOURCE_QUANTITY,
+      ) &&
+      boundedInteger(
+        item.maxQuantity,
+        Math.max(item.minQuantity, 1),
+        MAX_SOURCE_QUANTITY,
+      ) &&
       boundedInteger(item.unitAmountMinor, 1, MAX_SOURCE_QUANTITY) &&
       item.benefits.length <= 12 &&
       new Set(item.benefits.map((benefit) => benefit.capability.key)).size ===
@@ -238,6 +279,271 @@ export const publishOffer = mutation({
       createdAt: now,
       updatedAt: now,
     });
+  },
+});
+
+export const publishDiscount = mutation({
+  args: {
+    ...discountConfigInput,
+    expectedActiveRevision: v.union(v.number(), v.null()),
+  },
+  returns: v.id('discountConfigs'),
+  handler: async (ctx, { expectedActiveRevision, ...discount }) => {
+    await requireOperator(ctx);
+    const { environment } = await getDevelopmentEnvironment(ctx);
+    const now = Date.now();
+    const publicCode =
+      discount.availability.kind === 'public'
+        ? normalizePromotionCode(discount.availability.code)
+        : undefined;
+    const amountIsSupported =
+      discount.amount.kind === 'fixed'
+        ? boundedInteger(discount.amount.amountMinor, 1, 100_000) &&
+          /^[A-Z]{3}$/u.test(discount.amount.currency)
+        : boundedInteger(discount.amount.basisPoints, 1, 9_999);
+    if (
+      !businessKey.test(discount.discountKey) ||
+      discount.discountKey.length > 64 ||
+      !boundedInteger(discount.revision, 1, 100_000) ||
+      !discount.label.trim() ||
+      discount.label.length > 120 ||
+      !/^dsc_[a-z\d]{26}$/u.test(discount.providerDiscountId) ||
+      !amountIsSupported ||
+      discount.offerKeys.length < 1 ||
+      discount.offerKeys.length > 8 ||
+      new Set(discount.offerKeys).size !== discount.offerKeys.length ||
+      !discount.offerKeys.every((key) => businessKey.test(key)) ||
+      !boundedInteger(discount.maximumPerAccount, 1, 100) ||
+      (discount.maximumRedemptions !== undefined &&
+        !boundedInteger(discount.maximumRedemptions, 1, 1_000)) ||
+      !Number.isSafeInteger(discount.validFrom) ||
+      discount.validFrom < 0 ||
+      !Number.isSafeInteger(discount.validBefore) ||
+      discount.validBefore <= Math.max(now, discount.validFrom) ||
+      (publicCode !== undefined && !/^[A-Z0-9_-]{3,48}$/u.test(publicCode))
+    ) {
+      return fail(
+        'VALIDATION_ERROR',
+        'The Sandbox promotion settings are unsupported',
+      );
+    }
+    for (const offerKey of discount.offerKeys) {
+      const offer = await ctx.db
+        .query('offerConfigs')
+        .withIndex('by_environment_offer_enabled', (q) =>
+          q
+            .eq('environmentId', environment._id)
+            .eq('offerKey', offerKey)
+            .eq('enabled', true),
+        )
+        .unique();
+      if (
+        !offer ||
+        offer.items.length !== 1 ||
+        offer.items[0]?.minQuantity !== 1 ||
+        offer.items[0]?.maxQuantity !== 1 ||
+        (offer.cadence === 'monthly') !==
+          (discount.appliesTo === 'first_bill') ||
+        (discount.amount.kind === 'fixed' &&
+          (discount.amount.currency !== offer.currency ||
+            discount.amount.amountMinor >= offer.items[0].unitAmountMinor))
+      ) {
+        return fail(
+          'VALIDATION_ERROR',
+          'Only positive single-item Sandbox promotion quotes are supported',
+        );
+      }
+    }
+    const previous = await ctx.db
+      .query('discountConfigs')
+      .withIndex('by_environment_discount_enabled', (q) =>
+        q
+          .eq('environmentId', environment._id)
+          .eq('discountKey', discount.discountKey)
+          .eq('enabled', true),
+      )
+      .unique();
+    const sameCode = publicCode
+      ? await ctx.db
+          .query('discountConfigs')
+          .withIndex('by_environment_code_enabled', (q) =>
+            q
+              .eq('environmentId', environment._id)
+              .eq('publicCode', publicCode)
+              .eq('enabled', true),
+          )
+          .unique()
+      : null;
+    if (
+      (sameCode && sameCode._id !== previous?._id) ||
+      expectedActiveRevision !== (previous?.revision ?? null) ||
+      discount.revision !== (previous?.revision ?? 0) + 1
+    ) {
+      return fail('CONFLICT', 'Sandbox promotion publication changed');
+    }
+    if (previous)
+      await ctx.db.patch(previous._id, { enabled: false, updatedAt: now });
+    return await ctx.db.insert('discountConfigs', {
+      ...discount,
+      environmentId: environment._id,
+      enabled: true,
+      ...(publicCode
+        ? {
+            publicCode,
+            availability: { kind: 'public' as const, code: publicCode },
+          }
+        : {}),
+      createdAt: now,
+      updatedAt: now,
+    });
+  },
+});
+
+export const issuePrivateOffer = mutation({
+  args: {
+    accountPublicId: v.string(),
+    discountConfigId: v.id('discountConfigs'),
+    tokenDigest: v.string(),
+    claimDays: v.number(),
+    delivery: v.union(v.literal('operator'), v.literal('fixture_capture')),
+    activationDelayDays: v.optional(v.number()),
+  },
+  returns: v.object({
+    id: v.id('accountCommercialAuthorizations'),
+    validBefore: v.number(),
+  }),
+  handler: async (ctx, args) => {
+    await requireOperator(ctx);
+    const { environment } = await getDevelopmentEnvironment(ctx);
+    const account = await ctx.db
+      .query('accounts')
+      .withIndex('by_environment_public_id', (q) =>
+        q
+          .eq('environmentId', environment._id)
+          .eq('publicId', args.accountPublicId),
+      )
+      .unique();
+    const config = await ctx.db.get(args.discountConfigId);
+    const owner = account ? await ctx.db.get(account.ownerUserId) : null;
+    const now = Date.now();
+    if (
+      !account ||
+      account.sandboxBilling?.lane !== 'active' ||
+      owner?.isTestUser !== true ||
+      !config ||
+      config.environmentId !== environment._id ||
+      !config.enabled ||
+      config.availability.kind !== 'private' ||
+      now < config.validFrom ||
+      now >= config.validBefore ||
+      !boundedInteger(args.claimDays, 1, 7) ||
+      !/^[A-Za-z0-9_-]{43}$/u.test(args.tokenDigest) ||
+      (config.neverPaidOnly && (await accountHasPaid(ctx, account)))
+    ) {
+      return fail(
+        'VALIDATION_ERROR',
+        'Private offer is unavailable for this development workspace',
+      );
+    }
+    if (
+      args.delivery === 'fixture_capture' &&
+      (!config.neverPaidOnly ||
+        args.activationDelayDays === undefined ||
+        !boundedInteger(args.activationDelayDays, 1, 365) ||
+        account._creationTime + args.activationDelayDays * DAY_MILLISECONDS >
+          now)
+    ) {
+      return fail(
+        'VALIDATION_ERROR',
+        'The account has not reached the configured activation delay',
+      );
+    }
+    const scope = {
+      environmentId: environment._id,
+      accountId: account._id,
+      contextKey: 'sandbox' as const,
+    };
+    const prior = await ctx.db
+      .query('accountCommercialAuthorizations')
+      .withIndex('by_environment_account_context_discount', (q) =>
+        q
+          .eq('environmentId', scope.environmentId)
+          .eq('accountId', scope.accountId)
+          .eq('contextKey', scope.contextKey)
+          .eq('discountKey', config.discountKey),
+      )
+      .first();
+    const duplicateToken = await ctx.db
+      .query('accountCommercialAuthorizations')
+      .withIndex('by_environment_token_digest', (q) =>
+        q
+          .eq('environmentId', scope.environmentId)
+          .eq('tokenDigest', args.tokenDigest),
+      )
+      .first();
+    if (prior || duplicateToken)
+      return fail('CONFLICT', 'A private offer was already issued');
+    const validBefore = Math.min(
+      config.validBefore,
+      now + args.claimDays * DAY_MILLISECONDS,
+    );
+    const id = await ctx.db.insert('accountCommercialAuthorizations', {
+      ...scope,
+      discountConfigId: config._id,
+      discountKey: config.discountKey,
+      recipientUserId: owner._id,
+      tokenDigest: args.tokenDigest,
+      issuedAt: now,
+      validBefore,
+      delivery: args.delivery,
+      ...(args.delivery === 'fixture_capture' &&
+      validBefore - now > DAY_MILLISECONDS
+        ? { reminderDueAt: validBefore - DAY_MILLISECONDS }
+        : {}),
+    });
+    return { id, validBefore };
+  },
+});
+
+export const capturePrivateOfferReminder = mutation({
+  args: { authorizationId: v.id('accountCommercialAuthorizations') },
+  returns: v.boolean(),
+  handler: async (ctx, { authorizationId }) => {
+    await requireOperator(ctx);
+    const { environment } = await getDevelopmentEnvironment(ctx);
+    const record = await ctx.db.get(authorizationId);
+    const now = Date.now();
+    if (
+      !record ||
+      record.environmentId !== environment._id ||
+      record.delivery !== 'fixture_capture' ||
+      record.reminderDueAt === undefined ||
+      now < record.reminderDueAt ||
+      now >= record.validBefore ||
+      record.reminderCapturedAt !== undefined
+    )
+      return false;
+    const account = await ctx.db.get(record.accountId);
+    const config = await ctx.db.get(record.discountConfigId);
+    const recipient = await ctx.db.get(record.recipientUserId);
+    if (
+      !account ||
+      account.sandboxBilling?.lane !== 'active' ||
+      !config?.enabled ||
+      account.ownerUserId !== record.recipientUserId ||
+      recipient?.isTestUser !== true ||
+      (await accountHasPaid(ctx, account))
+    )
+      return false;
+    const pending = await ctx.db
+      .query('accountDiscountRedemptions')
+      .withIndex('by_authorization_state', (q) =>
+        q.eq('authorizationId', record._id).eq('state', 'reserved'),
+      )
+      .first();
+    if (pending) return false;
+    await ctx.db.patch(record._id, { reminderCapturedAt: now });
+    return true;
   },
 });
 

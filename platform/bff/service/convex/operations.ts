@@ -1,3 +1,9 @@
+import { requiredMessageId } from './lib/messageStorage';
+import {
+  executionView,
+  getCurrentMessageDraft,
+  storeMessageDraft,
+} from './lib/messageStorage';
 import {
   paginationOptsValidator,
   paginationResultValidator,
@@ -379,7 +385,7 @@ export const cases = query({
 
 const attachmentViewValidator = v.object({
   id: v.id('supportAttachments'),
-  entryId: v.id('conversationEntries'),
+  entryId: v.id('conversationMessages'),
   name: v.string(),
   state: attachmentStateValidator,
   blockReason: v.optional(v.string()),
@@ -389,7 +395,7 @@ const attachmentViewValidator = v.object({
 });
 const feedbackViewValidator = v.object({
   id: v.id('feedbackRecords'),
-  answerEntryId: v.id('conversationEntries'),
+  answerMessageId: v.id('conversationMessages'),
   evidenceKind: v.union(
     v.literal('support'),
     v.literal('helper'),
@@ -434,7 +440,7 @@ export const caseDetail = query({
     const [entries, deliveries, attachments, user, account] = await Promise.all(
       [
         ctx.db
-          .query('conversationEntries')
+          .query('conversationMessages')
           .withIndex('by_conversation_created_at', (index) =>
             index.eq('conversationId', conversation._id),
           )
@@ -449,7 +455,7 @@ export const caseDetail = query({
           .take(51),
         ctx.db
           .query('supportAttachments')
-          .withIndex('by_conversation_entry', (index) =>
+          .withIndex('by_conversation_message', (index) =>
             index.eq('conversationId', conversation._id),
           )
           .take(51),
@@ -463,7 +469,7 @@ export const caseDetail = query({
     );
     const deliveryViews = await Promise.all(
       deliveries.slice(0, 50).map(async (delivery) => {
-        const entry = await ctx.db.get(delivery.entryId);
+        const entry = await ctx.db.get(requiredMessageId(delivery.messageId));
         if (
           !entry?.envelope ||
           entry.environmentId !== environment._id ||
@@ -472,7 +478,7 @@ export const caseDetail = query({
           return fail('CONFIGURATION_ERROR', 'Delivery envelope is invalid');
         return {
           id: delivery._id,
-          entryId: delivery.entryId,
+          entryId: requiredMessageId(delivery.messageId),
           state: delivery.state,
           purpose: delivery.purpose,
           attemptCount: delivery.attemptCount,
@@ -498,8 +504,8 @@ export const caseDetail = query({
           .map((entry) =>
             ctx.db
               .query('feedbackRecords')
-              .withIndex('by_answer_evidence_kind', (index) =>
-                index.eq('answerEntryId', entry._id),
+              .withIndex('by_answer_message_evidence_kind', (index) =>
+                index.eq('answerMessageId', entry._id),
               )
               .take(3),
           ),
@@ -512,12 +518,16 @@ export const caseDetail = query({
       return fail('CONFIGURATION_ERROR', 'Linked customer scope is invalid');
     return {
       conversation: await caseSummary(ctx, conversation, environment),
-      draft: conversation.currentDraft ?? null,
-      entries: entries.slice(0, 100).reverse().map(entryView),
+      draft: (await getCurrentMessageDraft(ctx, conversation)) ?? null,
+      entries: entries
+        .slice(0, 100)
+        .reverse()
+        .filter((message) => message.messageState === 'published')
+        .map(entryView),
       deliveries: deliveryViews,
       attachments: attachments.slice(0, 50).map((attachment) => ({
         id: attachment._id,
-        entryId: attachment.entryId,
+        entryId: requiredMessageId(attachment.messageId),
         name: attachment.claimedName,
         state: attachment.state,
         ...(attachment.blockReason
@@ -533,7 +543,7 @@ export const caseDetail = query({
       })),
       feedback: feedback.map((record) => ({
         id: record._id,
-        answerEntryId: record.answerEntryId,
+        answerMessageId: requiredMessageId(record.answerMessageId),
         evidenceKind: record.evidenceKind,
         question: record.question,
         activated: record.activatedAt !== undefined,
@@ -592,13 +602,18 @@ export const caseHistory = query({
     if (args.paginationOpts.numItems < 1 || args.paginationOpts.numItems > 50)
       return fail('VALIDATION_ERROR', 'Page size must be between 1 and 50');
     const page = await ctx.db
-      .query('conversationEntries')
+      .query('conversationMessages')
       .withIndex('by_conversation_created_at', (index) =>
         index.eq('conversationId', conversation._id),
       )
       .order('desc')
       .paginate(args.paginationOpts);
-    return { ...page, page: page.page.map(entryView) };
+    return {
+      ...page,
+      page: page.page
+        .filter((message) => message.messageState === 'published')
+        .map(entryView),
+    };
   },
 });
 
@@ -618,7 +633,10 @@ export const saveDraft = mutation({
       args.conversationId,
     );
     supportConversation(conversation);
-    if (args.pendingId !== conversation.currentDraft?.pendingId)
+    if (
+      args.pendingId !==
+      (await getCurrentMessageDraft(ctx, conversation))?.pendingId
+    )
       return fail('CONFLICT', 'The draft changed; refresh before saving');
     const draft = await createDraft(
       ctx,
@@ -641,9 +659,9 @@ export const addNote = mutation({
   args: {
     ...scopedConversationArgs,
     text: v.string(),
-    referencedEntryId: v.optional(v.id('conversationEntries')),
+    referencedMessageId: v.optional(v.id('conversationMessages')),
   },
-  returns: v.id('conversationEntries'),
+  returns: v.id('conversationMessages'),
   handler: async (ctx, args) => {
     const actor = await operatorActor(ctx);
     const environment = await environmentByKey(ctx, args.environmentKey);
@@ -658,8 +676,8 @@ export const addNote = mutation({
       text: boundedText(args.text, 4_000),
       actor,
       visibility: 'internal',
-      ...(args.referencedEntryId
-        ? { referencedEntryId: args.referencedEntryId }
+      ...(args.referencedMessageId
+        ? { referencedMessageId: args.referencedMessageId }
         : {}),
     });
     await ctx.db.patch(conversation._id, { updatedAt: Date.now() });
@@ -698,7 +716,7 @@ export const setStatus = mutation({
 
 const sendResultValidator = v.object({
   deliveryId: v.id('emailDeliveries'),
-  entryId: v.id('conversationEntries'),
+  entryId: v.id('conversationMessages'),
   state: v.literal('queued'),
 });
 export const prepareReply = mutation({
@@ -717,7 +735,7 @@ export const prepareReply = mutation({
       args.conversationId,
     );
     supportConversation(conversation);
-    const draft = conversation.currentDraft;
+    const draft = await getCurrentMessageDraft(ctx, conversation);
     if (!draft || draft.pendingId !== args.pendingId || draft.state !== 'ready')
       return fail(
         'CONFLICT',
@@ -746,8 +764,8 @@ export const prepareReply = mutation({
     const text = feedbackUrl
       ? `${draft.text}\n\n${configuration.support.surveyQuestion}\n${feedbackUrl}`
       : draft.text;
-    const latestIncoming = conversation.latestCustomerEntryId
-      ? await ctx.db.get(conversation.latestCustomerEntryId)
+    const latestIncoming = conversation.latestCustomerMessageId
+      ? await ctx.db.get(conversation.latestCustomerMessageId)
       : null;
     const envelope = {
       from: draft.from,
@@ -783,7 +801,14 @@ export const prepareReply = mutation({
         : {}),
       fingerprint: await sha256Base64Url(JSON.stringify(envelope)),
     };
-    await ctx.db.patch(conversation._id, { currentDraft: prepared });
+    if (!conversation.currentDraftMessageId)
+      return fail('CONFLICT', 'Current draft message is missing');
+    await storeMessageDraft(
+      ctx,
+      conversation,
+      conversation.currentDraftMessageId,
+      prepared,
+    );
     return prepared;
   },
 });
@@ -815,7 +840,7 @@ export const sendReply = mutation({
       .unique();
     if (duplicate)
       return fail('CONFLICT', 'This exact draft already has a Send decision');
-    const draft = conversation.currentDraft;
+    const draft = await getCurrentMessageDraft(ctx, conversation);
     if (!draft || draft.pendingId !== args.pendingId || draft.state !== 'ready')
       return fail(
         'CONFLICT',
@@ -844,17 +869,29 @@ export const sendReply = mutation({
     const now = Date.now();
     const envelope = draft.envelope;
     const text = envelope.text;
-    const entryId = await appendEntry(ctx, conversation, {
+    const entryId = conversation.currentDraftMessageId;
+    if (!entryId) return fail('CONFLICT', 'Current planned reply is missing');
+    const planned = await ctx.db.get(entryId);
+    if (
+      !planned ||
+      planned.messageState !== 'draft' ||
+      planned.conversationId !== conversation._id ||
+      planned.environmentId !== environment._id
+    )
+      return fail('CONFLICT', 'The planned reply changed');
+    await ctx.db.patch(entryId, {
       kind: 'outgoing_reply',
       text,
       actor,
       visibility: 'customer',
       envelope,
+      messageState: 'published',
+      updatedAt: now,
     });
     const deliveryId = await ctx.db.insert('emailDeliveries', {
       environmentId: environment._id,
       conversationId: conversation._id,
-      entryId,
+      messageId: entryId,
       provider: 'resend',
       purpose: 'reply',
       payloadFingerprint: draft.fingerprint,
@@ -864,8 +901,8 @@ export const sendReply = mutation({
       approver: actor,
       approvedAt: now,
       pendingId: draft.pendingId,
-      ...(conversation.latestCustomerEntryId
-        ? { triggerEntryId: conversation.latestCustomerEntryId }
+      ...(conversation.latestCustomerMessageId
+        ? { triggeringMessageId: conversation.latestCustomerMessageId }
         : {}),
       replyTokenHash: draft.replyTokenHash,
       nextAttemptAt: now,
@@ -876,7 +913,7 @@ export const sendReply = mutation({
       await ctx.db.insert('feedbackRecords', {
         environmentId: environment._id,
         conversationId: conversation._id,
-        answerEntryId: entryId,
+        answerMessageId: entryId,
         questionVersion: 1,
         question: configuration.support.surveyQuestion,
         evidenceKind: 'support',
@@ -886,6 +923,13 @@ export const sendReply = mutation({
         expiresAt: now + 30 * 24 * 60 * 60 * 1_000,
         deliveryId,
       });
+    await ctx.db.patch(entryId, {
+      draft: {
+        ...draft,
+        state: 'needs_review',
+        staleReason: 'This exact reply is queued for dispatch',
+      },
+    });
     await ctx.db.patch(conversation._id, {
       unstartedDeliveryId: deliveryId,
       currentDraft: {
@@ -1287,7 +1331,7 @@ export const customerDetail = query({
 });
 
 const runViewValidator = v.object({
-  id: v.id('botRuns'),
+  id: v.id('conversationMessages'),
   publicId: v.string(),
   conversationId: v.id('conversations'),
   environmentKey: v.string(),
@@ -1342,33 +1386,42 @@ export const runs = query({
     }
     const page = args.conversationId
       ? await ctx.db
-          .query('botRuns')
+          .query('conversationMessages')
           .withIndex('by_conversation_started_at', (index) =>
-            index.eq(
-              'conversationId',
-              args.conversationId ??
-                fail('VALIDATION_ERROR', 'Conversation is required'),
-            ),
+            index
+              .eq(
+                'conversationId',
+                args.conversationId ??
+                  fail('VALIDATION_ERROR', 'Conversation is required'),
+              )
+              .gt('execution.startedAt', 0),
           )
           .order('desc')
           .paginate(args.paginationOpts)
       : environment
         ? await ctx.db
-            .query('botRuns')
+            .query('conversationMessages')
             .withIndex('by_environment_started_at', (index) =>
-              index.eq('environmentId', environment._id),
+              index
+                .eq('environmentId', environment._id)
+                .gt('execution.startedAt', 0),
             )
             .order('desc')
             .paginate(args.paginationOpts)
         : await ctx.db
-            .query('botRuns')
-            .withIndex('by_started_at')
+            .query('conversationMessages')
+            .withIndex('by_started_at', (index) =>
+              index.gt('execution.startedAt', 0),
+            )
             .order('desc')
             .paginate(args.paginationOpts);
     return {
       ...page,
       page: await Promise.all(
-        page.page.map(async (run) => {
+        page.page.map(async (message) => {
+          const run =
+            executionView(message) ??
+            fail('CONFIGURATION_ERROR', 'Message execution is missing');
           const business = environment ?? (await ctx.db.get(run.environmentId));
           if (!business || run.environmentId !== business._id)
             return fail('CONFIGURATION_ERROR', 'Run environment is invalid');
@@ -1565,6 +1618,7 @@ export const seedDevelopment = internalMutation({
           'Seed account linkage requires a current membership',
         );
       const id = await ctx.db.insert('conversations', {
+        messageStorage: 'messages',
         environmentId: environment._id,
         publicId,
         kind: 'support',
@@ -1619,12 +1673,12 @@ export const seedDevelopment = internalMutation({
           ...(envelope ? { envelope } : {}),
         });
         if (entry.kind === 'customer_message')
-          await ctx.db.patch(id, { latestCustomerEntryId: entryId });
+          await ctx.db.patch(id, { latestCustomerMessageId: entryId });
         if (envelope && entry.deliveryState)
           await ctx.db.insert('emailDeliveries', {
             environmentId: environment._id,
             conversationId: id,
-            entryId,
+            messageId: entryId,
             provider: 'resend',
             purpose: 'reply',
             payloadFingerprint: await sha256Base64Url(JSON.stringify(envelope)),

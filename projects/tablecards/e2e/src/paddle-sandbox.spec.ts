@@ -27,6 +27,23 @@ const fixtureIdentity = {
   storageStatePath: z.string().min(1),
   accountId: publicIdentifierSchema,
   userId: publicIdentifierSchema,
+  promotion: z
+    .discriminatedUnion('kind', [
+      z
+        .object({
+          kind: z.literal('code'),
+          code: z.string().regex(/^[A-Za-z0-9_-]{3,48}$/u),
+          discountMinor: z.number().int().positive(),
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal('personal'),
+          discountMinor: z.number().int().positive(),
+        })
+        .strict(),
+    ])
+    .optional(),
 };
 const fixtureSchema = z.discriminatedUnion('offer', [
   z
@@ -44,6 +61,14 @@ const fixtureSchema = z.discriminatedUnion('offer', [
       projectId: publicProjectId,
       // Explicitly inventoried before purchase by the operator who owns its cleanup.
       retainSubscriptionForLifecycle: z.literal(true),
+    })
+    .strict(),
+  z
+    .object({
+      ...fixtureIdentity,
+      offer: z.literal('ai_credit_pack'),
+      openingBatches: z.number().int().nonnegative(),
+      purchasedBatches: z.number().int().positive(),
     })
     .strict(),
 ]);
@@ -135,7 +160,9 @@ async function fillSandboxCard(page: Page) {
   // Only public Paddle test-card fixtures and the pre-bound Sandbox customer
   // and address are used here. Take no artifacts of the provider form.
   await sandboxFrame.getByLabel(/card number/iu).fill('4242424242424242');
-  const holder = sandboxFrame.getByLabel(/name on card|cardholder name/iu);
+  const holder = sandboxFrame.getByLabel(
+    /name on card|card\s*holder(?: name)?/iu,
+  );
   if (await holder.isVisible()) await holder.fill('TableCards Sandbox');
   const expiryYear = String(new Date().getUTCFullYear() + 2).slice(-2);
   await sandboxFrame
@@ -219,7 +246,20 @@ test('collects a genuine Paddle Sandbox payment and verifies the TableCards gran
     const currentOffer = page
       .getByRole('article')
       .filter({ hasText: 'Current offer' });
-    await expect(currentOffer.getByText('Free', { exact: true })).toBeVisible();
+    const openingOffer =
+      fixture.offer === 'ai_credit_pack' ? 'Planner Pro' : 'Free';
+    await expect(
+      currentOffer.getByText(openingOffer, { exact: true }),
+    ).toBeVisible();
+    const balance = page
+      .getByRole('article')
+      .filter({ hasText: 'AI background batches' });
+    if (fixture.offer === 'ai_credit_pack')
+      await expect(
+        balance.getByText(`${fixture.openingBatches} remaining`, {
+          exact: true,
+        }),
+      ).toBeVisible();
     const sandbox = page.getByRole('region', {
       name: 'Paddle Sandbox checkout',
     });
@@ -228,13 +268,24 @@ test('collects a genuine Paddle Sandbox payment and verifies the TableCards gran
       'Sandbox preflight blocked until BFF enables the designated development workspace and the provider connection',
     ).toBeVisible();
     await expectNoHorizontalPageOverflow(page);
-    await verifyProjectHasNoPremiumAccess(page, fixture.projectId);
+    if (fixture.offer !== 'ai_credit_pack')
+      await verifyProjectHasNoPremiumAccess(page, fixture.projectId);
+    if (fixture.promotion?.kind === 'personal')
+      await sandbox.getByRole('button', { name: 'Use personal offer' }).click();
+    if (fixture.promotion?.kind === 'code')
+      await sandbox
+        .getByLabel('Promo code (optional)')
+        .fill(fixture.promotion.code);
     if (fixture.offer === 'event_pass')
       await sandbox
         .getByLabel('Event Pass project')
         .selectOption(fixture.projectId);
     const offerName =
-      fixture.offer === 'event_pass' ? 'Event Pass' : 'Planner Pro';
+      fixture.offer === 'event_pass'
+        ? 'Event Pass'
+        : fixture.offer === 'planner_pro'
+          ? 'Planner Pro'
+          : 'AI credit pack';
 
     const quoteResponse = page.waitForResponse((response) =>
       fromBff(response, BILLING_ORDER_STATUS_PATH, 'GET'),
@@ -257,9 +308,16 @@ test('collects a genuine Paddle Sandbox payment and verifies the TableCards gran
     const quote = await orderStatus(await quoteResponse);
     expect(quote.offerName).toBe(offerName);
     expect(quote.cadence).toBe(
-      fixture.offer === 'event_pass' ? 'one_time' : 'monthly',
+      fixture.offer === 'planner_pro' ? 'monthly' : 'one_time',
     );
     expect(quote.status).toBe('quoted');
+    expect(quote.money.discountMinor).toBe(
+      fixture.promotion?.discountMinor ?? 0,
+    );
+    if (fixture.promotion)
+      expect(quote.promotion?.appliesTo).toBe(
+        fixture.offer === 'planner_pro' ? 'first_bill' : 'this_order',
+      );
     expect(new URL(quote.returnUrl).origin).toBe(TABLECARDS_WEB_URL);
     await expect(
       page.getByText(
@@ -307,6 +365,7 @@ test('collects a genuine Paddle Sandbox payment and verifies the TableCards gran
         'The authoritative BFF payment verification was unavailable.',
       );
     expect(verifiedOrder.fundingState).toBe('collected');
+    expect(verifiedOrder.money).toEqual(quote.money);
     await page.evaluate(() => {
       (
         window as Window & { Paddle?: { Checkout: { close(): void } } }
@@ -318,7 +377,7 @@ test('collects a genuine Paddle Sandbox payment and verifies the TableCards gran
 
     await page.getByRole('link', { name: 'Return to your account' }).click();
     await expect(page).toHaveURL(`${TABLECARDS_WEB_URL}/settings`);
-    if (fixture.offer === 'planner_pro') {
+    if (fixture.offer === 'planner_pro' || fixture.offer === 'ai_credit_pack') {
       await expect(
         currentOffer.getByText('Planner Pro', { exact: true }),
       ).toBeVisible();
@@ -331,19 +390,28 @@ test('collects a genuine Paddle Sandbox payment and verifies the TableCards gran
       ).toBeVisible();
       await verifyProjectHasNoPremiumAccess(page, fixture.otherProjectId);
     }
-    await selectPremiumDesign(page, fixture.projectId);
-    if (fixture.offer === 'event_pass')
+    if (fixture.offer === 'ai_credit_pack') {
       await expect(
-        page.getByText('2 AI batches remaining', { exact: true }).first(),
+        balance.getByText(
+          `${fixture.openingBatches + fixture.purchasedBatches} remaining`,
+          { exact: true },
+        ),
       ).toBeVisible();
-    const review = page.getByRole('button', { name: 'Review', exact: true });
-    if (await review.isVisible()) await review.click();
-    await page
-      .getByRole('button', { name: 'Save project', exact: true })
-      .click();
-    await expect(
-      page.getByText('Project saved securely to your account.'),
-    ).toBeVisible();
+    } else {
+      await selectPremiumDesign(page, fixture.projectId);
+      if (fixture.offer === 'event_pass')
+        await expect(
+          page.getByText('2 AI batches remaining', { exact: true }).first(),
+        ).toBeVisible();
+      const review = page.getByRole('button', { name: 'Review', exact: true });
+      if (await review.isVisible()) await review.click();
+      await page
+        .getByRole('button', { name: 'Save project', exact: true })
+        .click();
+      await expect(
+        page.getByText('Project saved securely to your account.'),
+      ).toBeVisible();
+    }
 
     await testInfo.attach('verified-sandbox-order', {
       contentType: 'application/json',
@@ -352,6 +420,8 @@ test('collects a genuine Paddle Sandbox payment and verifies the TableCards gran
         orderId: verifiedOrder.orderId,
         status: verifiedOrder.status,
         fundingState: verifiedOrder.fundingState,
+        promotion: fixture.promotion?.kind,
+        discountMinor: verifiedOrder.money.discountMinor,
       }),
     });
   } finally {

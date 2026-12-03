@@ -8,6 +8,14 @@ import {
 } from './_generated/server';
 import { fail } from './lib/errors';
 import {
+  exactPromotionAmount,
+  matchesReservedPromotion,
+  reserveOrderPromotion,
+  resolveOrderPromotion,
+  updateOrderPromotion,
+  visibleAccountPromotion,
+} from './lib/paymentPromotions';
+import {
   samePaymentProvider,
   sandboxConnection,
 } from './lib/paymentConfiguration';
@@ -28,7 +36,7 @@ const orderContext = {
   now: v.number(),
 };
 
-async function verifySession(
+export async function verifySession(
   ctx: MutationCtx | QueryCtx,
   owner: ResolvedAccountContext,
   sessionPublicId: string,
@@ -53,7 +61,7 @@ async function verifySession(
   }
 }
 
-async function requireSandboxOwner(
+export async function requireSandboxOwner(
   ctx: MutationCtx | QueryCtx,
   context: ResolvedAccountContext,
   requireIntake: boolean,
@@ -103,7 +111,7 @@ async function requireSandboxOwner(
   return lane.providerBinding;
 }
 
-async function currentOffer(
+export async function currentOffer(
   ctx: QueryCtx | MutationCtx,
   environmentId: Doc<'businessEnvironments'>['_id'],
   offerKey: string,
@@ -128,25 +136,59 @@ const quoteContext = {
   offerKey: v.string(),
   returnUrl: v.string(),
   projectPublicId: v.optional(v.string()),
+  promotionSelection: v.optional(
+    v.union(
+      v.object({ kind: v.literal('code'), value: v.string() }),
+      v.object({ kind: v.literal('link'), value: v.string() }),
+      v.object({ kind: v.literal('personal'), value: v.string() }),
+    ),
+  ),
 };
 
 export const available = internalQuery({
-  args: { ...accountContextArgs, sessionPublicId: v.string(), now: v.number() },
-  returns: v.boolean(),
+  args: {
+    ...accountContextArgs,
+    sessionPublicId: v.string(),
+    now: v.number(),
+    includePersonalOffer: v.optional(v.boolean()),
+  },
+  returns: v.object({
+    offers: v.array(v.string()),
+    personalOffer: v.optional(
+      v.object({
+        key: v.string(),
+        label: v.string(),
+        validBefore: v.number(),
+        offers: v.array(v.string()),
+      }),
+    ),
+  }),
   handler: async (ctx, args) => {
     try {
       const owner = await resolveAccountContext(ctx, args);
       await verifySession(ctx, owner, args.sessionPublicId, args.now);
       await requireSandboxOwner(ctx, owner, true);
-      const offer = await ctx.db
+      const offers = await ctx.db
         .query('offerConfigs')
         .withIndex('by_environment_enabled', (q) =>
           q.eq('environmentId', owner.environment._id).eq('enabled', true),
         )
-        .first();
-      return offer !== null;
+        .take(16);
+      const personalOffer = args.includePersonalOffer
+        ? await visibleAccountPromotion(
+            ctx,
+            owner.account,
+            owner.user._id,
+            offers,
+            args.now,
+          )
+        : undefined;
+      return {
+        offers: offers.map((offer) => offer.offerKey),
+        ...(personalOffer ? { personalOffer } : {}),
+      };
     } catch {
-      return false;
+      return { offers: [] };
     }
   },
 });
@@ -180,13 +222,14 @@ async function quoteInputs(
   if (!samePaymentProvider(offer.provider, binding.provider)) {
     return fail('CONFIGURATION_ERROR', 'The Sandbox offer is unavailable');
   }
-  const needsResource = offer.items.some((item) =>
+  const initialItems = offer.items.filter((item) => item.minQuantity > 0);
+  const needsResource = initialItems.some((item) =>
     item.benefits.some((benefit) => benefit.scope === 'selected_resource'),
   );
   if (needsResource !== Boolean(args.projectPublicId)) {
     return fail('VALIDATION_ERROR', 'Select the project for this offer');
   }
-  const items = offer.items.map((item) => ({
+  const items = initialItems.map((item) => ({
     itemKey: item.key,
     providerPriceId: item.providerPriceId,
     quantity: item.minQuantity,
@@ -212,6 +255,12 @@ export const prepareQuote = internalQuery({
       if (
         active.offerConfigId !== offer._id ||
         active.ownerUserId !== context.user._id ||
+        (args.promotionSelection &&
+          !(await matchesReservedPromotion(
+            ctx,
+            active,
+            args.promotionSelection,
+          ))) ||
         active.items.some((item) =>
           item.scope.kind === 'resource'
             ? item.scope.resourceKey !== args.projectPublicId
@@ -226,7 +275,22 @@ export const prepareQuote = internalQuery({
         expiresAt: args.now + quoteLifetime,
       };
     }
-    return { kind: 'preview' as const, binding, offer, items };
+    const promotion = args.promotionSelection
+      ? await resolveOrderPromotion(ctx, {
+          selection: args.promotionSelection,
+          account: context.account,
+          userId: context.user._id,
+          offer,
+          now: args.now,
+        })
+      : undefined;
+    return {
+      kind: 'preview' as const,
+      binding,
+      offer,
+      items,
+      ...(promotion ? { promotion } : {}),
+    };
   },
 });
 
@@ -261,12 +325,23 @@ export const saveQuote = internalMutation({
     offerConfigId: v.id('offerConfigs'),
     bindingCustomerId: v.string(),
     bindingAddressId: v.string(),
+    discountConfigId: v.optional(v.id('discountConfigs')),
     money: paymentMoney,
   },
   handler: async (ctx, args) => {
     const { context, offer, items, binding } = await quoteInputs(ctx, args);
+    const promotion = args.promotionSelection
+      ? await resolveOrderPromotion(ctx, {
+          selection: args.promotionSelection,
+          account: context.account,
+          userId: context.user._id,
+          offer,
+          now: args.now,
+        })
+      : undefined;
     if (
       offer._id !== args.offerConfigId ||
+      args.discountConfigId !== promotion?.discountConfigId ||
       binding.customerId !== args.bindingCustomerId ||
       binding.addressId !== args.bindingAddressId
     ) {
@@ -278,7 +353,7 @@ export const saveQuote = internalMutation({
     if (
       args.money.currency !== offer.currency ||
       args.money.totalMinor <= 0 ||
-      args.money.discountMinor !== 0 ||
+      !exactPromotionAmount({ promotion, money: args.money }) ||
       Object.values(args.money).some(
         (amount) =>
           typeof amount === 'number' &&
@@ -287,7 +362,10 @@ export const saveQuote = internalMutation({
     ) {
       return fail('VALIDATION_ERROR', 'The Sandbox preview amount is invalid');
     }
-    const expiresAt = args.now + quoteLifetime;
+    const expiresAt = Math.min(
+      args.now + quoteLifetime,
+      promotion?.claimBefore ?? Infinity,
+    );
     await ctx.db.insert('accountOrders', {
       environmentId: context.environment._id,
       accountId: context.account._id,
@@ -301,6 +379,7 @@ export const saveQuote = internalMutation({
       offerRevision: offer.revision,
       items,
       money: args.money,
+      ...(promotion ? { promotion } : {}),
       termsVersion: offer.termsVersion,
       termsDigest: offer.termsDigest,
       expiresAt,
@@ -403,6 +482,14 @@ export const readOrder = internalQuery({
         quantity: item.quantity,
       })),
       money: order.money,
+      ...(order.promotion
+        ? {
+            promotion: {
+              label: order.promotion.label,
+              appliesTo: order.promotion.appliesTo,
+            },
+          }
+        : {}),
       termsVersion: order.termsVersion,
       termsDigest: order.termsDigest,
       termsUrl: new URL('/terms', checkout.returnPath).href,
@@ -486,6 +573,7 @@ export const noteCancelledOrderLookup = internalMutation({
       order.checkout?.providerTransactionId === transactionId
     ) {
       await ctx.db.patch(orderId, { state: 'cancelled', updatedAt: now });
+      await updateOrderPromotion(ctx, order, 'released', now);
     }
     return null;
   },
@@ -566,18 +654,26 @@ export const claimAcceptance = internalMutation({
           'This account already has an active subscription',
         );
     }
+    const discountRedemptionId = await reserveOrderPromotion(
+      ctx,
+      order,
+      offer,
+      args.now,
+    );
     const fingerprint = JSON.stringify([
       order.publicId,
       order.revision,
       order.termsDigest,
       order.money,
       order.items,
+      order.promotion ?? null,
     ]);
     await ctx.db.patch(order._id, {
       acceptedAt: args.now,
       acceptanceKey: args.acceptanceKey,
       acceptanceFingerprint: fingerprint,
       state: 'accepted',
+      ...(discountRedemptionId ? { discountRedemptionId } : {}),
       updatedAt: args.now,
       checkout: {
         ...checkout,
@@ -598,6 +694,7 @@ export const claimAcceptance = internalMutation({
       cadence: offer.cadence,
       items: order.items,
       money: order.money,
+      ...(order.promotion ? { promotion: order.promotion } : {}),
     };
   },
 });
@@ -673,6 +770,8 @@ export const resolveDispatch = internalMutation({
         },
       },
     });
+    if (result.kind === 'cancelled')
+      await updateOrderPromotion(ctx, order, 'released', now);
     return null;
   },
 });

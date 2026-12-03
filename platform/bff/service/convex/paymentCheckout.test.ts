@@ -9,6 +9,11 @@ import {
 import { BACKOFFICE_OPERATOR_EMAILS } from '@bff/static-config';
 import { api, internal } from './_generated/api';
 import { makeBillingHandoff, verifyBillingHandoff } from './lib/paymentHandoff';
+import {
+  resolveOrderPromotion,
+  visibleAccountPromotion,
+} from './lib/paymentPromotions';
+import { exactNativeDiscount } from './lib/paymentHttp';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.ts');
@@ -31,6 +36,7 @@ const binding = {
 };
 const transactionId = `txn_${'t'.repeat(26)}`;
 const fixturePriceId = `pri_${'p'.repeat(26)}`;
+const fixtureDiscountId = `dsc_${'d'.repeat(26)}`;
 const termsVersion = 'fixture-2026-12-03';
 const termsDigest = 'a'.repeat(64);
 const money = {
@@ -231,6 +237,7 @@ async function fixture(cadence: 'one_time' | 'monthly' = 'one_time') {
     kind:
       | 'transaction.completed'
       | 'transaction.payment_failed'
+      | 'transaction.canceled'
       | 'subscription.updated'
       | 'subscription.canceled' = 'transaction.completed',
     objectId = transactionId,
@@ -287,6 +294,558 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+});
+
+const halfOffMoney = { ...money, discountMinor: 250, totalMinor: 250 };
+
+function discountConfig(
+  offerKey: string,
+  availability: { kind: 'public'; code: string } | { kind: 'private' },
+) {
+  return {
+    discountKey: 'fixture_promotion',
+    revision: 1,
+    label: 'Save 50%',
+    providerDiscountId: fixtureDiscountId,
+    appliesTo:
+      offerKey === 'event_pass'
+        ? ('this_order' as const)
+        : ('first_bill' as const),
+    amount: { kind: 'percent' as const, basisPoints: 5_000 },
+    availability,
+    offerKeys: [offerKey],
+    neverPaidOnly: false,
+    maximumPerAccount: 1,
+    maximumRedemptions: 1,
+    validFrom: now - day,
+    validBefore: now + day,
+    expectedActiveRevision: null,
+  };
+}
+
+describe('Sandbox promotions and independent packs', () => {
+  it('starts Studio with its base plan before any optional seat purchase', async () => {
+    const { t, operator, auth, quote, offer } = await fixture('monthly');
+    const studioOffer = {
+      ...offer,
+      offerKey: 'studio',
+      label: 'Studio',
+      items: [
+        { ...offer.items[0]!, key: 'studio' },
+        {
+          ...offer.items[0]!,
+          key: 'extra_seats',
+          label: 'Extra seats',
+          minQuantity: 0,
+          maxQuantity: 20,
+          providerPriceId: `pri_${'s'.repeat(26)}`,
+        },
+      ],
+      expectedActiveRevision: null,
+    };
+    await operator.mutation(api.paymentSetup.publishOffer, studioOffer);
+    const prepared = await t.query(internal.paymentOrders.prepareQuote, {
+      ...auth,
+      offerKey: 'studio',
+      sessionPublicId: quote.sessionPublicId,
+      now,
+      returnUrl: quote.returnUrl,
+    });
+    expect(prepared).toMatchObject({
+      kind: 'preview',
+      items: [{ itemKey: 'studio', quantity: 1 }],
+    });
+    await expect(
+      operator.mutation(api.paymentSetup.publishOffer, {
+        ...studioOffer,
+        offerKey: 'empty_studio',
+        items: studioOffer.items.slice(1),
+      }),
+    ).rejects.toThrow('offer is invalid');
+  });
+
+  it('only presents a due never-paid fixture once and captures at most one reminder', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    const { t, operator, auth, offer } = await fixture('monthly');
+    const discountConfigId = await operator.mutation(
+      api.paymentSetup.publishDiscount,
+      {
+        ...discountConfig('planner_pro', { kind: 'private' }),
+        neverPaidOnly: true,
+        validBefore: now + 30 * day,
+      },
+    );
+    const issueArgs = {
+      accountPublicId: auth.accountPublicId,
+      discountConfigId,
+      tokenDigest: 'A'.repeat(43),
+      claimDays: 7,
+      delivery: 'fixture_capture' as const,
+      activationDelayDays: 2,
+    };
+    await expect(
+      operator.mutation(api.paymentSetup.issuePrivateOffer, issueArgs),
+    ).rejects.toThrow('activation delay');
+    vi.setSystemTime(now + 3 * day);
+    const { id, validBefore } = await operator.mutation(
+      api.paymentSetup.issuePrivateOffer,
+      issueArgs,
+    );
+    expect(validBefore).toBe(now + 10 * day);
+    await expect(
+      operator.mutation(api.paymentSetup.capturePrivateOfferReminder, {
+        authorizationId: id,
+      }),
+    ).resolves.toBe(false);
+    const present = async (time: number) =>
+      await t.run(async (ctx) => {
+        const account = (await ctx.db.query('accounts').first())!;
+        return await visibleAccountPromotion(
+          ctx,
+          account,
+          account.ownerUserId,
+          [offer],
+          time,
+        );
+      });
+    expect(await present(now + 3 * day)).toEqual({
+      key: 'fixture_promotion',
+      label: 'Save 50%',
+      validBefore,
+      offers: ['planner_pro'],
+    });
+    vi.setSystemTime(validBefore - day);
+    await expect(
+      operator.mutation(api.paymentSetup.capturePrivateOfferReminder, {
+        authorizationId: id,
+      }),
+    ).resolves.toBe(true);
+    await expect(
+      operator.mutation(api.paymentSetup.capturePrivateOfferReminder, {
+        authorizationId: id,
+      }),
+    ).resolves.toBe(false);
+    expect(await present(validBefore)).toBeNull();
+  });
+
+  it('rejects native discount exposure, recurrence, amount, and price mismatches', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    const { t, operator, quote, auth } = await fixture();
+    const discountConfigId = await operator.mutation(
+      api.paymentSetup.publishDiscount,
+      {
+        ...discountConfig('event_pass', { kind: 'public', code: 'FIXED200' }),
+        amount: { kind: 'fixed', amountMinor: 200, currency: 'USD' },
+      },
+    );
+    const prepared = await t.query(internal.paymentOrders.prepareQuote, {
+      ...auth,
+      sessionPublicId,
+      now,
+      offerKey: 'event_pass',
+      returnUrl: quote.returnUrl,
+      projectPublicId,
+      promotionSelection: { kind: 'code', value: 'FIXED200' },
+    });
+    if (prepared.kind !== 'preview' || !prepared.promotion)
+      throw new Error('Missing prepared promotion');
+    expect(prepared.promotion.discountConfigId).toBe(discountConfigId);
+    const native = {
+      id: fixtureDiscountId,
+      status: 'active',
+      type: 'flat',
+      amount: '200',
+      currency_code: 'USD',
+      recur: false,
+      maximum_recurring_intervals: null,
+      enabled_for_checkout: false,
+      restrict_to: [fixturePriceId],
+      expires_at: null,
+    } as const;
+    const nativeDiscount = { ...native, restrict_to: [...native.restrict_to] };
+    expect(
+      exactNativeDiscount(
+        prepared.promotion,
+        prepared.items,
+        nativeDiscount,
+        now,
+      ),
+    ).toBe(true);
+    for (const change of [
+      { enabled_for_checkout: true },
+      { recur: true },
+      { amount: '250' },
+      { restrict_to: [] },
+    ]) {
+      expect(
+        exactNativeDiscount(
+          prepared.promotion,
+          prepared.items,
+          { ...nativeDiscount, ...change },
+          now,
+        ),
+      ).toBe(false);
+    }
+  });
+
+  it('grants an independent expiring pack without replacing a monthly plan', async () => {
+    const {
+      t,
+      operator,
+      auth,
+      quote,
+      acceptance,
+      offer,
+      bind,
+      event,
+      settlement,
+    } = await fixture('monthly');
+    await bind();
+    await t.mutation(
+      internal.paymentEvents.settle,
+      settlement(await event('monthly_before_pack')),
+    );
+    const offerConfigId = await operator.mutation(
+      api.paymentSetup.publishOffer,
+      {
+        ...offer,
+        offerKey: 'ai_credit_pack',
+        cadence: 'one_time',
+        label: 'AI credit pack',
+        items: [
+          {
+            ...offer.items[0]!,
+            benefits: [
+              {
+                capability: {
+                  key: 'ai_background_batch',
+                  behavior: 'consumable',
+                },
+                quantity: 5,
+                scope: 'account',
+                interval: { kind: 'fixed_days', days: 7 },
+              },
+            ],
+          },
+        ],
+        expectedActiveRevision: null,
+      },
+    );
+    const pack = {
+      ...quote,
+      offerConfigId,
+      offerKey: 'ai_credit_pack',
+      orderPublicId: 'order_credit_pack_000001',
+    };
+    await t.mutation(internal.paymentOrders.saveQuote, pack);
+    const claim = await t.mutation(internal.paymentOrders.claimAcceptance, {
+      ...acceptance,
+      orderPublicId: pack.orderPublicId,
+      acceptanceKey: 'accept_credit_pack_order_001',
+    });
+    if (!claim) throw new Error('Missing credit pack acceptance');
+    const packTransactionId = `txn_${'p'.repeat(26)}`;
+    await t.mutation(internal.paymentOrders.resolveDispatch, {
+      orderId: claim.orderId,
+      result: { kind: 'bound', transactionId: packTransactionId },
+      now,
+    });
+    const settled = settlement(
+      await event('pack_funded', 'transaction.completed', packTransactionId),
+    );
+    await t.mutation(internal.paymentEvents.settle, {
+      ...settled,
+      subscription: undefined,
+      paymentPublicId: 'payment_credit_pack_001',
+    });
+    const active = await t.query(internal.productAccess.currentForAccount, {
+      ...auth,
+      now: now + 31_000,
+    });
+    const expired = await t.query(internal.productAccess.currentForAccount, {
+      ...auth,
+      now: now + 8 * day,
+    });
+    expect(active).toMatchObject({
+      offerKey: 'planner_pro',
+      unitGrants: [{ unitType: 'ai_background_batch', allowance: 7 }],
+    });
+    expect(expired).toMatchObject({
+      offerKey: 'planner_pro',
+      unitGrants: [{ unitType: 'ai_background_batch', allowance: 2 }],
+    });
+    const packSources = await t.run(async (ctx) =>
+      (await ctx.db.query('accountBenefits').collect()).filter(
+        (source) =>
+          source.source.kind === 'order' &&
+          source.source.orderId === claim.orderId,
+      ),
+    );
+    expect(packSources).toHaveLength(1);
+    expect(packSources[0]).toMatchObject({
+      quantity: 5,
+      expiresAt: now + 30_000 + 7 * day,
+    });
+  });
+
+  it('reserves an account claim once under parallel acceptance and reopens it after verified cancellation', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    const { t, operator, quote, acceptance } = await fixture();
+    const discountConfigId = await operator.mutation(
+      api.paymentSetup.publishDiscount,
+      discountConfig('event_pass', { kind: 'public', code: 'EVENT50' }),
+    );
+    const promotionQuote = {
+      ...quote,
+      discountConfigId,
+      promotionSelection: { kind: 'code' as const, value: 'event50' },
+      money: halfOffMoney,
+    };
+    const otherOrderPublicId = 'order_second_promotion_001';
+    await t.mutation(internal.paymentOrders.saveQuote, promotionQuote);
+    await t.mutation(internal.paymentOrders.saveQuote, {
+      ...promotionQuote,
+      orderPublicId: otherOrderPublicId,
+    });
+    const parallel = await Promise.allSettled([
+      t.mutation(internal.paymentOrders.claimAcceptance, acceptance),
+      t.mutation(internal.paymentOrders.claimAcceptance, {
+        ...acceptance,
+        orderPublicId: otherOrderPublicId,
+        acceptanceKey: 'second_promotion_acceptance',
+      }),
+    ]);
+    const dispatched = parallel.find((entry) => entry.status === 'fulfilled');
+    if (dispatched?.status !== 'fulfilled' || !dispatched.value)
+      throw new Error('Exactly one promotion should be reserved');
+    expect(
+      parallel.filter((entry) => entry.status === 'fulfilled'),
+    ).toHaveLength(1);
+    const claimedOrder = await t.run((ctx) =>
+      ctx.db.get(dispatched.value!.orderId),
+    );
+    expect(claimedOrder?.discountRedemptionId).toBeDefined();
+    await t.mutation(internal.paymentOrders.resolveDispatch, {
+      orderId: dispatched.value.orderId,
+      result: { kind: 'cancelled', code: 'provider_rejected' },
+      now,
+    });
+    const orderPublicId =
+      claimedOrder?.publicId === quote.orderPublicId
+        ? otherOrderPublicId
+        : quote.orderPublicId;
+    await expect(
+      t.mutation(internal.paymentOrders.claimAcceptance, {
+        ...acceptance,
+        orderPublicId,
+        acceptanceKey: 'third_promotion_acceptance',
+      }),
+    ).resolves.toMatchObject({
+      promotion: { providerDiscountId: fixtureDiscountId },
+    });
+    const claims = await t.run((ctx) =>
+      ctx.db.query('accountDiscountRedemptions').collect(),
+    );
+    expect(claims.map((claim) => claim.state).sort()).toEqual([
+      'released',
+      'reserved',
+    ]);
+  });
+
+  it('releases the claim when cancellation is first verified by lookup and ignores the later duplicate notification', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    const { t, operator, quote, acceptance, event } = await fixture();
+    const discountConfigId = await operator.mutation(
+      api.paymentSetup.publishDiscount,
+      discountConfig('event_pass', { kind: 'public', code: 'EVENT50' }),
+    );
+    const promotionQuote = {
+      ...quote,
+      discountConfigId,
+      promotionSelection: { kind: 'code' as const, value: 'EVENT50' },
+      money: halfOffMoney,
+    };
+    await t.mutation(internal.paymentOrders.saveQuote, promotionQuote);
+    const claim = await t.mutation(
+      internal.paymentOrders.claimAcceptance,
+      acceptance,
+    );
+    if (!claim) throw new Error('Missing promotion acceptance');
+    await t.mutation(internal.paymentOrders.resolveDispatch, {
+      orderId: claim.orderId,
+      result: { kind: 'bound', transactionId },
+      now,
+    });
+
+    const lookupAt = now + 10_000;
+    await t.mutation(internal.paymentOrders.noteCancelledOrderLookup, {
+      orderId: claim.orderId,
+      transactionId,
+      now: lookupAt,
+    });
+    const original = await t.run(async (ctx) => ({
+      order: await ctx.db.get(claim.orderId),
+      redemption: await ctx.db
+        .query('accountDiscountRedemptions')
+        .withIndex('by_order', (q) => q.eq('orderId', claim.orderId))
+        .unique(),
+    }));
+    expect(original.order).toMatchObject({ state: 'cancelled' });
+    expect(original.redemption).toMatchObject({
+      state: 'released',
+      releasedAt: lookupAt,
+    });
+
+    const orderPublicId = 'order_after_cancel_lookup_00001';
+    await t.mutation(internal.paymentOrders.saveQuote, {
+      ...promotionQuote,
+      orderPublicId,
+      now: lookupAt,
+    });
+    const next = await t.mutation(internal.paymentOrders.claimAcceptance, {
+      ...acceptance,
+      orderPublicId,
+      acceptanceKey: 'accept_after_cancel_lookup_0001',
+      now: lookupAt,
+    });
+    if (!next) throw new Error('Released promotion could not be reclaimed');
+    const eventId = await event(
+      'late_cancel_lookup_order',
+      'transaction.canceled',
+    );
+    await t.mutation(internal.paymentEvents.noteStatus, {
+      eventId,
+      result: 'cancelled',
+      now: now + 31_000,
+    });
+
+    const final = await t.run(async (ctx) => ({
+      receipt: await ctx.db.get(eventId),
+      oldRedemption: await ctx.db
+        .query('accountDiscountRedemptions')
+        .withIndex('by_order', (q) => q.eq('orderId', claim.orderId))
+        .unique(),
+      newRedemption: await ctx.db
+        .query('accountDiscountRedemptions')
+        .withIndex('by_order', (q) => q.eq('orderId', next.orderId))
+        .unique(),
+    }));
+    expect(final.receipt).toMatchObject({
+      state: 'processed',
+      orderId: claim.orderId,
+    });
+    expect(final.oldRedemption).toEqual(original.redemption);
+    expect(final.newRedemption).toMatchObject({ state: 'reserved' });
+  });
+
+  it('binds a private offer to one recipient and keeps its original expiry', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    const { t, operator, quote, offer } = await fixture('monthly');
+    const discountConfigId = await operator.mutation(
+      api.paymentSetup.publishDiscount,
+      {
+        ...discountConfig('planner_pro', { kind: 'private' }),
+        neverPaidOnly: true,
+        validBefore: now + 30 * day,
+      },
+    );
+    const digest = 'A'.repeat(43);
+    const authorization = await operator.mutation(
+      api.paymentSetup.issuePrivateOffer,
+      {
+        accountPublicId: quote.accountPublicId,
+        discountConfigId,
+        tokenDigest: digest,
+        claimDays: 7,
+        delivery: 'operator',
+      },
+    );
+    expect(authorization.validBefore).toBe(now + 7 * day);
+    await expect(
+      operator.mutation(api.paymentSetup.issuePrivateOffer, {
+        accountPublicId: quote.accountPublicId,
+        discountConfigId,
+        tokenDigest: 'B'.repeat(43),
+        claimDays: 7,
+        delivery: 'operator',
+      }),
+    ).rejects.toThrow('already issued');
+    await expect(
+      t.query(internal.paymentOrders.prepareQuote, {
+        environmentKey,
+        userPublicId: quote.userPublicId,
+        accountPublicId: quote.accountPublicId,
+        membershipPublicId: quote.membershipPublicId,
+        sessionPublicId,
+        now,
+        offerKey: quote.offerKey,
+        returnUrl: quote.returnUrl,
+        promotionSelection: { kind: 'link', value: digest },
+      }),
+    ).resolves.toMatchObject({
+      promotion: { authorizationId: authorization.id, appliesTo: 'first_bill' },
+    });
+    const { account, user } = await t.run(async (ctx) => ({
+      account: (await ctx.db.query('accounts').first())!,
+      user: (await ctx.db.query('businessUsers').first())!,
+    }));
+    await expect(
+      t.run((ctx) =>
+        resolveOrderPromotion(ctx, {
+          selection: { kind: 'link', value: digest },
+          account,
+          userId: user._id,
+          offer,
+          now: authorization.validBefore,
+        }),
+      ),
+    ).rejects.toThrow('unavailable');
+    const forward = await t.mutation(internal.customerAuth.bootstrapCustomer, {
+      environmentKey,
+      provider: 'google',
+      issuer: 'https://accounts.google.com',
+      subject: 'unrelated-promotion-recipient',
+      profile: {
+        verifiedEmail: 'unrelated@example.invalid',
+        displayName: 'Another owner',
+      },
+      candidates: {
+        userPublicId: 'user_promo_forwarded_0001',
+        accountPublicId: 'account_promo_forwarded_001',
+        membershipPublicId: 'membership_promo_forward_001',
+      },
+      now,
+    });
+    if (forward.kind !== 'ok')
+      throw new Error('Missing forwarded offer test identity');
+    const other = await t.run((ctx) =>
+      ctx.db
+        .query('accounts')
+        .withIndex('by_environment_public_id', (q) =>
+          q
+            .eq('environmentId', account.environmentId)
+            .eq('publicId', forward.customer.accounts[0]?.id ?? ''),
+        )
+        .first(),
+    );
+    if (!other) throw new Error('Missing forwarded offer target account');
+    await expect(
+      t.run((ctx) =>
+        resolveOrderPromotion(ctx, {
+          selection: { kind: 'link', value: digest },
+          account: other,
+          userId: other.ownerUserId,
+          offer,
+          now,
+        }),
+      ),
+    ).rejects.toThrow('unavailable');
+  });
 });
 
 describe('Sandbox checkout and verified funding', () => {
@@ -703,134 +1262,167 @@ describe('Sandbox checkout and verified funding', () => {
     ).toHaveLength(3);
   });
 
-  it('settles only after the actual HTTP boundary verifies the signature and fetches exact provider evidence', async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(now + 31_000);
-    const { t, bind } = await fixture();
-    await bind();
-    const secret = 'fixture-platform-destination-signing-secret';
-    const apiKey = [
-      'pdl',
-      'sdbx',
-      'apikey',
-      'a'.repeat(26),
-      'b'.repeat(22),
-      'ccc',
-    ].join('_');
-    vi.stubEnv('BFF_PADDLE_SANDBOX_WEBHOOK_SECRET', secret);
-    vi.stubEnv('BFF_PADDLE_SANDBOX_API_KEY', apiKey);
-    const capturedAt = new Date(now + 30_000).toISOString();
-    const fetcher = vi.fn(async () =>
-      Response.json({
-        data: {
-          id: transactionId,
-          customer_id: binding.customerId,
-          address_id: binding.addressId,
-          discount_id: null,
-          subscription_id: null,
-          billing_period: null,
-          collection_mode: 'automatic',
-          status: 'completed',
-          origin: 'api',
-          updated_at: capturedAt,
-          currency_code: 'USD',
-          items: [
-            {
-              quantity: 1,
-              price: {
-                id: fixturePriceId,
-                unit_price: { amount: '500', currency_code: 'USD' },
-                tax_mode: 'external',
-                billing_cycle: null,
-                trial_period: null,
+  it.each([false, true])(
+    'settles only after signed webhook and exact provider readback (promotion=%s)',
+    async (appliedPromotion) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(now + 31_000);
+      const { t, bind, operator, quote, acceptance } = await fixture();
+      const fundedAmount = appliedPromotion ? 250 : 500;
+      if (appliedPromotion) {
+        const discountConfigId = await operator.mutation(
+          api.paymentSetup.publishDiscount,
+          discountConfig('event_pass', { kind: 'public', code: 'SIGNED50' }),
+        );
+        await t.mutation(internal.paymentOrders.saveQuote, {
+          ...quote,
+          money: halfOffMoney,
+          discountConfigId,
+          promotionSelection: { kind: 'code', value: 'SIGNED50' },
+        });
+        const claim = await t.mutation(
+          internal.paymentOrders.claimAcceptance,
+          acceptance,
+        );
+        if (!claim) throw new Error('Missing promotion acceptance');
+        await t.mutation(internal.paymentOrders.resolveDispatch, {
+          orderId: claim.orderId,
+          result: { kind: 'bound', transactionId },
+          now,
+        });
+      } else await bind();
+      const secret = 'fixture-platform-destination-signing-secret';
+      const apiKey = [
+        'pdl',
+        'sdbx',
+        'apikey',
+        'a'.repeat(26),
+        'b'.repeat(22),
+        'ccc',
+      ].join('_');
+      vi.stubEnv('BFF_PADDLE_SANDBOX_WEBHOOK_SECRET', secret);
+      vi.stubEnv('BFF_PADDLE_SANDBOX_API_KEY', apiKey);
+      const capturedAt = new Date(now + 30_000).toISOString();
+      const fetcher = vi.fn(async () =>
+        Response.json({
+          data: {
+            id: transactionId,
+            customer_id: binding.customerId,
+            address_id: binding.addressId,
+            discount_id: appliedPromotion ? fixtureDiscountId : null,
+            subscription_id: null,
+            billing_period: null,
+            collection_mode: 'automatic',
+            status: 'completed',
+            origin: 'api',
+            updated_at: capturedAt,
+            currency_code: 'USD',
+            items: [
+              {
+                quantity: 1,
+                price: {
+                  id: fixturePriceId,
+                  unit_price: { amount: '500', currency_code: 'USD' },
+                  tax_mode: 'external',
+                  billing_cycle: null,
+                  trial_period: null,
+                },
               },
+            ],
+            details: {
+              totals: {
+                subtotal: '500',
+                discount: appliedPromotion ? '250' : '0',
+                tax: '0',
+                total: String(fundedAmount),
+                credit: '0',
+                grand_total: String(fundedAmount),
+                balance: '0',
+                currency_code: 'USD',
+              },
+              line_items: [{ price_id: fixturePriceId, quantity: 1 }],
             },
-          ],
-          details: {
-            totals: {
-              subtotal: '500',
-              discount: '0',
-              tax: '0',
-              total: '500',
-              credit: '0',
-              grand_total: '500',
-              balance: '0',
-              currency_code: 'USD',
-            },
-            line_items: [{ price_id: fixturePriceId, quantity: 1 }],
+            payments: [
+              {
+                payment_attempt_id: '00000000-0000-4000-8000-000000000001',
+                status: 'captured',
+                amount: String(fundedAmount),
+                captured_at: capturedAt,
+              },
+            ],
           },
-          payments: [
-            {
-              payment_attempt_id: '00000000-0000-4000-8000-000000000001',
-              status: 'captured',
-              amount: '500',
-              captured_at: capturedAt,
-            },
-          ],
+        }),
+      );
+      vi.stubGlobal('fetch', fetcher);
+      const body = JSON.stringify({
+        event_id: `evt_${'a'.repeat(26)}`,
+        event_type: 'transaction.completed',
+        occurred_at: capturedAt,
+        data: { id: transactionId },
+      });
+      const webhook = '/v1/billing/webhooks/paddle-sandbox';
+      const unsigned = await t.fetch(webhook, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body,
+      });
+      expect(unsigned.status).toBe(403);
+      expect(fetcher).not.toHaveBeenCalled();
+      const encoder = new TextEncoder();
+      const timestamp = Math.floor(Date.now() / 1000);
+      const key = await crypto.subtle.importKey(
+        'raw',
+        encoder.encode(secret),
+        { name: 'HMAC', hash: 'SHA-256' },
+        false,
+        ['sign'],
+      );
+      const mac = new Uint8Array(
+        await crypto.subtle.sign(
+          'HMAC',
+          key,
+          encoder.encode(`${timestamp}:${body}`),
+        ),
+      );
+      const hash = Array.from(mac, (byte) =>
+        byte.toString(16).padStart(2, '0'),
+      ).join('');
+      const signed = await t.fetch(webhook, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'paddle-signature': `ts=${timestamp};h1=${hash}`,
         },
-      }),
-    );
-    vi.stubGlobal('fetch', fetcher);
-    const body = JSON.stringify({
-      event_id: `evt_${'a'.repeat(26)}`,
-      event_type: 'transaction.completed',
-      occurred_at: capturedAt,
-      data: { id: transactionId },
-    });
-    const webhook = '/v1/billing/webhooks/paddle-sandbox';
-    const unsigned = await t.fetch(webhook, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body,
-    });
-    expect(unsigned.status).toBe(403);
-    expect(fetcher).not.toHaveBeenCalled();
-    const encoder = new TextEncoder();
-    const timestamp = Math.floor(Date.now() / 1000);
-    const key = await crypto.subtle.importKey(
-      'raw',
-      encoder.encode(secret),
-      { name: 'HMAC', hash: 'SHA-256' },
-      false,
-      ['sign'],
-    );
-    const mac = new Uint8Array(
-      await crypto.subtle.sign(
-        'HMAC',
-        key,
-        encoder.encode(`${timestamp}:${body}`),
-      ),
-    );
-    const hash = Array.from(mac, (byte) =>
-      byte.toString(16).padStart(2, '0'),
-    ).join('');
-    const signed = await t.fetch(webhook, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'paddle-signature': `ts=${timestamp};h1=${hash}`,
-      },
-      body,
-    });
-    expect(signed.status).toBe(204);
-    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
-    const state = await t.run(async (ctx) => ({
-      payment: await ctx.db.query('accountPayments').first(),
-      order: await ctx.db.query('accountOrders').first(),
-      receipt: await ctx.db.query('paymentProviderEvents').first(),
-    }));
-    expect(fetcher).toHaveBeenCalledExactlyOnceWith(
-      `https://sandbox-api.paddle.com/transactions/${transactionId}`,
-      expect.objectContaining({ method: 'GET', redirect: 'error' }),
-    );
-    expect(state.payment).toMatchObject({
-      state: 'collected',
-      verification: 'platform_webhook_and_lookup',
-    });
-    expect(state.receipt).toMatchObject({
-      state: 'processed',
-      traffic: 'platform',
-    });
-    expect(state.order).toMatchObject({ state: 'fulfilled' });
-  });
+        body,
+      });
+      expect(signed.status).toBe(204);
+      await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+      const state = await t.run(async (ctx) => ({
+        payment: await ctx.db.query('accountPayments').first(),
+        order: await ctx.db.query('accountOrders').first(),
+        receipt: await ctx.db.query('paymentProviderEvents').first(),
+        redemption: await ctx.db.query('accountDiscountRedemptions').first(),
+      }));
+      expect(fetcher).toHaveBeenCalledExactlyOnceWith(
+        `https://sandbox-api.paddle.com/transactions/${transactionId}`,
+        expect.objectContaining({ method: 'GET', redirect: 'error' }),
+      );
+      expect(state.payment).toMatchObject({
+        state: 'collected',
+        verification: 'platform_webhook_and_lookup',
+      });
+      expect(state.receipt).toMatchObject({
+        state: 'processed',
+        traffic: 'platform',
+      });
+      expect(state.order).toMatchObject({ state: 'fulfilled' });
+      if (appliedPromotion)
+        expect(state.redemption).toMatchObject({
+          state: 'settled',
+          discountMinor: 250,
+          providerDiscountId: fixtureDiscountId,
+        });
+      else expect(state.redemption).toBeNull();
+    },
+  );
 });

@@ -1,3 +1,11 @@
+import { requiredMessageId } from './lib/messageStorage';
+import {
+  assertMessageStorage,
+  executionView,
+  getMessageExecution,
+  patchMessageExecution,
+  getCurrentMessageDraft,
+} from './lib/messageStorage';
 import { v } from 'convex/values';
 
 import {
@@ -260,15 +268,16 @@ async function queueRun(
   ctx: MutationCtx,
   environment: Doc<'businessEnvironments'>,
   conversation: Doc<'conversations'>,
-  triggerEntryId: Id<'conversationEntries'>,
+  triggeringMessageId: Id<'conversationMessages'>,
   pageContext?: Record<string, string | number | boolean>,
 ) {
+  const currentDraft = await getCurrentMessageDraft(ctx, conversation);
   // A follow-up invalidates approval, not the operator's existing work. Never
   // automatically replace a retained support draft with another model answer.
-  if (conversation.kind === 'support' && conversation.currentDraft) {
+  if (conversation.kind === 'support' && currentDraft) {
     await ctx.db.patch(conversation._id, {
-      latestCustomerEntryId: triggerEntryId,
-      activeRunId: undefined,
+      latestCustomerMessageId: triggeringMessageId,
+      activeMessageId: undefined,
       updatedAt: Date.now(),
     });
     return null;
@@ -281,37 +290,46 @@ async function queueRun(
   if (!bot)
     return fail('CONFIGURATION_ERROR', 'Conversation bot is not registered');
   const now = Date.now();
-  const runId = await ctx.db.insert('botRuns', {
+  assertMessageStorage(conversation);
+  const runId = await ctx.db.insert('conversationMessages', {
     environmentId: environment._id,
     conversationId: conversation._id,
-    triggerEntryId,
-    publicId: randomPublicIdentifier('run'),
-    botKey: bot.key,
-    botVersion: bot.version,
-    configurationRevision: environment.operatorWorkConfigurationRevision ?? 0,
-    skillVersions: configuration.skills
-      .filter((skill) => bot.skillKeys.includes(skill.key))
-      .map((skill) => ({ key: skill.key, version: skill.version })),
-    model: bot.model,
-    state: 'queued',
-    attempts: [],
-    ...(conversation.currentDraft
-      ? { capturedDraftId: conversation.currentDraft.pendingId }
-      : {}),
-    ...(pageContext
-      ? {
-          pageContext,
-          pageContextFingerprint: await sha256Base64Url(
-            JSON.stringify(pageContext),
-          ),
-        }
-      : {}),
-    startedAt: now,
+    publicId: randomPublicIdentifier('message'),
+    kind: conversation.kind === 'helper' ? 'bot_answer' : 'outgoing_reply',
+    visibility: 'internal',
+    actor: { kind: 'bot', label: bot.name },
+    actorKey: `bot:${bot.key}`,
+    text: '',
+    messageState: 'planned',
+    createdAt: now,
     updatedAt: now,
+    execution: {
+      triggeringMessageId,
+      botKey: bot.key,
+      botVersion: bot.version,
+      configurationRevision: environment.operatorWorkConfigurationRevision ?? 0,
+      skillVersions: configuration.skills
+        .filter((skill) => bot.skillKeys.includes(skill.key))
+        .map((skill) => ({ key: skill.key, version: skill.version })),
+      model: bot.model,
+      state: 'queued',
+      attempts: [],
+      ...(currentDraft ? { capturedDraftId: currentDraft.pendingId } : {}),
+      ...(pageContext
+        ? {
+            pageContext,
+            pageContextFingerprint: await sha256Base64Url(
+              JSON.stringify(pageContext),
+            ),
+          }
+        : {}),
+      startedAt: now,
+      updatedAt: now,
+    },
   });
   await ctx.db.patch(conversation._id, {
-    activeRunId: runId,
-    latestCustomerEntryId: triggerEntryId,
+    activeMessageId: runId,
+    latestCustomerMessageId: triggeringMessageId,
     updatedAt: now,
   });
   if (conversation.kind === 'support')
@@ -354,7 +372,7 @@ async function queueReceipt(
   const deliveryId = await ctx.db.insert('emailDeliveries', {
     environmentId: environment._id,
     conversationId: conversation._id,
-    entryId,
+    messageId: entryId,
     provider: 'resend',
     purpose: 'receipt',
     payloadFingerprint: await sha256Base64Url(JSON.stringify(envelope)),
@@ -388,8 +406,8 @@ export const intakeContact = internalMutation({
   returns: v.object({
     conversationId: v.id('conversations'),
     publicId: v.string(),
-    entryId: v.id('conversationEntries'),
-    runId: v.union(v.id('botRuns'), v.null()),
+    entryId: v.id('conversationMessages'),
+    runId: v.union(v.id('conversationMessages'), v.null()),
     receiptDeliveryId: v.union(v.id('emailDeliveries'), v.null()),
     duplicate: v.boolean(),
   }),
@@ -418,7 +436,7 @@ export const intakeContact = internalMutation({
       .unique();
     if (existing) {
       const entry = await ctx.db
-        .query('conversationEntries')
+        .query('conversationMessages')
         .withIndex('by_conversation_idempotency', (index) =>
           index
             .eq('conversationId', existing._id)
@@ -440,13 +458,14 @@ export const intakeContact = internalMutation({
         conversationId: existing._id,
         publicId: existing.publicId,
         entryId: entry._id,
-        runId: existing.activeRunId ?? null,
+        runId: existing.activeMessageId ?? null,
         receiptDeliveryId: null,
         duplicate: true,
       };
     }
     const now = Date.now();
     const id = await ctx.db.insert('conversations', {
+      messageStorage: 'messages',
       environmentId: environment._id,
       publicId,
       kind: 'support',
@@ -477,7 +496,7 @@ export const intakeContact = internalMutation({
         conversationPublicId: args.helperConversationPublicId,
       });
       const entries = await ctx.db
-        .query('conversationEntries')
+        .query('conversationMessages')
         .withIndex('by_conversation_created_at', (index) =>
           index.eq('conversationId', helper.conversation._id),
         )
@@ -489,6 +508,7 @@ export const intakeContact = internalMutation({
         .filter(
           (entry) =>
             entry.visibility === 'customer' &&
+            entry.messageState === 'published' &&
             ['customer_message', 'bot_answer'].includes(entry.kind),
         )
         .map((entry) => `${entry.actor.label}: ${entry.text}`)
@@ -503,7 +523,7 @@ export const intakeContact = internalMutation({
           ),
           actor: { kind: 'customer', label: customer.user.displayName },
           visibility: 'customer',
-          referencedEntryId: entryId,
+          referencedMessageId: entryId,
         });
     }
     const runId = await queueRun(ctx, environment, conversation, entryId);
@@ -536,8 +556,8 @@ export const helperTurn = internalMutation({
   returns: v.object({
     conversationId: v.id('conversations'),
     publicId: v.string(),
-    runId: v.union(v.id('botRuns'), v.null()),
-    entryId: v.id('conversationEntries'),
+    runId: v.union(v.id('conversationMessages'), v.null()),
+    entryId: v.id('conversationMessages'),
     duplicate: v.boolean(),
     savedAnswer: v.optional(
       v.object({
@@ -602,6 +622,7 @@ export const helperTurn = internalMutation({
         ).conversation;
       else {
         const id = await ctx.db.insert('conversations', {
+          messageStorage: 'messages',
           environmentId: environment._id,
           publicId,
           kind: 'helper',
@@ -619,7 +640,7 @@ export const helperTurn = internalMutation({
       }
     }
     const duplicate = await ctx.db
-      .query('conversationEntries')
+      .query('conversationMessages')
       .withIndex('by_conversation_idempotency', (index) =>
         index
           .eq('conversationId', conversation._id)
@@ -634,17 +655,19 @@ export const helperTurn = internalMutation({
         );
       // A transport retry belongs to this exact question, never to whichever
       // run happens to be active now. Authorization above still applies.
-      const run = await ctx.db
-        .query('botRuns')
-        .withIndex('by_conversation_trigger', (index) =>
-          index
-            .eq('conversationId', conversation._id)
-            .eq('triggerEntryId', duplicate._id),
-        )
-        .unique();
+      const run = executionView(
+        await ctx.db
+          .query('conversationMessages')
+          .withIndex('by_conversation_trigger', (index) =>
+            index
+              .eq('conversationId', conversation._id)
+              .eq('execution.triggeringMessageId', duplicate._id),
+          )
+          .unique(),
+      );
       if (
         !run ||
-        conversation.latestCustomerEntryId !== duplicate._id ||
+        conversation.latestCustomerMessageId !== duplicate._id ||
         run.pageContextFingerprint !==
           (pageContext
             ? await sha256Base64Url(JSON.stringify(pageContext))
@@ -653,14 +676,14 @@ export const helperTurn = internalMutation({
         return fail('CONFLICT', 'The question or page has changed');
       let savedAnswer;
       let savedClientTool;
-      let runId: Id<'botRuns'> | null = null;
-      if (run.state === 'completed' && run.resultEntryId) {
-        const answer = await ctx.db.get(run.resultEntryId);
+      let runId: Id<'conversationMessages'> | null = null;
+      if (run.state === 'completed' && run.resultMessageId) {
+        const answer = await ctx.db.get(run.resultMessageId);
         if (
           !answer ||
           answer.environmentId !== environment._id ||
           answer.conversationId !== conversation._id ||
-          answer.sourceRunId !== run._id ||
+          answer.sourceMessageId !== run._id ||
           answer.kind !== 'bot_answer' ||
           answer.visibility !== 'customer'
         )
@@ -673,7 +696,7 @@ export const helperTurn = internalMutation({
       } else if (
         run.state === 'waiting_for_client' &&
         run.pendingClientTool &&
-        conversation.activeRunId === run._id &&
+        conversation.activeMessageId === run._id &&
         run.configurationRevision ===
           (environment.operatorWorkConfigurationRevision ?? 0) &&
         run.attempts.length < OPERATOR_WORK_LIMITS.runAttempts
@@ -690,14 +713,14 @@ export const helperTurn = internalMutation({
         };
       } else if (
         run.state === 'failed' &&
-        conversation.activeRunId === run._id &&
+        conversation.activeMessageId === run._id &&
         run.configurationRevision ===
           (environment.operatorWorkConfigurationRevision ?? 0) &&
         run.attempts.length < OPERATOR_WORK_LIMITS.runAttempts
       ) {
         // Only an explicit customer retry requeues a failed run. Keep its
         // original ID/evidence and the existing three-attempt ceiling.
-        await ctx.db.patch(run._id, {
+        await patchMessageExecution(ctx, run._id, {
           state: 'queued',
           error: undefined,
           updatedAt: Date.now(),
@@ -771,14 +794,14 @@ export const helperHistory = internalQuery({
   handler: async (ctx, args) => {
     const { conversation } = await helperAccess(ctx, args);
     const entries = await ctx.db
-      .query('conversationEntries')
+      .query('conversationMessages')
       .withIndex('by_conversation_created_at', (index) =>
         index.eq('conversationId', conversation._id),
       )
       .order('desc')
       .take(101);
-    const run = conversation.activeRunId
-      ? await ctx.db.get(conversation.activeRunId)
+    const run = conversation.activeMessageId
+      ? await getMessageExecution(ctx, conversation.activeMessageId)
       : null;
     return {
       publicId: conversation.publicId,
@@ -788,6 +811,7 @@ export const helperHistory = internalQuery({
         .filter(
           (entry) =>
             entry.visibility === 'customer' &&
+            entry.messageState === 'published' &&
             ['customer_message', 'bot_answer'].includes(entry.kind),
         )
         .map(entryView),
@@ -807,7 +831,7 @@ export const helperHistory = internalQuery({
 });
 
 const runContextValidator = v.object({
-  runId: v.id('botRuns'),
+  runId: v.id('conversationMessages'),
   publicId: v.string(),
   state: runStateValidator,
   conversationId: v.id('conversations'),
@@ -880,11 +904,11 @@ const runContextValidator = v.object({
 });
 
 export const runContext = internalQuery({
-  args: { runId: v.id('botRuns') },
+  args: { runId: v.id('conversationMessages') },
   returns: runContextValidator,
   handler: async (ctx, args) => {
     const run =
-      (await ctx.db.get(args.runId)) ??
+      (await getMessageExecution(ctx, args.runId)) ??
       fail('NOT_FOUND', 'Bot run was not found');
     const environment =
       (await ctx.db.get(run.environmentId)) ??
@@ -908,7 +932,7 @@ export const runContext = internalQuery({
     )
       return fail('CONFLICT', 'Bot configuration changed');
     const entries = await ctx.db
-      .query('conversationEntries')
+      .query('conversationMessages')
       .withIndex('by_conversation_created_at', (index) =>
         index.eq('conversationId', conversation._id),
       )
@@ -918,6 +942,7 @@ export const runContext = internalQuery({
     for (const entry of entries.reverse()) {
       if (
         entry.visibility !== 'customer' ||
+        entry.messageState !== 'published' ||
         !['customer_message', 'bot_answer', 'outgoing_reply'].includes(
           entry.kind,
         )
@@ -926,8 +951,10 @@ export const runContext = internalQuery({
       if (entry.kind === 'outgoing_reply') {
         const delivery = await ctx.db
           .query('emailDeliveries')
-          .withIndex('by_environment_entry', (index) =>
-            index.eq('environmentId', environment._id).eq('entryId', entry._id),
+          .withIndex('by_environment_message', (index) =>
+            index
+              .eq('environmentId', environment._id)
+              .eq('messageId', entry._id),
           )
           .unique();
         if (!delivery || !['accepted', 'delivered'].includes(delivery.state))
@@ -983,7 +1010,7 @@ export const runContext = internalQuery({
 });
 
 export const assignedSkill = internalQuery({
-  args: { runId: v.id('botRuns'), key: v.string() },
+  args: { runId: v.id('conversationMessages'), key: v.string() },
   returns: v.object({
     key: v.string(),
     name: v.string(),
@@ -992,7 +1019,8 @@ export const assignedSkill = internalQuery({
   }),
   handler: async (ctx, args) => {
     const run =
-      (await ctx.db.get(args.runId)) ?? fail('NOT_FOUND', 'Run was not found');
+      (await getMessageExecution(ctx, args.runId)) ??
+      fail('NOT_FOUND', 'Run was not found');
     const environment =
       (await ctx.db.get(run.environmentId)) ??
       fail('NOT_FOUND', 'Environment was not found');
@@ -1019,10 +1047,10 @@ export const assignedSkill = internalQuery({
 });
 
 export const claimRun = internalMutation({
-  args: { runId: v.id('botRuns'), provider: v.string() },
+  args: { runId: v.id('conversationMessages'), provider: v.string() },
   returns: v.union(v.object({ attemptId: v.string() }), v.null()),
   handler: async (ctx, args) => {
-    const run = await ctx.db.get(args.runId);
+    const run = await getMessageExecution(ctx, args.runId);
     if (
       !run ||
       run.state !== 'queued' ||
@@ -1032,14 +1060,17 @@ export const claimRun = internalMutation({
     const conversation = await ctx.db.get(run.conversationId);
     if (
       !conversation ||
-      conversation.activeRunId !== run._id ||
-      conversation.latestCustomerEntryId !== run.triggerEntryId
+      conversation.activeMessageId !== run._id ||
+      conversation.latestCustomerMessageId !== run.triggeringMessageId
     ) {
-      await ctx.db.patch(run._id, { state: 'stale', updatedAt: Date.now() });
+      await patchMessageExecution(ctx, run._id, {
+        state: 'stale',
+        updatedAt: Date.now(),
+      });
       return null;
     }
     const attemptId = randomPublicIdentifier('attempt');
-    await ctx.db.patch(run._id, {
+    await patchMessageExecution(ctx, run._id, {
       state: 'running',
       attempts: [
         ...run.attempts,
@@ -1091,28 +1122,30 @@ function mergeRunEvidence(previous: string[] = [], current: string[] = []) {
 
 export const completeRun = internalMutation({
   args: {
-    runId: v.id('botRuns'),
+    runId: v.id('conversationMessages'),
     attemptId: v.string(),
     text: v.string(),
+    noReply: v.optional(v.boolean()),
     inputTokens: v.optional(v.number()),
     outputTokens: v.optional(v.number()),
     toolUsage: v.optional(v.array(v.string())),
   },
   returns: v.object({
     applied: v.boolean(),
-    entryId: v.union(v.id('conversationEntries'), v.null()),
+    entryId: v.union(v.id('conversationMessages'), v.null()),
     entryPublicId: v.union(v.string(), v.null()),
     pendingId: v.union(v.string(), v.null()),
   }),
   handler: async (ctx, args) => {
     const run =
-      (await ctx.db.get(args.runId)) ?? fail('NOT_FOUND', 'Run was not found');
+      (await getMessageExecution(ctx, args.runId)) ??
+      fail('NOT_FOUND', 'Run was not found');
     if (run.state === 'completed')
       return {
         applied: false,
-        entryId: run.resultEntryId ?? null,
-        entryPublicId: run.resultEntryId
-          ? ((await ctx.db.get(run.resultEntryId))?.publicId ?? null)
+        entryId: run.resultMessageId ?? null,
+        entryPublicId: run.resultMessageId
+          ? ((await ctx.db.get(run.resultMessageId))?.publicId ?? null)
           : null,
         pendingId: run.resultPendingId ?? null,
       };
@@ -1124,7 +1157,12 @@ export const completeRun = internalMutation({
         entryPublicId: null,
         pendingId: null,
       };
-    const text = boundedText(args.text);
+    if (args.noReply && args.text.trim())
+      return fail(
+        'VALIDATION_ERROR',
+        'A no-reply outcome cannot include reply text',
+      );
+    const text = args.noReply ? '' : boundedText(args.text);
     validateRunEvidence(args);
     const conversation =
       (await ctx.db.get(run.conversationId)) ??
@@ -1147,24 +1185,25 @@ export const completeRun = internalMutation({
           }
         : item,
     );
+    const currentDraft = await getCurrentMessageDraft(ctx, conversation);
     if (
-      conversation.activeRunId !== run._id ||
-      conversation.latestCustomerEntryId !== run.triggerEntryId ||
-      conversation.currentDraft?.pendingId !== run.capturedDraftId ||
+      conversation.activeMessageId !== run._id ||
+      conversation.latestCustomerMessageId !== run.triggeringMessageId ||
+      currentDraft?.pendingId !== run.capturedDraftId ||
       run.configurationRevision !==
         (environment.operatorWorkConfigurationRevision ?? 0) ||
       !environment.operatorWork?.enabled ||
       (conversation.kind === 'support' &&
-        conversation.currentDraft?.editor.kind === 'operator')
+        currentDraft?.editor.kind === 'operator')
     ) {
-      await ctx.db.patch(run._id, {
+      await patchMessageExecution(ctx, run._id, {
         state: 'stale',
         attempts,
         error: 'New message, operator edit or configuration superseded the run',
         updatedAt: Date.now(),
       });
-      if (conversation.activeRunId === run._id)
-        await ctx.db.patch(conversation._id, { activeRunId: undefined });
+      if (conversation.activeMessageId === run._id)
+        await ctx.db.patch(conversation._id, { activeMessageId: undefined });
       return {
         applied: false,
         entryId: null,
@@ -1172,7 +1211,7 @@ export const completeRun = internalMutation({
         pendingId: null,
       };
     }
-    let entryId: Id<'conversationEntries'> | null = null;
+    let entryId: Id<'conversationMessages'> | null = null;
     let pendingId: string | null = null;
     const actor = {
       kind: 'bot' as const,
@@ -1181,30 +1220,41 @@ export const completeRun = internalMutation({
           (bot) => bot.key === run.botKey,
         )?.name ?? run.botKey,
     };
-    if (conversation.kind === 'support')
+    if (args.noReply)
+      await ctx.db.patch(run._id, {
+        messageState: 'no_reply',
+        visibility: 'internal',
+        text: '',
+        updatedAt: Date.now(),
+      });
+    else if (conversation.kind === 'support')
       pendingId = (
         await createDraft(ctx, environment, conversation, text, actor, run._id)
       ).pendingId;
-    else
-      entryId = await appendEntry(ctx, conversation, {
+    else {
+      entryId = run._id;
+      await ctx.db.patch(run._id, {
         kind: 'bot_answer',
         text,
         actor,
         visibility: 'customer',
-        sourceRunId: run._id,
+        sourceMessageId: run._id,
+        messageState: 'published',
+        updatedAt: Date.now(),
       });
-    await ctx.db.patch(run._id, {
+    }
+    await patchMessageExecution(ctx, run._id, {
       state: 'completed',
       attempts,
       ...(args.toolUsage
         ? { toolUsage: mergeRunEvidence(run.toolUsage, args.toolUsage) }
         : {}),
-      ...(entryId ? { resultEntryId: entryId } : {}),
+      ...(entryId ? { resultMessageId: entryId } : {}),
       ...(pendingId ? { resultPendingId: pendingId } : {}),
       updatedAt: Date.now(),
     });
     await ctx.db.patch(conversation._id, {
-      activeRunId: undefined,
+      activeMessageId: undefined,
       updatedAt: Date.now(),
     });
     return {
@@ -1220,13 +1270,13 @@ export const completeRun = internalMutation({
 
 export const failRun = internalMutation({
   args: {
-    runId: v.id('botRuns'),
+    runId: v.id('conversationMessages'),
     attemptId: v.optional(v.string()),
     error: v.string(),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const run = await ctx.db.get(args.runId);
+    const run = await getMessageExecution(ctx, args.runId);
     if (!run || ['completed', 'failed', 'stale'].includes(run.state))
       return null;
     if (
@@ -1237,7 +1287,7 @@ export const failRun = internalMutation({
     )
       return null;
     const error = boundedText(args.error, 500);
-    await ctx.db.patch(run._id, {
+    await patchMessageExecution(ctx, run._id, {
       state: 'failed',
       error,
       attempts: run.attempts.map((attempt) =>
@@ -1248,14 +1298,14 @@ export const failRun = internalMutation({
       updatedAt: Date.now(),
     });
     const conversation = await ctx.db.get(run.conversationId);
-    if (conversation && conversation.activeRunId === run._id) {
+    if (conversation && conversation.activeMessageId === run._id) {
       // Retain the failed active-run reference so the customer sees temporary unavailability.
       await appendEntry(ctx, conversation, {
         kind: 'bot_diagnostic',
         text: error,
         actor: systemActor,
         visibility: 'internal',
-        sourceRunId: run._id,
+        sourceMessageId: run._id,
       });
     }
     return null;
@@ -1264,7 +1314,7 @@ export const failRun = internalMutation({
 
 export const pauseClientTool = internalMutation({
   args: {
-    runId: v.id('botRuns'),
+    runId: v.id('conversationMessages'),
     attemptId: v.string(),
     callId: v.string(),
     name: v.string(),
@@ -1277,15 +1327,16 @@ export const pauseClientTool = internalMutation({
   returns: v.boolean(),
   handler: async (ctx, args) => {
     const run =
-      (await ctx.db.get(args.runId)) ?? fail('NOT_FOUND', 'Run was not found');
+      (await getMessageExecution(ctx, args.runId)) ??
+      fail('NOT_FOUND', 'Run was not found');
     const conversation =
       (await ctx.db.get(run.conversationId)) ??
       fail('NOT_FOUND', 'Conversation was not found');
     if (
       conversation.kind !== 'helper' ||
       run.state !== 'running' ||
-      conversation.activeRunId !== run._id ||
-      conversation.latestCustomerEntryId !== run.triggerEntryId ||
+      conversation.activeMessageId !== run._id ||
+      conversation.latestCustomerMessageId !== run.triggeringMessageId ||
       !run.attempts.some(
         (attempt) =>
           attempt.id === args.attemptId && attempt.outcome === 'running',
@@ -1324,7 +1375,7 @@ export const pauseClientTool = internalMutation({
     if (!args.callId || args.callId.length > 128)
       return fail('VALIDATION_ERROR', 'Client call ID exceeds bounds');
     validateRunEvidence(args);
-    await ctx.db.patch(run._id, {
+    await patchMessageExecution(ctx, run._id, {
       state: 'waiting_for_client',
       pendingClientTool: {
         callId: args.callId,
@@ -1366,22 +1417,33 @@ export const resumeClientTool = internalMutation({
     pageContextFingerprint: v.string(),
     result: safePropertiesValidator,
   },
-  returns: v.id('botRuns'),
+  returns: v.id('conversationMessages'),
   handler: async (ctx, args) => {
     const { environment, conversation } = await helperAccess(ctx, args);
-    const run = await ctx.db
-      .query('botRuns')
+    const directRun = await ctx.db
+      .query('conversationMessages')
       .withIndex('by_environment_public_id', (index) =>
         index
           .eq('environmentId', environment._id)
           .eq('publicId', identifier(args.runPublicId)),
       )
       .unique();
+    const run = executionView(
+      directRun ??
+        (await ctx.db
+          .query('conversationMessages')
+          .withIndex('by_environment_execution_public_id', (q) =>
+            q
+              .eq('environmentId', environment._id)
+              .eq('execution.publicId', identifier(args.runPublicId)),
+          )
+          .unique()),
+    );
     if (
       !run ||
       run.conversationId !== conversation._id ||
-      conversation.activeRunId !== run._id ||
-      conversation.latestCustomerEntryId !== run.triggerEntryId ||
+      conversation.activeMessageId !== run._id ||
+      conversation.latestCustomerMessageId !== run.triggeringMessageId ||
       run.state !== 'waiting_for_client' ||
       run.pendingClientTool?.callId !== args.callId ||
       run.pendingClientTool.name !== args.name ||
@@ -1406,7 +1468,7 @@ export const resumeClientTool = internalMutation({
     } catch {
       return fail('VALIDATION_ERROR', 'Client tool result is invalid');
     }
-    await ctx.db.patch(run._id, {
+    await patchMessageExecution(ctx, run._id, {
       state: 'queued',
       clientToolResult: result,
       updatedAt: Date.now(),
@@ -1419,7 +1481,7 @@ const deliveryContextValidator = v.object({
   deliveryId: v.id('emailDeliveries'),
   environmentKey: v.string(),
   conversationId: v.id('conversations'),
-  entryId: v.id('conversationEntries'),
+  entryId: v.id('conversationMessages'),
   state: v.string(),
   purpose: v.union(v.literal('reply'), v.literal('receipt')),
   idempotencyKey: v.string(),
@@ -1435,7 +1497,7 @@ async function deliveryContextValue(
   const environment =
     (await ctx.db.get(delivery.environmentId)) ??
     fail('NOT_FOUND', 'Delivery environment was not found');
-  const entry = await ctx.db.get(delivery.entryId);
+  const entry = await ctx.db.get(requiredMessageId(delivery.messageId));
   if (
     !entry?.envelope ||
     entry.environmentId !== environment._id ||
@@ -1446,7 +1508,7 @@ async function deliveryContextValue(
     deliveryId: delivery._id,
     environmentKey: environment.key,
     conversationId: delivery.conversationId,
-    entryId: delivery.entryId,
+    entryId: requiredMessageId(delivery.messageId),
     state: delivery.state,
     purpose: delivery.purpose,
     idempotencyKey: delivery.idempotencyKey,
@@ -1482,13 +1544,15 @@ export const claimDelivery = internalMutation({
     const conversation = await ctx.db.get(delivery.conversationId);
     if (!conversation || conversation.environmentId !== delivery.environmentId)
       return fail('CONFIGURATION_ERROR', 'Delivery conversation is invalid');
-    const latestIncoming = conversation.latestCustomerEntryId
-      ? await ctx.db.get(conversation.latestCustomerEntryId)
+    if (conversation.messageStorage !== 'messages') return null;
+    const latestIncoming = conversation.latestCustomerMessageId
+      ? await ctx.db.get(conversation.latestCustomerMessageId)
       : null;
     if (
       conversation.sendingProhibitedAt ||
       (delivery.purpose === 'reply' &&
-        (delivery.triggerEntryId !== conversation.latestCustomerEntryId ||
+        (delivery.triggeringMessageId !==
+          conversation.latestCustomerMessageId ||
           (latestIncoming &&
             latestIncoming.createdAt > delivery.approvedAt))) ||
       (delivery.attemptCount === 0 &&
@@ -1517,7 +1581,7 @@ export const claimDelivery = internalMutation({
       await ctx.db.patch(conversation._id, {
         unstartedDeliveryId: undefined,
         ...(conversation.currentDraft?.pendingId === delivery.pendingId
-          ? { currentDraft: undefined }
+          ? { currentDraft: undefined, currentDraftMessageId: undefined }
           : {}),
         updatedAt: Date.now(),
       });
@@ -1589,7 +1653,8 @@ export const recordDeliveryResult = internalMutation({
         !conversation ||
         conversation.sendingProhibitedAt ||
         (delivery.purpose === 'reply' &&
-          (delivery.triggerEntryId !== conversation.latestCustomerEntryId ||
+          (delivery.triggeringMessageId !==
+            conversation.latestCustomerMessageId ||
             (conversation.unstartedDeliveryId !== undefined &&
               conversation.unstartedDeliveryId !== delivery._id)))
       )
@@ -1778,7 +1843,7 @@ export const pendingHelper = internalQuery({
   returns: v.object({
     conversationId: v.id('conversations'),
     runPublicId: v.union(v.string(), v.null()),
-    runId: v.union(v.id('botRuns'), v.null()),
+    runId: v.union(v.id('conversationMessages'), v.null()),
     pageKey: v.union(v.string(), v.null()),
     pendingClientTool: v.union(
       v.object({
@@ -1792,8 +1857,8 @@ export const pendingHelper = internalQuery({
   }),
   handler: async (ctx, args) => {
     const { conversation } = await helperAccess(ctx, args);
-    const run = conversation.activeRunId
-      ? await ctx.db.get(conversation.activeRunId)
+    const run = conversation.activeMessageId
+      ? await getMessageExecution(ctx, conversation.activeMessageId)
       : null;
     return {
       conversationId: conversation._id,
@@ -1857,7 +1922,7 @@ async function applyDeliveryWebhook(
       environmentId: delivery.environmentId,
       conversationId: delivery.conversationId,
       deliveryId: delivery._id,
-      entryId: delivery.entryId,
+      messageId: delivery.messageId,
     });
     return { matched: true, state: delivery.state };
   }
@@ -1905,7 +1970,7 @@ async function applyDeliveryWebhook(
       : 'Older or non-progressing event retained without state regression',
     environmentId: delivery.environmentId,
     conversationId: delivery.conversationId,
-    entryId: delivery.entryId,
+    messageId: delivery.messageId,
     deliveryId: delivery._id,
   });
   return { matched: true, state: shouldUpdate ? state : delivery.state };
@@ -1926,8 +1991,8 @@ export const receiveEmail = internalMutation({
   },
   returns: v.object({
     conversationId: v.union(v.id('conversations'), v.null()),
-    entryId: v.union(v.id('conversationEntries'), v.null()),
-    runId: v.union(v.id('botRuns'), v.null()),
+    entryId: v.union(v.id('conversationMessages'), v.null()),
+    runId: v.union(v.id('conversationMessages'), v.null()),
     receiptDeliveryId: v.union(v.id('emailDeliveries'), v.null()),
     duplicate: v.boolean(),
     matched: v.boolean(),
@@ -1985,7 +2050,7 @@ export const receiveEmail = internalMutation({
     if (delivery) {
       environment = await ctx.db.get(delivery.environmentId);
       conversation = await ctx.db.get(delivery.conversationId);
-      const entry = await ctx.db.get(delivery.entryId);
+      const entry = await ctx.db.get(requiredMessageId(delivery.messageId));
       if (
         !environment?.operatorWork?.enabled ||
         !conversation ||
@@ -2062,7 +2127,7 @@ export const receiveEmail = internalMutation({
       };
     }
     const duplicate = await ctx.db
-      .query('conversationEntries')
+      .query('conversationMessages')
       .withIndex('by_environment_inbound_message', (index) =>
         index
           .eq('environmentId', environment._id)
@@ -2074,7 +2139,7 @@ export const receiveEmail = internalMutation({
         state: 'processed',
         environmentId: environment._id,
         conversationId: duplicate.conversationId,
-        entryId: duplicate._id,
+        messageId: duplicate._id,
         outcome: 'Duplicate incoming message',
       });
       return {
@@ -2096,6 +2161,7 @@ export const receiveEmail = internalMutation({
     let isNew = false;
     if (!conversation) {
       const id = await ctx.db.insert('conversations', {
+        messageStorage: 'messages',
         environmentId: environment._id,
         publicId: randomPublicIdentifier('conversation'),
         kind: 'support',
@@ -2145,7 +2211,7 @@ export const receiveEmail = internalMutation({
       state: 'processed',
       environmentId: environment._id,
       conversationId: conversation._id,
-      entryId,
+      messageId: entryId,
       outcome: isNew
         ? 'New email-only support conversation'
         : 'Correlated follow-up reopened the same conversation',
@@ -2163,7 +2229,7 @@ export const receiveEmail = internalMutation({
 
 export const registerAttachments = internalMutation({
   args: {
-    entryId: v.id('conversationEntries'),
+    entryId: v.id('conversationMessages'),
     attachments: v.array(incomingAttachmentValidator),
   },
   returns: v.array(v.id('supportAttachments')),
@@ -2173,7 +2239,7 @@ export const registerAttachments = internalMutation({
 async function registerIncomingAttachments(
   ctx: MutationCtx,
   args: {
-    entryId: Id<'conversationEntries'>;
+    entryId: Id<'conversationMessages'>;
     attachments: IncomingAttachment[];
   },
 ) {
@@ -2191,8 +2257,8 @@ async function registerIncomingAttachments(
     return fail('VALIDATION_ERROR', 'Too many attachment metadata records');
   const existing = await ctx.db
     .query('supportAttachments')
-    .withIndex('by_conversation_entry', (index) =>
-      index.eq('conversationId', conversation._id).eq('entryId', entry._id),
+    .withIndex('by_conversation_message', (index) =>
+      index.eq('conversationId', conversation._id).eq('messageId', entry._id),
     )
     .take(21);
   let allowedCount = existing.filter(
@@ -2214,9 +2280,9 @@ async function registerIncomingAttachments(
       return fail('VALIDATION_ERROR', 'Attachment metadata is invalid');
     const duplicate = await ctx.db
       .query('supportAttachments')
-      .withIndex('by_entry_provider_attachment', (index) =>
+      .withIndex('by_message_provider_attachment', (index) =>
         index
-          .eq('entryId', entry._id)
+          .eq('messageId', entry._id)
           .eq('providerAttachmentId', attachment.providerAttachmentId),
       )
       .unique();
@@ -2243,7 +2309,7 @@ async function registerIncomingAttachments(
     const attachmentId = await ctx.db.insert('supportAttachments', {
       environmentId: entry.environmentId,
       conversationId: conversation._id,
-      entryId: entry._id,
+      messageId: entry._id,
       providerAttachmentId: attachment.providerAttachmentId,
       claimedName: attachment.name,
       claimedType: attachment.contentType,
@@ -2277,7 +2343,7 @@ export const attachmentContext = internalQuery({
     const attachment =
       (await ctx.db.get(args.attachmentId)) ??
       fail('NOT_FOUND', 'Attachment was not found');
-    const entry = await ctx.db.get(attachment.entryId);
+    const entry = await ctx.db.get(requiredMessageId(attachment.messageId));
     if (!entry?.providerInboundMessageId)
       return fail(
         'CONFIGURATION_ERROR',
@@ -2467,7 +2533,7 @@ export const submitHelperFeedback = internalMutation({
   handler: async (ctx, args) => {
     const { environment, conversation } = await helperAccess(ctx, args);
     const entries = await ctx.db
-      .query('conversationEntries')
+      .query('conversationMessages')
       .withIndex('by_conversation_created_at', (index) =>
         index.eq('conversationId', conversation._id),
       )
@@ -2486,8 +2552,8 @@ export const submitHelperFeedback = internalMutation({
       );
     const existing = await ctx.db
       .query('feedbackRecords')
-      .withIndex('by_answer_evidence_kind', (index) =>
-        index.eq('answerEntryId', answer._id).eq('evidenceKind', 'helper'),
+      .withIndex('by_answer_message_evidence_kind', (index) =>
+        index.eq('answerMessageId', answer._id).eq('evidenceKind', 'helper'),
       )
       .unique();
     const response = {
@@ -2507,7 +2573,7 @@ export const submitHelperFeedback = internalMutation({
     return await ctx.db.insert('feedbackRecords', {
       environmentId: environment._id,
       conversationId: conversation._id,
-      answerEntryId: answer._id,
+      answerMessageId: answer._id,
       questionVersion: 1,
       question: effectiveConfiguration(environment).support.surveyQuestion,
       evidenceKind: 'helper',

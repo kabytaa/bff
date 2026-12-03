@@ -1,3 +1,4 @@
+import type { BillingPromotionInput } from '@bff/contracts';
 import { makeFunctionReference } from 'convex/server';
 import { v } from 'convex/values';
 
@@ -445,7 +446,18 @@ export const startCheckout = action({
 
 export const getSandboxCheckoutAvailability = action({
   args: { accessToken: v.string() },
-  returns: v.object({ available: v.boolean() }),
+  returns: v.object({
+    available: v.boolean(),
+    offers: v.optional(v.array(v.string())),
+    personalOffer: v.optional(
+      v.object({
+        key: v.string(),
+        label: v.string(),
+        validBefore: v.number(),
+        offers: v.array(v.string()),
+      }),
+    ),
+  }),
   handler: withBffAccountAction(
     tablecardsCustomerAuth,
     async (_ctx, { accessToken }: { accessToken: string }, auth) => {
@@ -453,17 +465,31 @@ export const getSandboxCheckoutAvailability = action({
         return { available: false };
       }
       return await billingClient
-        .getAvailability({ contextToken: accessToken })
+        .getAvailability({ contextToken: accessToken }, auth.accountId)
         .catch(() => ({ available: false }));
     },
   ),
 });
 
+const sandboxOfferKey = v.union(
+  v.literal('event_pass'),
+  v.literal('planner_pro'),
+  v.literal('studio'),
+  v.literal('ai_credit_pack'),
+);
+
 export const previewSandboxCheckout = action({
   args: {
     accessToken: v.string(),
-    offerKey: v.union(v.literal('event_pass'), v.literal('planner_pro')),
+    offerKey: sandboxOfferKey,
     projectId: v.optional(v.string()),
+    promotion: v.optional(
+      v.union(
+        v.object({ kind: v.literal('code'), value: v.string() }),
+        v.object({ kind: v.literal('link'), value: v.string() }),
+        v.object({ kind: v.literal('personal'), value: v.string() }),
+      ),
+    ),
   },
   returns: v.object({ checkoutUrl: v.string(), expiresAt: v.number() }),
   handler: withBffAccountAction(
@@ -472,8 +498,9 @@ export const previewSandboxCheckout = action({
       ctx,
       args: {
         accessToken: string;
-        offerKey: 'event_pass' | 'planner_pro';
+        offerKey: typeof sandboxOfferKey.type;
         projectId?: string;
+        promotion?: BillingPromotionInput;
       },
       auth,
     ) => {
@@ -497,7 +524,7 @@ export const previewSandboxCheckout = action({
           fail('NOT_FOUND', 'Select an active project in this workspace');
         resource = { kind: 'project', publicId: selected.resourceKey };
       } else if (args.projectId !== undefined) {
-        fail('INVALID_INPUT', 'Planner Pro applies to the whole workspace');
+        fail('INVALID_INPUT', 'This offer applies to the whole workspace');
       }
       const webOrigin = tablecardsCustomerSession.transport.webOrigins[0];
       if (!webOrigin) fail('PROVIDER_UNAVAILABLE', 'Web origin is unavailable');
@@ -509,6 +536,7 @@ export const previewSandboxCheckout = action({
             expectedAccountId: auth.accountId,
             returnUrl: new URL('/settings', `${webOrigin}/`).href,
             ...(resource ? { resource } : {}),
+            ...(args.promotion ? { promotion: args.promotion } : {}),
           },
         );
         if (
@@ -518,6 +546,16 @@ export const previewSandboxCheckout = action({
         }
         return preview;
       } catch (error) {
+        if (
+          error instanceof BffBillingError &&
+          error.code === 'INVALID_INPUT' &&
+          args.promotion
+        ) {
+          fail(
+            'INVALID_INPUT',
+            'This promotion is unavailable for the selected offer or workspace.',
+          );
+        }
         if (error instanceof BffBillingError && error.code === 'FORBIDDEN') {
           fail(
             'FORBIDDEN',

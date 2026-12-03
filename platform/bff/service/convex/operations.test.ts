@@ -1,3 +1,4 @@
+import { executionView } from './lib/messageStorage';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -449,7 +450,7 @@ describe('transactional operator work', () => {
       const evidence = await state.t.run(async (ctx) => ({
         receipt: await ctx.db.get(webhook.receiptId),
         entry: await ctx.db
-          .query('conversationEntries')
+          .query('conversationMessages')
           .withIndex('by_environment_inbound_message', (index) =>
             index
               .eq('environmentId', state.environment.id)
@@ -685,10 +686,10 @@ describe('transactional operator work', () => {
     const conversation = await state.t.run(
       async (ctx) => await ctx.db.get(state.contact.conversationId),
     );
-    expect(conversation?.latestCustomerEntryId).toBe(reply.entryId);
+    expect(conversation?.latestCustomerMessageId).toBe(reply.entryId);
     expect(conversation?.currentDraft?.text).toBe(draft.text);
     expect(conversation?.currentDraft?.state).toBe('needs_review');
-    expect(conversation?.activeRunId).toBeUndefined();
+    expect(conversation?.activeMessageId).toBeUndefined();
   });
 
   it('reconciles verified callbacks that arrive before the outgoing provider ID is saved', async () => {
@@ -1220,8 +1221,10 @@ describe('transactional operator work', () => {
       const snapshot = () =>
         state.t.run(async (ctx) => ({
           conversations: await ctx.db.query('conversations').take(10),
-          entries: await ctx.db.query('conversationEntries').take(10),
-          runs: await ctx.db.query('botRuns').take(10),
+          entries: await ctx.db.query('conversationMessages').take(50),
+          runs: (await ctx.db.query('conversationMessages').take(50))
+            .map(executionView)
+            .filter((run) => run !== null),
           deliveries: await ctx.db.query('emailDeliveries').take(10),
           attachments: await ctx.db.query('supportAttachments').take(10),
           scheduled: await ctx.db.system.query('_scheduled_functions').take(10),
@@ -1382,10 +1385,10 @@ describe('transactional operator work', () => {
       async (ctx) =>
         await ctx.db
           .query('supportAttachments')
-          .withIndex('by_conversation_entry', (index) =>
+          .withIndex('by_conversation_message', (index) =>
             index
               .eq('conversationId', result.conversationId!)
-              .eq('entryId', result.entryId!),
+              .eq('messageId', result.entryId!),
           )
           .take(4),
     );

@@ -1,3 +1,4 @@
+import { getMessageExecution } from './lib/messageStorage';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -159,6 +160,7 @@ async function fixture(
       });
     }
     const conversationId = await ctx.db.insert('conversations', {
+      messageStorage: 'messages',
       environmentId,
       publicId: 'conversation_runtimefixture01',
       kind,
@@ -174,7 +176,9 @@ async function fixture(
       createdAt: now,
       updatedAt: now,
     });
-    const entryId = await ctx.db.insert('conversationEntries', {
+    const entryId = await ctx.db.insert('conversationMessages', {
+      messageState: 'published',
+      updatedAt: Date.now(),
       environmentId,
       conversationId,
       publicId: 'entry_runtimefixture01',
@@ -185,7 +189,9 @@ async function fixture(
       text: options.question ?? question,
       createdAt: now,
     });
-    await ctx.db.insert('conversationEntries', {
+    await ctx.db.insert('conversationMessages', {
+      messageState: 'published',
+      updatedAt: Date.now(),
       environmentId,
       conversationId,
       publicId: 'entry_runtimeprivatenote01',
@@ -196,28 +202,38 @@ async function fixture(
       text: privateNote,
       createdAt: now + 1,
     });
-    const runId = await ctx.db.insert('botRuns', {
+    const runId = await ctx.db.insert('conversationMessages', {
       environmentId,
       conversationId,
-      triggerEntryId: entryId,
       publicId: 'run_runtimefixture01',
-      botKey: bot.key,
-      botVersion: bot.version,
-      configurationRevision: 1,
-      skillVersions: config.skills
-        .filter((skill) => bot.skillKeys.includes(skill.key))
-        .map(({ key, version }) => ({ key, version })),
-      model: bot.model,
-      state: 'queued',
-      pageContext: { key: 'items' },
-      pageContextFingerprint: 'page-context-runtime-fixture',
-      attempts: [],
-      startedAt: now,
+      kind: kind === 'helper' ? 'bot_answer' : 'outgoing_reply',
+      visibility: 'internal',
+      actor: { kind: 'bot', label: bot.name },
+      actorKey: `bot:${bot.key}`,
+      text: '',
+      messageState: 'planned',
+      createdAt: now,
       updatedAt: now,
+      execution: {
+        triggeringMessageId: entryId,
+        botKey: bot.key,
+        botVersion: bot.version,
+        configurationRevision: 1,
+        skillVersions: config.skills
+          .filter((skill) => bot.skillKeys.includes(skill.key))
+          .map(({ key, version }) => ({ key, version })),
+        model: bot.model,
+        state: 'queued',
+        pageContext: { key: 'items' },
+        pageContextFingerprint: 'page-context-runtime-fixture',
+        attempts: [],
+        startedAt: now,
+        updatedAt: now,
+      },
     });
     await ctx.db.patch(conversationId, {
-      activeRunId: runId,
-      latestCustomerEntryId: entryId,
+      activeMessageId: runId,
+      latestCustomerMessageId: entryId,
     });
     return { environmentId, conversationId, entryId, runId };
   });
@@ -287,6 +303,50 @@ describe('Gemma/Jev stored runtime integration', () => {
     vi.restoreAllMocks();
   });
 
+  it('records an intentional no-reply on the same planned message without sending or fabricating an answer', async () => {
+    const state = await fixture({ kind: 'support' });
+    const claim = await state.t.mutation(internal.operationsState.claimRun, {
+      runId: state.runId,
+      provider: 'synthetic',
+    });
+    expect(claim).not.toBeNull();
+    const result = await state.t.mutation(
+      internal.operationsState.completeRun,
+      {
+        runId: state.runId,
+        attemptId: claim!.attemptId,
+        text: '',
+        noReply: true,
+      },
+    );
+    expect(result).toEqual({
+      applied: true,
+      entryId: null,
+      entryPublicId: null,
+      pendingId: null,
+    });
+    const stored = await state.t.run(async (ctx) => ({
+      message: await ctx.db.get(state.runId),
+      conversation: await ctx.db.get(state.conversationId),
+      deliveries: await ctx.db.query('emailDeliveries').collect(),
+    }));
+    expect(stored.message).toMatchObject({
+      messageState: 'no_reply',
+      visibility: 'internal',
+      text: '',
+      execution: { state: 'completed' },
+    });
+    expect(stored.conversation?.currentDraftMessageId).toBeUndefined();
+    expect(stored.conversation?.activeMessageId).toBeUndefined();
+    expect(stored.deliveries).toEqual([]);
+    expect(
+      await state.t.mutation(internal.operationsState.claimRun, {
+        runId: state.runId,
+        provider: 'synthetic',
+      }),
+    ).toBe(null);
+  });
+
   it('propagates trusted settings, scopes selection input and saves only a support suggestion', async () => {
     const state = await fixture({ kind: 'support', verified: true });
     const context = await state.t.query(internal.operationsState.runContext, {
@@ -342,7 +402,7 @@ describe('Gemma/Jev stored runtime integration', () => {
     expect(generation.instructions).not.toContain('UNASSIGNED_CONTENT');
     const saved = await state.t.run(async (ctx) => ({
       conversation: await ctx.db.get(state.conversationId),
-      run: await ctx.db.get(state.runId),
+      run: await getMessageExecution(ctx, state.runId),
       deliveries: await ctx.db
         .query('emailDeliveries')
         .withIndex('by_conversation_created_at', (index) =>
@@ -350,7 +410,7 @@ describe('Gemma/Jev stored runtime integration', () => {
         )
         .take(10),
       entries: await ctx.db
-        .query('conversationEntries')
+        .query('conversationMessages')
         .withIndex('by_conversation_created_at', (index) =>
           index.eq('conversationId', state.conversationId),
         )
@@ -360,12 +420,15 @@ describe('Gemma/Jev stored runtime integration', () => {
       text: answer().text,
       state: 'ready',
       editor: { kind: 'bot' },
-      sourceRunId: state.runId,
+      sourceMessageId: state.runId,
     });
     expect(saved.deliveries).toEqual([]);
-    expect(saved.entries.some((entry) => entry.kind === 'outgoing_reply')).toBe(
-      false,
-    );
+    expect(
+      saved.entries.some(
+        (entry) =>
+          entry.kind === 'outgoing_reply' && entry.messageState === 'published',
+      ),
+    ).toBe(false);
     expect(saved.run?.state).toBe('completed');
     expect(saved.run?.attempts[0]).toMatchObject({
       model: 'gemma4-26b',
@@ -442,7 +505,7 @@ describe('Gemma/Jev stored runtime integration', () => {
       { toolCallId: 'browser-call-1', toolName: 'read_page', input: {} },
     ]);
     const paused = await state.t.run(
-      async (ctx) => await ctx.db.get(state.runId),
+      async (ctx) => await getMessageExecution(ctx, state.runId),
     );
     expect(paused?.state).toBe('waiting_for_client');
     expect(paused?.attempts[0]).toMatchObject({
@@ -511,7 +574,7 @@ describe('Gemma/Jev stored runtime integration', () => {
     expect(assistantMocks.select.mock.calls[1]![0].question).toBe(question);
     expect(assistantMocks.select.mock.calls[1]![0].recentMessages).toEqual([]);
     const completed = await state.t.run(
-      async (ctx) => await ctx.db.get(state.runId),
+      async (ctx) => await getMessageExecution(ctx, state.runId),
     );
     expect(completed?.state).toBe('completed');
     expect(
@@ -558,11 +621,11 @@ describe('Gemma/Jev stored runtime integration', () => {
     ).rejects.toThrow(/temporarily unavailable|preserved/);
     const saved = await state.t.run(async (ctx) => ({
       conversation: await ctx.db.get(state.conversationId),
-      run: await ctx.db.get(state.runId),
+      run: await getMessageExecution(ctx, state.runId),
     }));
     expect(saved.run?.state).toBe('stale');
     expect(saved.conversation?.currentDraft).toBeUndefined();
-    expect(saved.conversation?.activeRunId).toBeUndefined();
+    expect(saved.conversation?.activeMessageId).toBeUndefined();
   });
 
   it('checks the complete fallback with tool schemas before paying for selection or generation', async () => {
@@ -599,11 +662,11 @@ describe('Gemma/Jev stored runtime integration', () => {
     expect(assistantMocks.select).not.toHaveBeenCalled();
     expect(assistantMocks.generate).not.toHaveBeenCalled();
     const saved = await state.t.run(
-      async (ctx) => await ctx.db.get(state.runId),
+      async (ctx) => await getMessageExecution(ctx, state.runId),
     );
     expect(saved?.state).toBe('failed');
     expect(saved?.attempts[0]?.outcome).toBe('failed');
-    expect(saved?.resultEntryId).toBeUndefined();
+    expect(saved?.resultMessageId).toBeUndefined();
   });
 
   it('does not invent missing answer usage from known selector usage', async () => {
@@ -613,7 +676,7 @@ describe('Gemma/Jev stored runtime integration', () => {
       runId: state.runId,
     });
     const saved = await state.t.run(
-      async (ctx) => await ctx.db.get(state.runId),
+      async (ctx) => await getMessageExecution(ctx, state.runId),
     );
     expect(saved?.attempts[0]?.inputTokens).toBeUndefined();
     expect(saved?.attempts[0]?.outputTokens).toBeUndefined();
@@ -634,7 +697,7 @@ describe('Gemma/Jev stored runtime integration', () => {
       runId: state.runId,
     });
     const saved = await state.t.run(
-      async (ctx) => await ctx.db.get(state.runId),
+      async (ctx) => await getMessageExecution(ctx, state.runId),
     );
     expect(saved?.state).toBe('completed');
     expect(saved?.toolUsage).toContain(`selection_model:${model.slice(0, 80)}`);
@@ -674,7 +737,7 @@ describe('Gemma/Jev stored runtime integration', () => {
       ).rejects.toThrow(/VALIDATION_ERROR|usage/);
     }
     const unchanged = await state.t.run(
-      async (ctx) => await ctx.db.get(state.runId),
+      async (ctx) => await getMessageExecution(ctx, state.runId),
     );
     expect(unchanged?.state).toBe('running');
     expect(unchanged?.attempts[0]?.outcome).toBe('running');
@@ -731,7 +794,7 @@ describe('Gemma/Jev stored runtime integration', () => {
       ],
     });
     const saved = await state.t.run(
-      async (ctx) => await ctx.db.get(state.runId),
+      async (ctx) => await getMessageExecution(ctx, state.runId),
     );
     expect(saved?.state).toBe('completed');
     expect(saved?.toolUsage).toHaveLength(30);

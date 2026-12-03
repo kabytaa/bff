@@ -54,6 +54,7 @@ async function fixture() {
       updatedAt: now,
     });
     const conversationId = await ctx.db.insert('conversations', {
+      messageStorage: 'messages',
       environmentId,
       publicId: 'conversation_routing_fixture',
       kind: 'support',
@@ -64,7 +65,9 @@ async function fixture() {
       createdAt: now,
       updatedAt: now,
     });
-    const entryId = await ctx.db.insert('conversationEntries', {
+    const entryId = await ctx.db.insert('conversationMessages', {
+      messageState: 'published',
+      updatedAt: Date.now(),
       environmentId,
       conversationId,
       publicId: 'entry_routing_fixture',
@@ -87,7 +90,7 @@ async function fixture() {
     const deliveryId = await ctx.db.insert('emailDeliveries', {
       environmentId,
       conversationId,
-      entryId,
+      messageId: entryId,
       provider: 'resend',
       providerMessageId: 'message_local_fixture',
       purpose: 'reply',

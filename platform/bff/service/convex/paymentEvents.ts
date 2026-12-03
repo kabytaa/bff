@@ -15,6 +15,7 @@ import {
 } from './lib/paymentConfiguration';
 import { matchesQuotedMoney } from './lib/paymentEvidence';
 import { paymentMoney, paymentProvider } from './lib/paymentSchema';
+import { updateOrderPromotion } from './lib/paymentPromotions';
 
 const webhookKind = v.union(
   v.literal('transaction.completed'),
@@ -23,6 +24,8 @@ const webhookKind = v.union(
   v.literal('subscription.created'),
   v.literal('subscription.updated'),
   v.literal('subscription.canceled'),
+  v.literal('adjustment.created'),
+  v.literal('adjustment.updated'),
 );
 const eventId = v.id('paymentProviderEvents');
 const subscriptionEvidence = v.object({
@@ -171,6 +174,7 @@ export const noteStatus = internalMutation({
       v.literal('payment_failed'),
       v.literal('cancelled'),
       v.literal('subscription_seen'),
+      v.literal('adjustment_seen'),
     ),
     now: v.number(),
   },
@@ -187,6 +191,7 @@ export const noteStatus = internalMutation({
         });
       } else if (result === 'cancelled') {
         await ctx.db.patch(order._id, { state: 'cancelled', updatedAt: now });
+        await updateOrderPromotion(ctx, order, 'released', now);
       }
     }
     const retryable =
@@ -382,6 +387,9 @@ export const settle = internalMutation({
         ...scope,
         publicId: args.subscriptionPublicId,
         initialOrderId: order._id,
+        ...(order.discountRedemptionId
+          ? { discountRedemptionId: order.discountRedemptionId }
+          : {}),
         binding,
         ...subscription,
         state: 'active',
@@ -405,6 +413,7 @@ export const settle = internalMutation({
       fulfillmentKey: providerTransactionId,
       updatedAt: args.now,
     });
+    await updateOrderPromotion(ctx, order, 'settled', args.now, subscriptionId);
     await grantOrderBenefits(ctx, {
       orderId: order._id,
       occurrenceKey: providerTransactionId,

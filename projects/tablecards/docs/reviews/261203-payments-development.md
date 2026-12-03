@@ -91,10 +91,53 @@ frontend can exercise its compatibility paths against the updated backends.
 The [development changes](https://github.com/kabytaa/bff/pull/3) are under draft
 review.
 
-The managed Paddle Sandbox connection has not been configured. Its dedicated
-browser test stopped during preflight before contacting Paddle. Actual
-Paddle checkout, native provider renewal and live Sandbox timing remain
-unverified. Same-subscription changes and deferred attribution, promotions and
-paid add-on configuration, operator refunds/disputes, failed-renewal recovery,
-isolated test purchases for an already-paid account, and the physical
-conversation and naming changes remain follow-up implementation phases.
+The original managed key was recovered from the private server store and
+validated against the Sandbox API. A development-only connection, five
+synthetic price fixtures and a platform webhook destination are configured.
+Amounts on those fixtures support verification and do not change TableCards'
+public offers. TableCards owns offer revisions, selection, quantities and
+eligibility. This implementation binds the approved lines to Paddle price
+IDs. Paddle also supports inline prices and products for custom transactions
+and subscription items. [Paddle non-catalog pricing](https://developer.paddle.com/build/transactions/bill-create-custom-items-prices-products/).
+
+The browser test can load the compiled TableCards and shared billing bundles
+in an isolated browser while keeping the development sign-in, Convex services,
+and hosted Paddle checkout real. This verifies app and provider behavior even
+while the Cloudflare deployment connection is unavailable. The published
+development Workers still serve the prior build until that connection is
+restored.
+
+## Genuine Sandbox browser checks
+
+The designated synthetic Event Pass buyer completed Paddle checkout. BFF
+verified collection through its signed platform webhook and transaction
+lookup. Back in the real TableCards editor, the buyer selected and saved a
+premium design on the funded project.
+
+A separate synthetic Planner Pro buyer completed the monthly checkout.
+Verified lookup confirmed collection, and the same workspace showed Planner Pro
+and ten funded AI batches. The initial payment and active subscription are
+verified. Its automatic renewal is pending the native provider cycle.
+
+These proofs used compiled application assets in an isolated browser. The
+narrated recordings show the real app and provider screens. They cover
+test-card entry during payment.
+
+## Refund approval and payment evidence
+
+An authorized operator proposes a partial refund against a specific Sandbox
+payment and Paddle line. Approval confirms the immutable payment, line,
+currency and amount before the service reserves one dispatch slot on the
+payment. The approval and result live in `accountOperations`. Paddle
+adjustment IDs, execution state and verified adjustment observations live on
+`accountPayments`. The two records link through the same payment and
+operation.
+
+The Sandbox service refreshes Paddle's transaction and adjustment history
+before a write. It requires a fully cash-funded payment and a history that
+contains previously observed adjustments. Pending, ambiguous or disputed
+refund capacity requires resolution. An ambiguous dispatch can be reconciled
+using `billingPayments:refreshPartialRefund`, which observes provider
+state without submitting another request. A signed adjustment webhook
+updates evidence only after a provider lookup. Refund and dispute events do
+not independently change product access.

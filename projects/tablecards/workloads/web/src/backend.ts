@@ -1,3 +1,10 @@
+import type {
+  BillingAvailability,
+  BillingPromotionInput,
+  SubscriptionChangeOptions,
+  SubscriptionChangeQuote,
+  SubscriptionRenewalRecovery,
+} from '@bff/contracts';
 import type { GuestRow, OfferId, PrintLayoutId } from '@tablecards/core';
 import type { BffAuthBrowserClient } from '@tofler/bff-auth/browser';
 import type { ConvexReactClient } from 'convex/react';
@@ -25,7 +32,8 @@ export interface SavedProject extends ProjectSummary {
   readonly guests?: readonly GuestRow[];
 }
 
-export type SandboxCheckoutOffer = 'event_pass' | 'planner_pro';
+export type SandboxCheckoutOffer =
+  'event_pass' | 'planner_pro' | 'studio' | 'ai_credit_pack';
 
 export interface CurrentProductAccess {
   readonly offerKey: OfferId;
@@ -220,11 +228,51 @@ const startCheckoutRef = makeFunctionReference<
 const sandboxCheckoutAvailabilityRef = makeFunctionReference<
   'action',
   { accessToken: string },
-  { available: boolean }
+  BillingAvailability
 >('productAccess:getSandboxCheckoutAvailability');
+const subscriptionOptionsRef = makeFunctionReference<
+  'action',
+  { accessToken: string },
+  SubscriptionChangeOptions
+>('subscriptionChanges:options');
+type SubscriptionSelection = {
+  offerKey: string;
+  quantities: SubscriptionChangeQuote['items'];
+};
+type SubscriptionConsent = Pick<
+  SubscriptionChangeQuote,
+  'orderId' | 'revision' | 'termsVersion' | 'termsDigest'
+> & { acceptanceKey: string };
+type SubscriptionPreview =
+  { kind: 'unchanged' } | { kind: 'quote'; quote: SubscriptionChangeQuote };
+const previewSubscriptionRef = makeFunctionReference<
+  'action',
+  { accessToken: string } & SubscriptionSelection,
+  SubscriptionPreview
+>('subscriptionChanges:preview');
+const acceptSubscriptionRef = makeFunctionReference<
+  'action',
+  { accessToken: string } & SubscriptionConsent,
+  SubscriptionChangeQuote
+>('subscriptionChanges:accept');
+const subscriptionStatusRef = makeFunctionReference<
+  'action',
+  { accessToken: string; orderId: string },
+  SubscriptionChangeQuote
+>('subscriptionChanges:status');
+const subscriptionRecoveryRef = makeFunctionReference<
+  'action',
+  { accessToken: string },
+  SubscriptionRenewalRecovery
+>('subscriptionChanges:recovery');
 const previewSandboxCheckoutRef = makeFunctionReference<
   'action',
-  { accessToken: string; offerKey: SandboxCheckoutOffer; projectId?: string },
+  {
+    accessToken: string;
+    offerKey: SandboxCheckoutOffer;
+    projectId?: string;
+    promotion?: BillingPromotionInput;
+  },
   { checkoutUrl: string; expiresAt: number }
 >('productAccess:previewSandboxCheckout');
 const requestExportRef = makeFunctionReference<
@@ -419,10 +467,18 @@ export interface TableCardsBackend {
     offerKey: OfferId,
     idempotencyKey: string,
   ): Promise<{ readonly checkoutUrl: string }>;
-  getSandboxCheckoutAvailability(): Promise<boolean>;
+  getSandboxCheckoutAvailability(): Promise<BillingAvailability>;
+  subscriptionChanges?: {
+    options(): Promise<SubscriptionChangeOptions>;
+    preview(selection: SubscriptionSelection): Promise<SubscriptionPreview>;
+    accept(consent: SubscriptionConsent): Promise<SubscriptionChangeQuote>;
+    status(orderId: string): Promise<SubscriptionChangeQuote>;
+    recovery(): Promise<SubscriptionRenewalRecovery>;
+  };
   previewSandboxCheckout(
     offerKey: SandboxCheckoutOffer,
     projectId?: string,
+    promotion?: BillingPromotionInput,
   ): Promise<{ readonly checkoutUrl: string }>;
   requestExport(
     projectId: string,
@@ -768,19 +824,46 @@ export function createTableCardsBackend(
       return { checkoutUrl: result.checkoutUrl };
     },
     async getSandboxCheckoutAvailability() {
-      const { available } = await convex.action(
-        sandboxCheckoutAvailabilityRef,
-        {
-          accessToken: await requireToken(auth),
-        },
-      );
-      return available;
+      return await convex.action(sandboxCheckoutAvailabilityRef, {
+        accessToken: await requireToken(auth),
+      });
     },
-    async previewSandboxCheckout(offerKey, projectId) {
+    subscriptionChanges: {
+      async options() {
+        return await convex.action(subscriptionOptionsRef, {
+          accessToken: await requireToken(auth),
+        });
+      },
+      async preview(selection) {
+        return await convex.action(previewSubscriptionRef, {
+          ...selection,
+          accessToken: await requireToken(auth),
+        });
+      },
+      async accept(consent) {
+        return await convex.action(acceptSubscriptionRef, {
+          ...consent,
+          accessToken: await requireToken(auth),
+        });
+      },
+      async status(orderId) {
+        return await convex.action(subscriptionStatusRef, {
+          orderId,
+          accessToken: await requireToken(auth),
+        });
+      },
+      async recovery() {
+        return await convex.action(subscriptionRecoveryRef, {
+          accessToken: await requireToken(auth),
+        });
+      },
+    },
+    async previewSandboxCheckout(offerKey, projectId, promotion) {
       const { checkoutUrl } = await convex.action(previewSandboxCheckoutRef, {
         accessToken: await requireToken(auth),
         offerKey,
         ...(projectId === undefined ? {} : { projectId }),
+        ...(promotion === undefined ? {} : { promotion }),
       });
       return { checkoutUrl };
     },

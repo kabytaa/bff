@@ -69,6 +69,7 @@ export function exactInitialOffer(
     addressId: string;
     currency: string;
     cadence: 'one_time' | 'monthly';
+    discountId?: string;
   },
   preview: PaddlePreviewObservation,
 ) {
@@ -83,14 +84,14 @@ export function exactInitialOffer(
   return (
     preview.customerId === offer.customerId &&
     preview.addressId === offer.addressId &&
-    preview.discountId === null &&
+    preview.discountId === (offer.discountId ?? null) &&
     exactProviderItems(offer.items, items, offer.currency) &&
     exactCadence &&
     money.currency === offer.currency &&
     money.totalMinor > 0 &&
     money.creditMinor === 0 &&
     money.totalMinor === money.grandTotalMinor &&
-    money.discountMinor === 0 &&
+    (offer.discountId ? money.discountMinor > 0 : money.discountMinor === 0) &&
     money.taxBasis !== null
   );
 }

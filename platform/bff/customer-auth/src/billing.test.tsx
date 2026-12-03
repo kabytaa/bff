@@ -47,6 +47,30 @@ const quote: BillingOrderStatus = {
 afterEach(cleanup);
 
 describe('shared Sandbox checkout', () => {
+  it('shows native first-bill savings and the regular renewal separately', async () => {
+    const fetchImplementation = vi.fn<typeof globalThis.fetch>(async () =>
+      Response.json({
+        ...quote,
+        offerName: 'Planner Pro',
+        cadence: 'monthly',
+        promotion: {
+          label: '50% off your first bill',
+          appliesTo: 'first_bill',
+        },
+        money: { ...quote.money, totalMinor: 250, discountMinor: 250 },
+      }),
+    );
+    render(
+      <BillingApp
+        {...{ bffSiteUrl, handoff, clientToken, fetchImplementation }}
+      />,
+    );
+    expect(await screen.findByText('$2.50 first bill')).toBeTruthy();
+    expect(screen.getByText('50% off your first bill')).toBeTruthy();
+    expect(
+      screen.getByText('Regular pricing resumes at your next monthly renewal.'),
+    ).toBeTruthy();
+  });
   it('accepts exact terms, opens only the bound transaction and waits for verified funding', async () => {
     let finishReadback: ((response: Response) => void) | undefined;
     let providerEvent: Parameters<OpenSandboxCheckout>[2] | undefined;

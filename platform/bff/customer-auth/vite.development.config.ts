@@ -31,7 +31,7 @@ export default mergeConfig(baseConfig, {
           throw new Error('Customer auth Content-Security-Policy is missing');
 
         // Cloudflare applies each matching rule in order. Remove the baseline CSP
-        // on this one path before attaching the checkout allowlist.
+        // on these paths before attaching the checkout allowlist.
         const policy = currentPolicy
           .replace(
             'connect-src ',
@@ -56,6 +56,10 @@ export default mergeConfig(baseConfig, {
             source.trimEnd(),
             '',
             '/billing',
+            '  ! Content-Security-Policy',
+            `  Content-Security-Policy: ${policy}`,
+            '',
+            '/billing/recovery',
             '  ! Content-Security-Policy',
             `  Content-Security-Policy: ${policy}`,
             '',

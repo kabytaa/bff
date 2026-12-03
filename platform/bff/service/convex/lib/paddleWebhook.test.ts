@@ -118,11 +118,27 @@ describe('Paddle webhook boundary', () => {
       }),
     ).resolves.toMatchObject({ ok: true });
     const unrecognized = await signed(
-      JSON.stringify({ ...privateEvent, event_type: 'adjustment.updated' }),
+      JSON.stringify({ ...privateEvent, event_type: 'subscription.paused' }),
     );
     await expect(
       verifyPaddleWebhook({ ...unrecognized, secret, now }),
     ).resolves.toEqual({ ok: false, code: 'unsupported_event' });
+    const adjustment = await signed(
+      JSON.stringify({
+        ...privateEvent,
+        event_type: 'adjustment.updated',
+        data: { id: `adj_${'r'.repeat(26)}` },
+      }),
+    );
+    await expect(
+      verifyPaddleWebhook({ ...adjustment, secret, now }),
+    ).resolves.toMatchObject({
+      ok: true,
+      data: {
+        eventType: 'adjustment.updated',
+        objectId: `adj_${'r'.repeat(26)}`,
+      },
+    });
     for (const payload of [
       '{',
       JSON.stringify({

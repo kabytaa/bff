@@ -2,6 +2,7 @@ import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { action, internalAction, type ActionCtx } from './_generated/server';
+import { reconcilePaymentAdjustment } from './billingPayments';
 import { requireOperator } from './lib/authorization';
 import { randomPublicIdentifier } from './lib/customerCrypto';
 import {
@@ -16,6 +17,173 @@ import {
   type PaddleTransactionObservation,
 } from './lib/paddle';
 import { fail } from './lib/errors';
+import {
+  paddleSubscriptionChangesFromEnvironment,
+  type PaddleSubscriptionChangeTransaction,
+} from './lib/paddleSubscriptionChanges';
+import {
+  lineFingerprint,
+  matchesUnproratedRenewalLine,
+  matchesUnproratedRenewalMoney,
+  nominalItemsTotal,
+  quoteDeferredLines,
+} from './lib/subscriptionChanges';
+import {
+  reconcileSubscriptionChangeState,
+  reconcileSubscriptionChangeTransaction,
+} from './paymentSubscriptionCommands';
+
+async function reconcileSubscriptionEvent(
+  ctx: ActionCtx,
+  event: Doc<'paymentProviderEvents'>,
+  transaction: PaddleSubscriptionChangeTransaction,
+) {
+  if (transaction.origin === 'subscription_update')
+    return (
+      event.kind === 'transaction.completed' &&
+      (await reconcileSubscriptionChangeTransaction(ctx, event, transaction))
+    );
+  const { subscriptionId, customerId, addressId, period, capturedAt } =
+    transaction;
+  if (!period) return false;
+  const subscription = await ctx.runQuery(
+    internal.paymentSubscriptions.byProviderId,
+    { provider: event.provider, subscriptionId },
+  );
+  if (
+    !subscription ||
+    subscription.environmentId !== event.environmentId ||
+    subscription.binding.customerId !== customerId ||
+    subscription.binding.addressId !== addressId
+  )
+    return false;
+  if (
+    event.kind === 'transaction.payment_failed' &&
+    transaction.status === 'past_due' &&
+    capturedAt === null
+  ) {
+    return await ctx.runMutation(
+      internal.paymentSubscriptions.recordFailedRenewal,
+      {
+        eventId: event._id,
+        subscriptionId,
+        customerId,
+        addressId,
+        billingStartsAt: period.startsAt,
+        observedAt: transaction.updatedAt,
+        now: Date.now(),
+      },
+    );
+  }
+  if (
+    event.kind !== 'transaction.completed' ||
+    transaction.status !== 'completed' ||
+    capturedAt === null ||
+    transaction.discountId !== null ||
+    transaction.money.creditMinor !== 0 ||
+    transaction.money.creditToBalanceMinor !== 0 ||
+    transaction.money.balanceMinor !== 0
+  )
+    return false;
+  const target = await ctx.runQuery(
+    internal.paymentSubscriptions.renewalTarget,
+    { subscriptionId: subscription._id },
+  );
+  const remote = await paddleSandboxClientFromEnvironment(
+    process.env,
+  ).getSubscription(subscriptionId);
+  if (!target || !remote.ok || remote.data.status !== 'active') return false;
+  const coverage = remote.data.currentBillingPeriod;
+  const matchingCoverage =
+    !!coverage &&
+    ((coverage.startsAt === period.startsAt &&
+      coverage.endsAt === period.endsAt) ||
+      coverage.startsAt >= period.endsAt);
+  const oldLines = quoteDeferredLines(transaction.lines, period.startsAt);
+  const recurringLines = transaction.lines.filter(
+    (line) => !oldLines.includes(line),
+  );
+  const taxModes = new Set(remote.data.items.map((item) => item.taxMode));
+  if (
+    taxModes.size !== 1 ||
+    !remote.data.items.every(
+      (item) => item.taxMode === 'internal' || item.taxMode === 'external',
+    )
+  )
+    return false;
+  const taxBasis: Doc<'accountOrders'>['money']['taxBasis'] =
+    remote.data.items[0]?.taxMode === 'internal' ? 'inclusive' : 'exclusive';
+  const exactItemsAndBilling =
+    matchingCoverage &&
+    remote.data.customerId === customerId &&
+    remote.data.addressId === addressId &&
+    remote.data.collectionMode === 'automatic' &&
+    remote.data.billingCycle.frequency === 1 &&
+    remote.data.billingCycle.interval === 'month' &&
+    remote.data.items.every(
+      (item) =>
+        item.recurring && item.status === 'active' && item.trialPeriod === null,
+    ) &&
+    exactProviderItems(
+      target.items,
+      remote.data.items,
+      transaction.money.currency,
+    ) &&
+    target.items.length === recurringLines.length &&
+    target.items.every((item) =>
+      recurringLines.some((line) =>
+        matchesUnproratedRenewalLine(line, item, taxBasis, period),
+      ),
+    ) &&
+    target.deferredLineFingerprint === lineFingerprint(oldLines);
+  const { currency, subtotalMinor, discountMinor, taxMinor, totalMinor } =
+    transaction.money;
+  const money = {
+    currency,
+    subtotalMinor,
+    discountMinor,
+    taxMinor,
+    totalMinor,
+    taxBasis,
+  } as const;
+  const recurringMoney = recurringLines.reduce(
+    (sum, line) => ({
+      ...sum,
+      subtotalMinor: sum.subtotalMinor + line.subtotalMinor,
+      discountMinor: sum.discountMinor + line.discountMinor,
+      taxMinor: sum.taxMinor + line.taxMinor,
+      totalMinor: sum.totalMinor + line.totalMinor,
+    }),
+    {
+      currency,
+      taxBasis,
+      subtotalMinor: 0,
+      discountMinor: 0,
+      taxMinor: 0,
+      totalMinor: 0,
+    },
+  );
+  await ctx.runMutation(internal.paymentSubscriptions.applyRenewal, {
+    eventId: event._id,
+    subscriptionId,
+    customerId,
+    addressId,
+    observedRevision: subscription.revision,
+    startsAt: period.startsAt,
+    endsAt: period.endsAt,
+    providerUpdatedAt: remote.data.updatedAt,
+    capturedAt,
+    capturedMinor: transaction.capturedMinor,
+    exactItemsAndBilling,
+    money,
+    recurringMoney,
+    deferredLineFingerprint: lineFingerprint(oldLines),
+    orderPublicId: randomPublicIdentifier('order'),
+    paymentPublicId: randomPublicIdentifier('payment'),
+    now: Date.now(),
+  });
+  return true;
+}
 
 async function reconcileUnboundRenewal(
   ctx: ActionCtx,
@@ -59,6 +227,11 @@ async function reconcileUnboundRenewal(
       period.endsAt === billingPeriod.endsAt) ||
       period.startsAt >= billingPeriod.endsAt);
   const exactItemsAndBilling =
+    transaction.recurringLinesFull === true &&
+    matchesUnproratedRenewalMoney(
+      money,
+      nominalItemsTotal(subscription.effectiveItems),
+    ) &&
     exactInitialOffer(
       {
         items: subscription.effectiveItems,
@@ -120,7 +293,8 @@ async function reconcile(ctx: ActionCtx, eventId: Id<'paymentProviderEvents'>) {
       | 'provider_evidence_invalid'
       | 'payment_failed'
       | 'cancelled'
-      | 'subscription_seen',
+      | 'subscription_seen'
+      | 'adjustment_seen',
   ) =>
     ctx.runMutation(internal.paymentEvents.noteStatus, {
       eventId,
@@ -128,6 +302,13 @@ async function reconcile(ctx: ActionCtx, eventId: Id<'paymentProviderEvents'>) {
       now: Date.now(),
     });
 
+  if (
+    event.kind === 'adjustment.created' ||
+    event.kind === 'adjustment.updated'
+  ) {
+    await note(await reconcilePaymentAdjustment(ctx, event));
+    return;
+  }
   if (event.kind === 'subscription.created') {
     await note('subscription_seen');
     return;
@@ -163,6 +344,15 @@ async function reconcile(ctx: ActionCtx, eventId: Id<'paymentProviderEvents'>) {
       await note('provider_evidence_invalid');
       return;
     }
+    if (
+      event.kind === 'subscription.updated' &&
+      observed.status === 'active' &&
+      local.activeChangeOrderId &&
+      (await reconcileSubscriptionChangeState(ctx, local)) === 'pending'
+    ) {
+      await note('unmatched');
+      return;
+    }
     await ctx.runMutation(internal.paymentSubscriptions.reconcileLifecycle, {
       eventId,
       subscriptionId: observed.subscriptionId,
@@ -176,6 +366,21 @@ async function reconcile(ctx: ActionCtx, eventId: Id<'paymentProviderEvents'>) {
       now: Date.now(),
     });
     return;
+  }
+  if (!order?.checkout || !offer) {
+    if (
+      event.kind === 'transaction.completed' ||
+      event.kind === 'transaction.payment_failed'
+    ) {
+      const observed = await paddleSubscriptionChangesFromEnvironment(
+        process.env,
+      ).lookupTransaction(event.providerObjectId);
+      if (observed.ok) {
+        if (!(await reconcileSubscriptionEvent(ctx, event, observed.data)))
+          await note('unmatched');
+        return;
+      }
+    }
   }
   const result = await client.getTransaction(event.providerObjectId);
   if (!result.ok) {
@@ -250,6 +455,7 @@ async function settleBoundOrder(
         addressId: order.checkout.binding.addressId,
         currency: order.money.currency,
         cadence: offer.cadence,
+        discountId: order.promotion?.providerDiscountId,
       },
       transaction,
     ) &&
@@ -342,6 +548,7 @@ export const recoverInterruptedCheckout = action({
           addressId: checkout.binding.addressId,
           currency: order.money.currency,
           cadence: offer.cadence,
+          discountId: order.promotion?.providerDiscountId,
         },
         transaction,
       ) ||

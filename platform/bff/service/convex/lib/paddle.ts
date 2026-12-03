@@ -1,14 +1,16 @@
 import { z } from 'zod';
 
-import { boundedBytes } from './operationsTransport';
-
-const sandboxOrigin = 'https://sandbox-api.paddle.com';
-const sandboxKey = /^pdl_sdbx_apikey_[a-z\d]{26}_[a-zA-Z\d]{22}_[a-zA-Z\d]{3}$/;
-const maximumResponseBytes = 256 * 1024;
-const timeoutMilliseconds = 15_000;
+import {
+  createPaddleSandboxRequest,
+  PADDLE_SANDBOX_API_KEY,
+  type PaddleResult,
+} from './paddleTransport';
+export {
+  PADDLE_SANDBOX_API_KEY,
+  PaddleSandboxConfigurationError,
+} from './paddleTransport';
+export type { PaddleResult } from './paddleTransport';
 const maxItems = 8;
-
-export const PADDLE_SANDBOX_API_KEY = 'BFF_PADDLE_SANDBOX_API_KEY';
 
 const priceId = z.string().regex(/^pri_[a-z\d]{26}$/);
 const transactionId = z.string().regex(/^txn_[a-z\d]{26}$/);
@@ -29,6 +31,24 @@ const dateTime = z
   .datetime({ offset: true })
   .transform(Date.parse)
   .refine(Number.isSafeInteger);
+
+const providerDiscount = z.object({
+  id: discountId,
+  status: z.enum(['active', 'archived']),
+  type: z.enum(['flat', 'percentage', 'flat_per_seat']),
+  amount: z.string().regex(/^\d{1,9}(?:\.\d{1,2})?$/u),
+  currency_code: currency.nullable(),
+  recur: z.boolean(),
+  maximum_recurring_intervals: z.number().int().positive().nullable(),
+  enabled_for_checkout: z.boolean(),
+  restrict_to: z
+    .array(z.string().regex(/^(?:pro|pri)_[a-z\d]{26}$/u))
+    .max(32)
+    .nullable(),
+  expires_at: dateTime.nullable(),
+});
+
+export type PaddleDiscountObservation = z.output<typeof providerDiscount>;
 
 const period = z
   .object({ starts_at: dateTime, ends_at: dateTime })
@@ -85,7 +105,16 @@ const previewSchema = z.object({
   details: z.object({
     totals,
     line_items: z
-      .array(z.object({ price_id: priceId, quantity }))
+      .array(
+        z.object({
+          price_id: priceId,
+          quantity,
+          proration: z
+            .object({ rate: z.string().regex(/^\d(?:\.\d{1,12})?$/u) })
+            .nullable()
+            .optional(),
+        }),
+      )
       .min(1)
       .max(maxItems),
   }),
@@ -159,30 +188,9 @@ const reconciliationKey = z.string().regex(/^[a-zA-Z\d_:-]{1,128}$/);
 const createInput = transactionInput.extend({
   reconciliationKey: reconciliationKey.optional(),
 });
-const responseEnvelope = z.object({ data: z.unknown() });
 
 export type PaddleTransactionInput = z.input<typeof transactionInput>;
 export type PaddleCreateTransactionInput = z.input<typeof createInput>;
-
-export type PaddleResult<T> =
-  | { ok: true; data: T }
-  | {
-      ok: false;
-      code:
-        | 'invalid_input'
-        | 'provider_rejected'
-        | 'provider_unavailable'
-        | 'provider_response_invalid'
-        | 'dispatch_unknown';
-      status?: number;
-    };
-
-export class PaddleSandboxConfigurationError extends Error {
-  constructor() {
-    super('A valid Paddle Sandbox API key is required.');
-    this.name = 'PaddleSandboxConfigurationError';
-  }
-}
 
 function normalizedItem(item: z.output<typeof itemSchema>) {
   return {
@@ -270,6 +278,16 @@ function normalizeTransaction(value: z.output<typeof transactionSchema>) {
     subscriptionId: value.subscription_id,
     status: value.status,
     origin: value.origin,
+    ...(value.origin === 'subscription_recurring'
+      ? {
+          recurringLinesFull: value.details.line_items.every(
+            (line) =>
+              line.proration === null ||
+              (line.proration !== undefined &&
+                Number(line.proration.rate) === 1),
+          ),
+        }
+      : {}),
     collectionMode: value.collection_mode,
     billingPeriod: value.billing_period,
     updatedAt: value.updated_at,
@@ -339,71 +357,7 @@ export function createPaddleSandboxClient({
   apiKey: string | undefined;
   fetcher?: typeof fetch;
 }) {
-  if (!apiKey || !sandboxKey.test(apiKey))
-    throw new PaddleSandboxConfigurationError();
-  const authorization = `Bearer ${apiKey}`;
-
-  async function request<S extends z.ZodType, T>(
-    path: string,
-    schema: S,
-    normalize: (value: z.output<S>) => T | null,
-    options: { body?: object; createsTransaction?: boolean } = {},
-  ): Promise<PaddleResult<T>> {
-    const invalid = options.createsTransaction
-      ? 'dispatch_unknown'
-      : 'provider_response_invalid';
-    let response: Response;
-    try {
-      response = await fetcher(`${sandboxOrigin}${path}`, {
-        method: options.body ? 'POST' : 'GET',
-        headers: {
-          Authorization: authorization,
-          'Paddle-Version': '1',
-          Accept: 'application/json',
-          ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-        },
-        body: options.body ? JSON.stringify(options.body) : undefined,
-        redirect: 'error',
-        signal: AbortSignal.timeout(timeoutMilliseconds),
-      });
-    } catch {
-      return {
-        ok: false,
-        code: options.createsTransaction
-          ? 'dispatch_unknown'
-          : 'provider_unavailable',
-      };
-    }
-    if (!response.ok) {
-      // Unknown write outcomes require durable reconciliation before another create.
-      // Provider response bodies can contain billing/contact data and are never forwarded.
-      const rejected = [400, 401, 403, 404, 405, 415, 422].includes(
-        response.status,
-      );
-      return {
-        ok: false,
-        code: rejected
-          ? 'provider_rejected'
-          : options.createsTransaction
-            ? 'dispatch_unknown'
-            : 'provider_unavailable',
-        status: response.status,
-      };
-    }
-    try {
-      const bytes = await boundedBytes(response.body, maximumResponseBytes);
-      const raw: unknown = JSON.parse(
-        new TextDecoder('utf-8', { fatal: true }).decode(bytes),
-      );
-      const envelope = responseEnvelope.safeParse(raw);
-      if (!envelope.success) return { ok: false, code: invalid };
-      const parsed = schema.safeParse(envelope.data.data);
-      const data = parsed.success ? normalize(parsed.data) : null;
-      return data === null ? { ok: false, code: invalid } : { ok: true, data };
-    } catch {
-      return { ok: false, code: invalid };
-    }
-  }
+  const request = createPaddleSandboxRequest(apiKey, fetcher);
 
   return {
     async previewTransaction(
@@ -464,6 +418,15 @@ export function createPaddleSandboxClient({
         return { ok: false, code: 'invalid_input' };
       return request(`/subscriptions/${id}`, subscriptionSchema, (value) =>
         value.id === id ? normalizeSubscription(value) : null,
+      );
+    },
+    async getDiscount(
+      id: string,
+    ): Promise<PaddleResult<PaddleDiscountObservation>> {
+      if (!discountId.safeParse(id).success)
+        return { ok: false, code: 'invalid_input' };
+      return request(`/discounts/${id}`, providerDiscount, (value) =>
+        value.id === id ? value : null,
       );
     },
   };

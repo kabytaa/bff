@@ -1,3 +1,7 @@
+import {
+  billingPromotionInputSchema,
+  type BillingAvailability,
+} from '@bff/contracts';
 import { OFFER_CATALOG, type OfferId } from '@tablecards/core';
 import { useBffAuth } from '@tofler/bff-auth/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -8,6 +12,12 @@ import type { CurrentProductAccess, ProjectSummary } from '../backend';
 import { useTableCardsBackend } from '../use-tablecards-backend';
 import { safeProductMessage } from '../product-error';
 import { SandboxCheckoutSection } from './sandbox-checkout-section';
+import { SubscriptionChangesPanel } from './subscription-changes-panel';
+import {
+  forgetHeldPrivatePromotion,
+  privatePromotionFromHash,
+  readHeldPrivatePromotion,
+} from '../promotion-link';
 
 export function Component() {
   const { client, state, snapshot } = useBffAuth();
@@ -18,13 +28,24 @@ export function Component() {
   const [projectList, setProjectList] = useState<{
     accountId: string;
     projects: readonly ProjectSummary[];
-    sandboxCheckoutAvailable: boolean;
+    sandboxCheckout: BillingAvailability;
   } | null>(null);
   const [error, setError] = useState<{
     readonly message: string;
     readonly operation: 'usage' | 'checkout' | 'rename' | 'permission';
   } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [linkedPromotion] = useState(() => {
+    const linked =
+      privatePromotionFromHash(window.location.hash) ??
+      readHeldPrivatePromotion();
+    if (linked) return linked;
+    const code = billingPromotionInputSchema.safeParse({
+      kind: 'code',
+      value: searchParams.get('promo'),
+    });
+    return code.success ? code.data : undefined;
+  });
   const [busy, setBusy] = useState(false);
   const [workspaceName, setWorkspaceName] = useState('');
   const [renaming, setRenaming] = useState(false);
@@ -47,6 +68,17 @@ export function Component() {
   const canCheckSandbox =
     developmentControlsEnabled && account?.membership.role === 'owner';
   useEffect(() => {
+    forgetHeldPrivatePromotion();
+    const { hash, pathname, search } = window.location;
+    if (new URLSearchParams(hash.slice(1)).has('promotion')) {
+      window.history.replaceState(
+        window.history.state,
+        '',
+        `${pathname}${search}`,
+      );
+    }
+  }, []);
+  useEffect(() => {
     setWorkspaceName(
       account?.displayName ??
         (account?.membership.role === 'owner'
@@ -57,18 +89,18 @@ export function Component() {
 
   const load = useCallback(async () => {
     const sequence = ++loadSequence.current;
-    const [nextAccess, projects, sandboxCheckoutAvailable] = await Promise.all([
+    const [nextAccess, projects, sandboxCheckout] = await Promise.all([
       backend.getCurrentAccess(),
       backend.listProjects('active'),
       canCheckSandbox
-        ? backend.getSandboxCheckoutAvailability().catch(() => false)
-        : false,
+        ? backend
+            .getSandboxCheckoutAvailability()
+            .catch(() => ({ available: false }))
+        : { available: false },
     ]);
     if (sequence !== loadSequence.current) return;
     setAccess(nextAccess);
-    setProjectList(
-      accountId ? { accountId, projects, sandboxCheckoutAvailable } : null,
-    );
+    setProjectList(accountId ? { accountId, projects, sandboxCheckout } : null);
     setError((current) => (current?.operation === 'usage' ? null : current));
   }, [accountId, backend, canCheckSandbox]);
 
@@ -342,11 +374,21 @@ export function Component() {
         ) : null}
       </section>
 
-      {canCheckSandbox && workspace?.sandboxCheckoutAvailable ? (
+      {canCheckSandbox && backend.subscriptionChanges ? (
+        <SubscriptionChangesPanel
+          key={accountId}
+          service={backend.subscriptionChanges}
+          onApplied={() => void load().catch(() => undefined)}
+        />
+      ) : null}
+      {canCheckSandbox && workspace?.sandboxCheckout.available ? (
         <SandboxCheckoutSection
           key={workspace.accountId}
           backend={backend}
           activeProjects={workspace.projects}
+          offers={workspace.sandboxCheckout.offers}
+          personalOffer={workspace.sandboxCheckout.personalOffer}
+          linkedPromotion={linkedPromotion}
         />
       ) : null}
 

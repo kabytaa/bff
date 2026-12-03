@@ -322,10 +322,17 @@ export async function sandboxProductAccess(
         b.effectiveAt - a.effectiveAt ||
         a._id.localeCompare(b._id),
     );
-  const representative = paid[0];
   let offerKey = 'free';
   let offerRevision = 1;
-  if (representative?.source.kind === 'order') {
+  let offerEffectiveAt = context.account.createdAt;
+  const classifiedOrders = new Set<Doc<'accountOrders'>['_id']>();
+  for (const representative of paid) {
+    if (
+      representative.source.kind !== 'order' ||
+      classifiedOrders.has(representative.source.orderId)
+    )
+      continue;
+    classifiedOrders.add(representative.source.orderId);
     const order = await ctx.db.get(representative.source.orderId);
     if (
       !order ||
@@ -337,15 +344,30 @@ export async function sandboxProductAccess(
     const offer = await ctx.db.get(order.offerConfigId);
     if (!offer || offer.environmentId !== context.environment._id)
       return fail('CONFIGURATION_ERROR', 'Benefit offer provenance is invalid');
+    const prepaidPack =
+      offer.cadence === 'one_time' &&
+      offer.items.every(
+        (item) =>
+          item.benefits.length > 0 &&
+          item.benefits.every(
+            (benefit) =>
+              benefit.capability.behavior === 'consumable' &&
+              benefit.scope === 'account' &&
+              benefit.interval.kind === 'fixed_days',
+          ),
+      );
+    if (prepaidPack) continue;
     offerKey = offer.offerKey;
     offerRevision = order.offerRevision;
+    offerEffectiveAt = representative.effectiveAt;
+    break;
   }
   return {
     version: PRODUCT_ACCESS_VERSION,
     accountId: context.account.publicId,
     offerKey,
     offerRevision,
-    source: representative ? ('provider' as const) : ('default' as const),
+    source: paid.length ? ('provider' as const) : ('default' as const),
     featureFlags: [...totals]
       .filter(([, value]) => value.behavior === 'permission')
       .map(([key, value]) => ({ key, enabled: value.quantity > 0 })),
@@ -359,7 +381,7 @@ export async function sandboxProductAccess(
         periodKey: 'sandbox-current',
         allowance: value.quantity,
       })),
-    effectiveAt: representative?.effectiveAt ?? context.account.createdAt,
+    effectiveAt: offerEffectiveAt,
     updatedAt: Math.max(
       lane.updatedAt,
       ...sources.map((source) => source.updatedAt),

@@ -58,6 +58,9 @@ describe('TableCards Sandbox purchase entry', () => {
         `Bearer ${accessToken}`,
       );
       if (new URL(String(input)).pathname.endsWith('/availability')) {
+        expect(
+          new URL(String(input)).searchParams.get('expectedAccountId'),
+        ).toBe(accountId);
         return Response.json({ available: true });
       }
       expect(JSON.parse(String(init?.body))).toEqual({

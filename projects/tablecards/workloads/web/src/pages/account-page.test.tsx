@@ -54,7 +54,9 @@ beforeEach(() => {
     mockCheckoutAvailable: true,
   });
   mocks.backend.listProjects.mockResolvedValue([]);
-  mocks.backend.getSandboxCheckoutAvailability.mockResolvedValue(false);
+  mocks.backend.getSandboxCheckoutAvailability.mockResolvedValue({
+    available: false,
+  });
 });
 afterEach(() => {
   cleanup();
@@ -74,8 +76,97 @@ function mount(entry = '/settings', developmentControlsEnabled = false) {
 }
 
 describe('Paddle Sandbox purchase entry', () => {
+  it('carries a marketing promo link to the configured credit pack quote', async () => {
+    mocks.backend.getSandboxCheckoutAvailability.mockResolvedValue({
+      available: true,
+      offers: ['ai_credit_pack'],
+    });
+    mocks.backend.previewSandboxCheckout.mockResolvedValue({
+      checkoutUrl: '#pack-quote',
+    });
+    mount('/settings?promo=EXTRA50', true);
+    await expect
+      .poll(
+        () =>
+          (screen.getByLabelText('Promo code (optional)') as HTMLInputElement)
+            .value,
+      )
+      .toBe('EXTRA50');
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Review AI credit pack' }),
+    );
+    await waitFor(() =>
+      expect(mocks.backend.previewSandboxCheckout).toHaveBeenCalledWith(
+        'ai_credit_pack',
+        undefined,
+        { kind: 'code', value: 'EXTRA50' },
+      ),
+    );
+    expect(
+      screen.queryByRole('button', { name: 'Review Planner Pro' }),
+    ).toBeNull();
+  });
+
+  it('keeps a personal offer out of URLs and carries it only to the backend', async () => {
+    const token = 'a'.repeat(43);
+    window.history.replaceState(null, '', `/settings#promotion=${token}`);
+    mocks.backend.getSandboxCheckoutAvailability.mockResolvedValue({
+      available: true,
+      offers: ['planner_pro'],
+    });
+    mocks.backend.previewSandboxCheckout.mockResolvedValue({
+      checkoutUrl: '#personal-quote',
+    });
+    mount('/settings', true);
+    expect(
+      await screen.findByText(/Personal offer link loaded/u),
+    ).not.toBeNull();
+    expect(window.location.hash).toBe('');
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Review Planner Pro' }),
+    );
+    await waitFor(() =>
+      expect(mocks.backend.previewSandboxCheckout).toHaveBeenCalledWith(
+        'planner_pro',
+        undefined,
+        { kind: 'link', value: token },
+      ),
+    );
+  });
+
+  it('lets a returning workspace owner choose an issued offer without opening an email', async () => {
+    mocks.backend.getSandboxCheckoutAvailability.mockResolvedValue({
+      available: true,
+      offers: ['event_pass', 'planner_pro'],
+      personalOffer: {
+        key: 'first_order',
+        label: '50% off your first bill',
+        validBefore: Date.now() + 86_400_000,
+        offers: ['planner_pro'],
+      },
+    });
+    mocks.backend.previewSandboxCheckout.mockResolvedValue({
+      checkoutUrl: '#personal-quote',
+    });
+    mount('/settings', true);
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Use personal offer' }),
+    );
+    expect(screen.queryByText('Event Pass project')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Review Planner Pro' }));
+    await waitFor(() =>
+      expect(mocks.backend.previewSandboxCheckout).toHaveBeenCalledWith(
+        'planner_pro',
+        undefined,
+        { kind: 'personal', value: 'first_order' },
+      ),
+    );
+  });
+
   it('keeps the production-like settings surface independent of Sandbox eligibility', async () => {
-    mocks.backend.getSandboxCheckoutAvailability.mockResolvedValue(true);
+    mocks.backend.getSandboxCheckoutAvailability.mockResolvedValue({
+      available: true,
+    });
     mount();
     await screen.findByText(
       'Test checkout enabled for this workspace. No money will be charged.',
@@ -87,7 +178,9 @@ describe('Paddle Sandbox purchase entry', () => {
   });
 
   it('opens the separate real Sandbox test flow for the explicitly selected active project', async () => {
-    mocks.backend.getSandboxCheckoutAvailability.mockResolvedValue(true);
+    mocks.backend.getSandboxCheckoutAvailability.mockResolvedValue({
+      available: true,
+    });
     mocks.backend.previewSandboxCheckout.mockResolvedValue({
       checkoutUrl: '#sandbox-checkout',
     });

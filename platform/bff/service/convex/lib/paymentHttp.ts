@@ -6,7 +6,7 @@ import {
   billingHandoffSchema,
   billingPreviewRequestSchema,
 } from '@bff/contracts';
-import type { AccountContextClaims } from '@bff/contracts';
+import type { AccountContextClaims, BillingAvailability } from '@bff/contracts';
 import type { HttpRouter } from 'convex/server';
 import { internal } from '../_generated/api';
 import { httpAction, type ActionCtx } from '../_generated/server';
@@ -15,6 +15,7 @@ import {
   randomOpaqueSecret,
   randomPublicIdentifier,
   readCustomerSigningConfiguration,
+  sha256Base64Url,
 } from './customerCrypto';
 import {
   accountContext,
@@ -26,7 +27,10 @@ import {
   withAuthenticatedCustomerRequest,
 } from './customerHttp';
 import { fail } from './errors';
-import { paddleSandboxClientFromEnvironment } from './paddle';
+import {
+  paddleSandboxClientFromEnvironment,
+  type PaddleDiscountObservation,
+} from './paddle';
 import {
   readBoundedPaddleWebhookBody,
   verifyPaddleWebhook,
@@ -41,6 +45,50 @@ import {
   observedMoney,
 } from './paymentEvidence';
 import { makeBillingHandoff, verifyBillingHandoff } from './paymentHandoff';
+import type { Doc } from '../_generated/dataModel';
+
+export function exactNativeDiscount(
+  promotion: NonNullable<Doc<'accountOrders'>['promotion']>,
+  items: Doc<'accountOrders'>['items'],
+  discount: PaddleDiscountObservation,
+  now: number,
+) {
+  if (
+    discount.id !== promotion.providerDiscountId ||
+    discount.status !== 'active' ||
+    discount.enabled_for_checkout ||
+    discount.recur ||
+    discount.maximum_recurring_intervals !== null ||
+    (discount.expires_at !== null &&
+      (discount.expires_at <= now ||
+        discount.expires_at < promotion.claimBefore)) ||
+    items.length !== 1 ||
+    items[0]?.quantity !== 1 ||
+    !items.every((item) => discount.restrict_to?.includes(item.providerPriceId))
+  )
+    return false;
+  return promotion.amount.kind === 'fixed'
+    ? discount.type === 'flat' &&
+        discount.currency_code === promotion.amount.currency &&
+        Number(discount.amount) === promotion.amount.amountMinor
+    : discount.type === 'percentage' &&
+        discount.currency_code === null &&
+        Math.round(Number(discount.amount) * 100) ===
+          promotion.amount.basisPoints;
+}
+
+async function nativePromotionValid(
+  paddle: ReturnType<typeof paddleSandboxClientFromEnvironment>,
+  promotion: Doc<'accountOrders'>['promotion'],
+  items: Doc<'accountOrders'>['items'],
+  now: number,
+) {
+  if (!promotion) return true;
+  const discount = await paddle.getDiscount(promotion.providerDiscountId);
+  return (
+    discount.ok && exactNativeDiscount(promotion, items, discount.data, now)
+  );
+}
 
 async function handoffResponse(
   account: AccountContextClaims,
@@ -86,6 +134,13 @@ async function previewOrder(ctx: ActionCtx, request: Request) {
       if (payload.expectedAccountId !== account.accountId) {
         return fail('FORBIDDEN', 'The Business account does not match');
       }
+      const promotionSelection =
+        payload.promotion?.kind === 'link'
+          ? {
+              kind: 'link' as const,
+              value: await sha256Base64Url(payload.promotion.value),
+            }
+          : payload.promotion;
       const now = Date.now();
       const args = {
         environmentKey: account.environmentKey,
@@ -98,6 +153,7 @@ async function previewOrder(ctx: ActionCtx, request: Request) {
         ...(payload.resource
           ? { projectPublicId: payload.resource.publicId }
           : {}),
+        ...(promotionSelection ? { promotionSelection } : {}),
         now,
       };
       const prepared = await ctx.runQuery(
@@ -113,8 +169,14 @@ async function previewOrder(ctx: ActionCtx, request: Request) {
           200,
         );
       }
-      const { binding, offer, items } = prepared;
+      const { binding, offer, items, promotion } = prepared;
       const paddle = paddleSandboxClientFromEnvironment(process.env);
+      if (!(await nativePromotionValid(paddle, promotion, items, now))) {
+        return fail(
+          'VALIDATION_ERROR',
+          'The selected promotion is unavailable',
+        );
+      }
       const response = await paddle.previewTransaction({
         customerId: binding.customerId,
         addressId: binding.addressId,
@@ -123,6 +185,7 @@ async function previewOrder(ctx: ActionCtx, request: Request) {
           quantity: item.quantity,
         })),
         currency: offer.currency,
+        ...(promotion ? { discountId: promotion.providerDiscountId } : {}),
       });
       if (
         !response.ok ||
@@ -133,6 +196,7 @@ async function previewOrder(ctx: ActionCtx, request: Request) {
             addressId: binding.addressId,
             currency: offer.currency,
             cadence: offer.cadence,
+            discountId: promotion?.providerDiscountId,
           },
           response.data,
         )
@@ -158,6 +222,9 @@ async function previewOrder(ctx: ActionCtx, request: Request) {
           offerConfigId: offer._id,
           bindingCustomerId: binding.customerId,
           bindingAddressId: binding.addressId,
+          ...(promotion
+            ? { discountConfigId: promotion.discountConfigId }
+            : {}),
           money,
         },
       );
@@ -185,7 +252,18 @@ async function orderAvailability(ctx: ActionCtx, request: Request) {
         ))
       )
         return fail('UNAUTHENTICATED', 'Trusted Business service is required');
-      let available = false;
+      const expected = new URL(request.url).searchParams.getAll(
+        'expectedAccountId',
+      );
+      if (
+        expected.length > 1 ||
+        (expected[0] !== undefined && expected[0] !== account.accountId)
+      ) {
+        return fail('FORBIDDEN', 'The Business account does not match');
+      }
+      let options: Pick<BillingAvailability, 'offers' | 'personalOffer'> = {
+        offers: [],
+      };
       if (
         process.env.BFF_PADDLE_SANDBOX_HANDOFF_SECRET &&
         process.env.BFF_PADDLE_SANDBOX_WEBHOOK_SECRET
@@ -193,19 +271,24 @@ async function orderAvailability(ctx: ActionCtx, request: Request) {
         try {
           sandboxConnection(account.environmentKey);
           paddleSandboxClientFromEnvironment(process.env);
-          available = await ctx.runQuery(internal.paymentOrders.available, {
+          options = await ctx.runQuery(internal.paymentOrders.available, {
             environmentKey: account.environmentKey,
             accountPublicId: account.accountId,
             membershipPublicId: account.membershipId,
             userPublicId: account.sub,
             sessionPublicId: account.sessionId,
             now: Date.now(),
+            includePersonalOffer: expected.length === 1,
           });
         } catch {
-          available = false;
+          options = { offers: [] };
         }
       }
-      return jsonResponse({ available }, 200, headers);
+      return jsonResponse(
+        { available: Boolean(options.offers?.length), ...options },
+        200,
+        headers,
+      );
     },
   );
 }
@@ -270,7 +353,21 @@ async function withBillingHandoff(
           termsDigest: payload.termsDigest,
         },
       );
-      if (claim) {
+      if (
+        claim &&
+        !(await nativePromotionValid(
+          paddle,
+          claim.promotion,
+          claim.items,
+          Date.now(),
+        ))
+      ) {
+        await ctx.runMutation(internal.paymentOrders.resolveDispatch, {
+          orderId: claim.orderId,
+          now: Date.now(),
+          result: { kind: 'cancelled', code: 'promotion_evidence_changed' },
+        });
+      } else if (claim) {
         const result = await paddle.createTransaction({
           items: claim.items.map((item) => ({
             priceId: item.providerPriceId,
@@ -280,6 +377,9 @@ async function withBillingHandoff(
           addressId: claim.binding.addressId,
           currency: claim.money.currency,
           reconciliationKey: claim.correlationKey,
+          ...(claim.promotion
+            ? { discountId: claim.promotion.providerDiscountId }
+            : {}),
         });
         if (result.ok) {
           const transaction = result.data;
@@ -292,6 +392,7 @@ async function withBillingHandoff(
                 addressId: claim.binding.addressId,
                 currency: claim.money.currency,
                 cadence: claim.cadence,
+                discountId: claim.promotion?.providerDiscountId,
               },
               transaction,
             ) &&

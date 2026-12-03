@@ -1,6 +1,16 @@
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 
+import {
+  accountOperations,
+  providerAdjustment,
+  providerAdjustmentEvidence,
+} from './paymentAdjustmentSchema';
+import {
+  orderPromotion,
+  promotionRedemptionId,
+} from './paymentPromotionSchema';
+
 const key = v.string();
 const number = v.number();
 const contextKey = v.literal('sandbox');
@@ -106,7 +116,42 @@ const funding = v.union(
     paymentId,
     providerOccurredAt: number,
   }),
+  v.object({
+    state: v.literal('deferred'),
+    dueAt: number,
+    amountMinor: number,
+  }),
+  v.object({ state: v.literal('no_charge') }),
+  v.object({ state: v.literal('scheduled') }),
 );
+
+export const subscriptionChangeTerms = v.object({
+  sourceRevision: number,
+  providerVersionAt: number,
+  periodStartAt: number,
+  renewalAt: number,
+  nextEndsAt: number,
+  effectiveAt: number,
+  mode: v.union(
+    v.literal('immediate'),
+    v.literal('deferred'),
+    v.literal('at_renewal'),
+  ),
+  dueNowMinor: number,
+  providerCreditMinor: number,
+  deferredMinor: number,
+  nextTotalMinor: number,
+  recurringTotalMinor: number,
+  pricingFingerprint: key,
+  deferredLineFingerprint: v.optional(key),
+  priorScheduledOrderId: v.optional(orderId),
+});
+
+const subscriptionChange = v.object({
+  ...subscriptionChangeTerms.fields,
+  claim: v.optional(commandClaim),
+  providerObservedAt: v.optional(number),
+});
 const benefitSource = v.union(
   v.object({
     kind: v.literal('order'),
@@ -166,8 +211,13 @@ export const paymentTables = {
     ...billingScope,
     publicId: key,
     ownerUserId: userId,
-    kind: v.union(v.literal('initial'), v.literal('renewal')),
+    kind: v.union(
+      v.literal('initial'),
+      v.literal('renewal'),
+      v.literal('subscription_change'),
+    ),
     subscriptionId: v.optional(v.id('accountSubscriptions')),
+    subscriptionChange: v.optional(subscriptionChange),
     revision: number,
     state: v.union(
       v.literal('quoted'),
@@ -184,6 +234,8 @@ export const paymentTables = {
     termsVersion: key,
     termsDigest: key,
     expiresAt: number,
+    promotion: v.optional(orderPromotion),
+    discountRedemptionId: v.optional(promotionRedemptionId),
     acceptedAt: v.optional(number),
     acceptanceKey: v.optional(key),
     acceptanceFingerprint: v.optional(key),
@@ -243,12 +295,21 @@ export const paymentTables = {
       v.literal('verified_lookup'),
     ),
     providerEventId: v.optional(v.id('paymentProviderEvents')),
+    adjustments: v.optional(v.array(providerAdjustment)),
+    adjustmentEvidence: v.optional(v.array(providerAdjustmentEvidence)),
     ...timestamps,
   })
+    .index('by_environment_public_id', ['environmentId', 'publicId'])
     .index('by_provider_connection_mode_transaction', [
       'binding.provider.connectionKey',
       'binding.provider.mode',
       'providerTransactionId',
+    ])
+    .index('by_environment_account_context_state', [
+      'environmentId',
+      'accountId',
+      'contextKey',
+      'state',
     ])
     .index('by_environment_account_context_created_at', [
       'environmentId',
@@ -256,10 +317,12 @@ export const paymentTables = {
       'contextKey',
       'createdAt',
     ]),
+  accountOperations,
   accountSubscriptions: defineTable({
     ...billingScope,
     publicId: key,
     initialOrderId: orderId,
+    discountRedemptionId: v.optional(promotionRedemptionId),
     binding: paymentProviderBinding,
     providerSubscriptionId: key,
     state: v.union(v.literal('active'), v.literal('ended')),
@@ -268,6 +331,12 @@ export const paymentTables = {
     nextBillingAt: v.optional(number),
     cancellationAt: v.optional(number),
     lifecycleObservedAt: v.optional(number),
+    activeChangeOrderId: v.optional(orderId),
+    scheduledChangeOrderId: v.optional(orderId),
+    deferredChangeOrderIds: v.optional(v.array(orderId)),
+    renewalFailure: v.optional(
+      v.object({ transactionId: key, occurredAt: number }),
+    ),
     effectiveOfferConfigId: offerConfigId,
     effectiveItems: v.array(acceptedOfferItem),
     providerOccurredAt: number,

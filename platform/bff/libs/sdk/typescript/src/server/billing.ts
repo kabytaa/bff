@@ -1,16 +1,33 @@
 import {
   BILLING_ORDER_AVAILABILITY_PATH,
   BILLING_ORDER_PREVIEW_PATH,
+  SUBSCRIPTION_CHANGE_OPTIONS_PATH,
+  SUBSCRIPTION_CHANGE_PREVIEW_PATH,
+  SUBSCRIPTION_CHANGE_ACCEPT_PATH,
+  SUBSCRIPTION_CHANGE_STATUS_PATH,
+  SUBSCRIPTION_RENEWAL_RECOVERY_PATH,
   billingAvailabilitySchema,
   billingPreviewRequestSchema,
   billingPreviewResponseSchema,
+  subscriptionChangeOptionsSchema,
+  subscriptionChangePreviewRequestSchema,
+  subscriptionChangePreviewResponseSchema,
+  subscriptionChangeAcceptRequestSchema,
+  subscriptionChangeStatusRequestSchema,
+  subscriptionChangeQuoteSchema,
+  subscriptionRenewalRecoverySchema,
   productAccessErrorResponseSchema,
   type BillingAvailability,
   type BillingPreviewRequest,
   type BillingPreviewResponse,
   type ProductAccessErrorCode,
+  type SubscriptionChangeOptions,
+  type SubscriptionChangePreviewRequest,
+  type SubscriptionChangeAcceptRequest,
+  type SubscriptionChangeQuote,
 } from '@bff/contracts';
 import type { ZodType } from 'zod';
+import type { z } from 'zod';
 
 import type {
   BffCheckoutClientOptions,
@@ -26,11 +43,33 @@ export type BffBillingRequestContext = BffCheckoutRequestContext;
 export interface BffBillingClient {
   getAvailability(
     context: BffBillingRequestContext,
+    expectedAccountId?: string,
   ): Promise<BillingAvailability>;
   preview(
     context: BffBillingRequestContext,
     request: BillingPreviewRequest,
   ): Promise<BillingPreviewResponse>;
+  subscriptionOptions(
+    context: BffBillingRequestContext,
+    expectedAccountId: string,
+  ): Promise<SubscriptionChangeOptions>;
+  previewSubscriptionChange(
+    context: BffBillingRequestContext,
+    input: SubscriptionChangePreviewRequest,
+  ): Promise<z.output<typeof subscriptionChangePreviewResponseSchema>>;
+  acceptSubscriptionChange(
+    context: BffBillingRequestContext,
+    input: SubscriptionChangeAcceptRequest,
+  ): Promise<SubscriptionChangeQuote>;
+  subscriptionChangeStatus(
+    context: BffBillingRequestContext,
+    expectedAccountId: string,
+    orderId: string,
+  ): Promise<SubscriptionChangeQuote>;
+  renewalRecovery(
+    context: BffBillingRequestContext,
+    expectedAccountId: string,
+  ): Promise<z.output<typeof subscriptionRenewalRecoverySchema>>;
 }
 
 export class BffBillingError extends Error {
@@ -143,10 +182,12 @@ export function createBffBillingClient(
   }
 
   return {
-    getAvailability: (context) =>
+    getAvailability: (context, expectedAccountId) =>
       request(
         context,
-        BILLING_ORDER_AVAILABILITY_PATH,
+        expectedAccountId
+          ? `${BILLING_ORDER_AVAILABILITY_PATH}?${new URLSearchParams({ expectedAccountId })}`
+          : BILLING_ORDER_AVAILABILITY_PATH,
         billingAvailabilitySchema,
       ),
     preview: (context, input) =>
@@ -155,6 +196,38 @@ export function createBffBillingClient(
         BILLING_ORDER_PREVIEW_PATH,
         billingPreviewResponseSchema,
         JSON.stringify(billingPreviewRequestSchema.parse(input)),
+      ),
+    subscriptionOptions: (context, expectedAccountId) =>
+      request(
+        context,
+        `${SUBSCRIPTION_CHANGE_OPTIONS_PATH}?${new URLSearchParams({ expectedAccountId })}`,
+        subscriptionChangeOptionsSchema,
+      ),
+    previewSubscriptionChange: (context, input) =>
+      request(
+        context,
+        SUBSCRIPTION_CHANGE_PREVIEW_PATH,
+        subscriptionChangePreviewResponseSchema,
+        JSON.stringify(subscriptionChangePreviewRequestSchema.parse(input)),
+      ),
+    acceptSubscriptionChange: (context, input) =>
+      request(
+        context,
+        SUBSCRIPTION_CHANGE_ACCEPT_PATH,
+        subscriptionChangeQuoteSchema,
+        JSON.stringify(subscriptionChangeAcceptRequestSchema.parse(input)),
+      ),
+    subscriptionChangeStatus: (context, expectedAccountId, orderId) =>
+      request(
+        context,
+        `${SUBSCRIPTION_CHANGE_STATUS_PATH}?${new URLSearchParams(subscriptionChangeStatusRequestSchema.parse({ expectedAccountId, orderId }))}`,
+        subscriptionChangeQuoteSchema,
+      ),
+    renewalRecovery: (context, expectedAccountId) =>
+      request(
+        context,
+        `${SUBSCRIPTION_RENEWAL_RECOVERY_PATH}?${new URLSearchParams({ expectedAccountId })}`,
+        subscriptionRenewalRecoverySchema,
       ),
   };
 }

@@ -13,7 +13,19 @@ export const BILLING_ORDER_ACCEPT_PATH = '/v1/billing/orders/accept';
 export const BILLING_ORDER_STATUS_PATH = '/v1/billing/orders/status';
 
 export const billingAvailabilitySchema = z
-  .object({ available: z.boolean() })
+  .object({
+    available: z.boolean(),
+    offers: z.array(productAccessKeySchema).max(16).optional(),
+    personalOffer: z
+      .object({
+        key: productAccessKeySchema,
+        label: z.string().min(1).max(120),
+        validBefore: z.number().int().positive(),
+        offers: z.array(productAccessKeySchema).min(1).max(8),
+      })
+      .strict()
+      .optional(),
+  })
   .strict();
 export type BillingAvailability = z.infer<typeof billingAvailabilitySchema>;
 
@@ -46,6 +58,30 @@ export const billingResourceSchema = z
   .object({ kind: z.literal('project'), publicId: publicIdentifierSchema })
   .strict();
 
+export const billingPromotionInputSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('code'),
+      value: z
+        .string()
+        .trim()
+        .min(3)
+        .max(48)
+        .regex(/^[A-Za-z0-9_-]+$/u),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('link'),
+      value: z.string().regex(/^[A-Za-z0-9_-]{32,64}$/u),
+    })
+    .strict(),
+  z
+    .object({ kind: z.literal('personal'), value: productAccessKeySchema })
+    .strict(),
+]);
+export type BillingPromotionInput = z.infer<typeof billingPromotionInputSchema>;
+
 // Only the trusted Business server may submit the project reference, after it
 // verifies that the current authenticated account owns that exact resource.
 export const billingPreviewRequestSchema = z
@@ -54,6 +90,7 @@ export const billingPreviewRequestSchema = z
     expectedAccountId: publicIdentifierSchema,
     returnUrl: billingUrlSchema,
     resource: billingResourceSchema.optional(),
+    promotion: billingPromotionInputSchema.optional(),
   })
   .strict();
 
@@ -122,6 +159,13 @@ export const billingOrderStatusSchema = z
       .min(1)
       .max(8),
     money: billingMoneySchema,
+    promotion: z
+      .object({
+        label: z.string().trim().min(1).max(120),
+        appliesTo: z.enum(['this_order', 'first_bill']),
+      })
+      .strict()
+      .optional(),
     termsVersion: billingTermsVersionSchema,
     termsDigest: billingTermsDigestSchema,
     termsUrl: billingUrlSchema,

@@ -290,7 +290,11 @@ export function BillingApp({
           <>
             <p className="checkout-price">
               {formatPrice(order.money)}
-              {order.cadence === 'monthly' ? ' / month' : ''}
+              {order.promotion?.appliesTo === 'first_bill'
+                ? ' first bill'
+                : order.cadence === 'monthly'
+                  ? ' / month'
+                  : ''}
             </p>
             <ul aria-label="Selected items">
               {order.items.map((item, index) => (
@@ -299,6 +303,9 @@ export function BillingApp({
                 </li>
               ))}
             </ul>
+            {order.promotion ? (
+              <p className="description">{order.promotion.label}</p>
+            ) : null}
             {order.money.discountMinor > 0 || order.money.taxMinor > 0 ? (
               <p className="description">
                 Subtotal {formatPrice(order.money, order.money.subtotalMinor)}.
@@ -311,7 +318,11 @@ export function BillingApp({
               </p>
             ) : null}
             {order.cadence === 'monthly' ? (
-              <p className="description">Renews monthly until canceled.</p>
+              <p className="description">
+                {order.promotion?.appliesTo === 'first_bill'
+                  ? 'Regular pricing resumes at your next monthly renewal.'
+                  : 'Renews monthly until canceled.'}
+              </p>
             ) : null}
             <p className="description">
               Test mode. Use a Paddle test card. No real money is charged.

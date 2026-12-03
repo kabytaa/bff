@@ -14,6 +14,11 @@ import {
   sandboxEnvironmentKey,
 } from './lib/paymentConfiguration';
 import { paymentMoney, paymentProvider } from './lib/paymentSchema';
+import {
+  matchesUnproratedRenewalMoney,
+  maximumDeferredChanges,
+  nominalItemsTotal,
+} from './lib/subscriptionChanges';
 
 async function boundSubscription(
   ctx: QueryCtx | MutationCtx,
@@ -37,6 +42,134 @@ export const byProviderId = internalQuery({
   args: { provider: paymentProvider, subscriptionId: v.string() },
   handler: async (ctx, { provider, subscriptionId }) =>
     await boundSubscription(ctx, provider, subscriptionId),
+});
+
+async function renewalSourceOrders(
+  ctx: QueryCtx | MutationCtx,
+  subscription: Doc<'accountSubscriptions'>,
+) {
+  const scheduled = subscription.scheduledChangeOrderId
+    ? await ctx.db.get(subscription.scheduledChangeOrderId)
+    : null;
+  if (
+    scheduled &&
+    (scheduled.subscriptionId !== subscription._id ||
+      scheduled.funding.state !== 'scheduled' ||
+      scheduled.subscriptionChange?.mode !== 'at_renewal' ||
+      scheduled.subscriptionChange.renewalAt !== subscription.paidThroughAt)
+  )
+    return fail(
+      'CONFLICT',
+      'Scheduled change evidence does not match the renewal',
+    );
+  const applied =
+    scheduled?.subscriptionChange?.claim?.state === 'resolved'
+      ? scheduled
+      : null;
+  const deferredIds = subscription.deferredChangeOrderIds ?? [];
+  if (
+    deferredIds.length > maximumDeferredChanges ||
+    new Set(deferredIds).size !== deferredIds.length
+  )
+    return fail('CONFLICT', 'Deferred change references need review');
+  const deferred = await Promise.all(
+    deferredIds.map(async (id) => {
+      const order = await ctx.db.get(id);
+      if (
+        !order ||
+        order.subscriptionId !== subscription._id ||
+        order.kind !== 'subscription_change' ||
+        order.funding.state !== 'deferred' ||
+        order.funding.dueAt !== subscription.paidThroughAt ||
+        !order.subscriptionChange?.deferredLineFingerprint ||
+        order.subscriptionChange.deferredMinor !== order.funding.amountMinor
+      )
+        return fail(
+          'CONFLICT',
+          'Deferred charge evidence does not match the renewal',
+        );
+      return {
+        orderId: order._id,
+        allocatedMinor: order.funding.amountMinor,
+        fingerprint: order.subscriptionChange.deferredLineFingerprint,
+      };
+    }),
+  );
+  const lines = deferred
+    .flatMap((order) => JSON.parse(order.fingerprint) as string[])
+    .sort();
+  return { scheduled, applied, deferred, fingerprint: JSON.stringify(lines) };
+}
+
+export const renewalTarget = internalQuery({
+  args: { subscriptionId: v.id('accountSubscriptions') },
+  handler: async (ctx, { subscriptionId }) => {
+    const subscription = await ctx.db.get(subscriptionId);
+    if (!subscription) return null;
+    const { applied, fingerprint } = await renewalSourceOrders(
+      ctx,
+      subscription,
+    );
+    return {
+      items: applied?.items ?? subscription.effectiveItems,
+      deferredLineFingerprint: fingerprint,
+    };
+  },
+});
+
+export const recordFailedRenewal = internalMutation({
+  args: {
+    eventId: v.id('paymentProviderEvents'),
+    subscriptionId: v.string(),
+    customerId: v.string(),
+    addressId: v.string(),
+    billingStartsAt: v.number(),
+    observedAt: v.number(),
+    now: v.number(),
+  },
+  returns: v.boolean(),
+  handler: async (ctx, args) => {
+    const event = await ctx.db.get(args.eventId);
+    if (
+      !event ||
+      event.traffic !== 'platform' ||
+      event.kind !== 'transaction.payment_failed' ||
+      (event.state !== 'received' && event.state !== 'unmatched')
+    )
+      return false;
+    const subscription = await boundSubscription(
+      ctx,
+      event.provider,
+      args.subscriptionId,
+    );
+    if (
+      !subscription ||
+      subscription.environmentId !== event.environmentId ||
+      subscription.state !== 'active' ||
+      subscription.binding.customerId !== args.customerId ||
+      subscription.binding.addressId !== args.addressId
+    )
+      return false;
+    if (args.billingStartsAt > subscription.paidThroughAt) return false;
+    if (
+      args.billingStartsAt === subscription.paidThroughAt &&
+      args.observedAt >= (subscription.renewalFailure?.occurredAt ?? 0)
+    ) {
+      await ctx.db.patch(subscription._id, {
+        renewalFailure: {
+          transactionId: event.providerObjectId,
+          occurredAt: args.observedAt,
+        },
+        updatedAt: args.now,
+      });
+    }
+    await ctx.db.patch(event._id, {
+      state: 'processed',
+      nextAttemptAt: undefined,
+      updatedAt: args.now,
+    });
+    return true;
+  },
 });
 
 export const reconcileLifecycle = internalMutation({
@@ -81,11 +214,39 @@ export const reconcileLifecycle = internalMutation({
     const latest =
       subscription.lifecycleObservedAt ?? subscription.providerOccurredAt;
     if (args.providerUpdatedAt >= latest && subscription.state !== 'ended') {
+      if (args.providerStatus === 'canceled') {
+        const { scheduled, deferred } = await renewalSourceOrders(
+          ctx,
+          subscription,
+        );
+        for (const prior of deferred)
+          await ctx.db.patch(prior.orderId, {
+            funding: {
+              state: 'declined',
+              reasonCode: 'subscription_canceled_before_deferred_collection',
+            },
+            updatedAt: args.now,
+          });
+        if (scheduled)
+          await ctx.db.patch(scheduled._id, {
+            state: 'cancelled',
+            funding: {
+              state: 'declined',
+              reasonCode: 'subscription_canceled_before_change',
+            },
+            updatedAt: args.now,
+          });
+      }
       await ctx.db.patch(subscription._id, {
         lifecycleObservedAt: args.providerUpdatedAt,
         cancellationAt: args.cancellationAt,
         ...(args.providerStatus === 'canceled'
-          ? { state: 'ended' as const }
+          ? {
+              state: 'ended' as const,
+              scheduledChangeOrderId: undefined,
+              deferredChangeOrderIds: undefined,
+              renewalFailure: undefined,
+            }
           : {}),
         nextBillingAt:
           args.providerStatus === 'canceled' ||
@@ -117,6 +278,8 @@ export const applyRenewal = internalMutation({
     capturedAt: v.number(),
     capturedMinor: v.number(),
     exactItemsAndBilling: v.boolean(),
+    deferredLineFingerprint: v.optional(v.string()),
+    recurringMoney: v.optional(paymentMoney),
     money: paymentMoney,
     orderPublicId: v.string(),
     paymentPublicId: v.string(),
@@ -175,7 +338,8 @@ export const applyRenewal = internalMutation({
     if (
       args.startsAt > subscription.paidThroughAt ||
       (args.startsAt === subscription.paidThroughAt &&
-        subscription.revision !== args.observedRevision)
+        (subscription.revision !== args.observedRevision ||
+          subscription.activeChangeOrderId !== undefined))
     ) {
       const retry = args.now - event.receivedAt < 30 * 60 * 1000;
       await ctx.db.patch(event._id, {
@@ -187,9 +351,11 @@ export const applyRenewal = internalMutation({
       return null;
     }
 
+    const { scheduled, applied, deferred, fingerprint } =
+      await renewalSourceOrders(ctx, subscription);
     const [account, offer] = await Promise.all([
       ctx.db.get(accountId),
-      ctx.db.get(subscription.effectiveOfferConfigId),
+      ctx.db.get(applied?.offerConfigId ?? subscription.effectiveOfferConfigId),
     ]);
     if (
       !account?.sandboxBilling ||
@@ -199,6 +365,12 @@ export const applyRenewal = internalMutation({
     ) {
       return fail('CONFLICT', 'Renewal benefit scope is unavailable');
     }
+    const deferredAmount = deferred.reduce(
+      (sum, item) => sum + item.allocatedMinor,
+      0,
+    );
+    const renewalAllocation = args.capturedMinor - deferredAmount;
+    const recurringMoney = args.recurringMoney ?? args.money;
     const matches =
       args.exactItemsAndBilling &&
       subscription.state === 'active' &&
@@ -212,6 +384,17 @@ export const applyRenewal = internalMutation({
       args.capturedAt <= args.now + 60_000 &&
       args.capturedMinor === args.money.totalMinor &&
       args.capturedMinor > 0 &&
+      renewalAllocation > 0 &&
+      recurringMoney.totalMinor === renewalAllocation &&
+      matchesUnproratedRenewalMoney(
+        recurringMoney,
+        nominalItemsTotal(applied?.items ?? subscription.effectiveItems),
+      ) &&
+      recurringMoney.currency === args.money.currency &&
+      recurringMoney.taxBasis === args.money.taxBasis &&
+      (args.deferredLineFingerprint ?? '[]') === fingerprint &&
+      (!applied ||
+        args.money.totalMinor === applied.subscriptionChange?.nextTotalMinor) &&
       args.money.discountMinor === 0 &&
       args.money.currency === offer.currency;
     const scope = { environmentId, accountId, contextKey };
@@ -249,8 +432,8 @@ export const applyRenewal = internalMutation({
       state: 'fulfilled',
       offerConfigId: offer._id,
       offerRevision: offer.revision,
-      items: subscription.effectiveItems,
-      money: args.money,
+      items: applied?.items ?? subscription.effectiveItems,
+      money: recurringMoney,
       termsVersion: offer.termsVersion,
       termsDigest: offer.termsDigest,
       expiresAt: args.endsAt,
@@ -265,12 +448,56 @@ export const applyRenewal = internalMutation({
       updatedAt: args.now,
     });
     await ctx.db.patch(paymentId, {
-      allocations: [{ orderId, allocatedMinor: args.capturedMinor }],
+      allocations: [
+        { orderId, allocatedMinor: renewalAllocation },
+        ...deferred.map(({ orderId, allocatedMinor }) => ({
+          orderId,
+          allocatedMinor,
+        })),
+      ],
     });
+    for (const prior of deferred)
+      await ctx.db.patch(prior.orderId, {
+        funding: {
+          state: 'collected',
+          paymentId,
+          providerOccurredAt: args.capturedAt,
+        },
+        updatedAt: args.now,
+      });
+    if (scheduled)
+      await ctx.db.patch(
+        scheduled._id,
+        applied
+          ? {
+              state: 'fulfilled',
+              funding: { state: 'no_charge' },
+              fulfilledAt: args.now,
+              fulfillmentKey: transactionId,
+              updatedAt: args.now,
+            }
+          : {
+              state: 'reconciling',
+              funding: {
+                state: 'unknown',
+                reasonCode: 'not_applied_before_renewal',
+              },
+              updatedAt: args.now,
+            },
+      );
     await ctx.db.patch(subscription._id, {
       periodStartAt: args.startsAt,
       paidThroughAt: args.endsAt,
       nextBillingAt: args.endsAt,
+      renewalFailure: undefined,
+      scheduledChangeOrderId: undefined,
+      deferredChangeOrderIds: undefined,
+      ...(applied
+        ? {
+            effectiveOfferConfigId: applied.offerConfigId,
+            effectiveItems: applied.items,
+          }
+        : {}),
       providerOccurredAt: Math.max(
         subscription.providerOccurredAt,
         args.providerUpdatedAt,

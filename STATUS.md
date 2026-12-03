@@ -4,11 +4,9 @@ Updated: 2026-12-03.
 
 ## Payments development
 
-- The first TableCards Sandbox checkout slice adds verified order funding,
-  event-scoped access, initial subscriptions, renewal and cancellation readback,
-  and guarded product actions. See the [development checkpoint](projects/tablecards/docs/reviews/261203-payments-development.md).
-- Genuine Sandbox checkout awaits a managed development connection. The later
-  billing phases and production activation are separate from this draft PR.
+- [Draft PR #3](https://github.com/kabytaa/bff/pull/3) adds promotion and credit-pack flows, same-subscription changes, refund evidence and the conversation-message cutover to the initial Sandbox integration.
+- Genuine Event Pass and Planner Pro purchases passed using compiled app assets with the hosted development backend and Paddle Sandbox. The [development checkpoint](projects/tablecards/docs/reviews/261203-payments-development.md) records proof and outstanding checks.
+- Updated frontend Workers require a renewed Cloudflare development connection. Identity-table cutover, paid-account simulation isolation and native automatic-renewal proof remain open.
 
 ## Current checkpoint
 
