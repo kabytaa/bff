@@ -68,6 +68,11 @@ describe('shared Sandbox checkout', () => {
     expect(await screen.findByText('$2.50 first bill')).toBeTruthy();
     expect(screen.getByText('50% off your first bill')).toBeTruthy();
     expect(
+      screen.getAllByText(
+        'Test mode. Use a Paddle test card. No real money is charged.',
+      ),
+    ).toHaveLength(1);
+    expect(
       screen.getByText('Regular pricing resumes at your next monthly renewal.'),
     ).toBeTruthy();
   });
@@ -171,9 +176,10 @@ describe('shared Sandbox checkout', () => {
     );
     expect(
       await screen.findByText(
-        'Open an enabled test checkout from your account.',
+        'Open a current checkout link from your account.',
       ),
     ).toBeTruthy();
+    expect(screen.queryByText(/^Test mode\./u)).toBeNull();
     expect(fetchImplementation).not.toHaveBeenCalled();
     expect(openCheckout).not.toHaveBeenCalled();
   });

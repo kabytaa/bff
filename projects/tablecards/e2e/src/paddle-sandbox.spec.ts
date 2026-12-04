@@ -305,7 +305,7 @@ test('collects a genuine Paddle Sandbox payment and verifies the TableCards gran
         }),
       ).toBeVisible();
     const sandbox = page.getByRole('region', {
-      name: 'Paddle Sandbox checkout',
+      name: 'Checkout',
     });
     await expect(
       sandbox,
@@ -320,6 +320,9 @@ test('collects a genuine Paddle Sandbox payment and verifies the TableCards gran
       await sandbox
         .getByLabel('Promo code (optional)')
         .fill(fixture.promotion.code);
+    const offerSelect = sandbox.getByLabel('Offer', { exact: true });
+    if (await offerSelect.isVisible())
+      await offerSelect.selectOption(fixture.offer);
     if (fixture.offer === 'event_pass')
       await sandbox
         .getByLabel('Event Pass project')
@@ -442,9 +445,6 @@ test('collects a genuine Paddle Sandbox payment and verifies the TableCards gran
     if (fixture.offer === 'planner_pro' || fixture.offer === 'ai_credit_pack') {
       await expect(
         currentOffer.getByText('Planner Pro', { exact: true }),
-      ).toBeVisible();
-      await expect(
-        currentOffer.getByText('Verified provider', { exact: true }),
       ).toBeVisible();
     } else {
       await expect(

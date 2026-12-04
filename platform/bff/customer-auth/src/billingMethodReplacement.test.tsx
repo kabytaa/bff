@@ -52,9 +52,12 @@ it('shows zero-charge consent, rejects a payable result, and confirms only from 
     <BillingMethodReplacement {...{ bffSiteUrl, clientToken, handoff }} />,
   );
   const button = await screen.findByRole('button', {
-    name: 'Continue to Paddle Sandbox',
+    name: 'Continue to Paddle',
   });
   expect(screen.getByText(/^No charge today/u)).toBeTruthy();
+  expect(
+    screen.getAllByText('Test mode. Use a Paddle test card.'),
+  ).toHaveLength(1);
   expect(transfer).toHaveBeenCalledTimes(1);
   expect(open).not.toHaveBeenCalled();
 

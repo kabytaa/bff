@@ -116,6 +116,7 @@ test('operator-designated test user can simulate checkout and disabling preserve
     path: `.playwright-cli/test-user-enabled-${testInfo.project.name}.png`,
   });
   await page.reload();
+  await page.getByRole('button', { name: 'Review Studio' }).click();
   await page.waitForURL(/auth-dev\.tofler\.app\/checkout/u);
   await expect(
     page.getByRole('heading', { name: 'Studio', exact: true }),
@@ -123,7 +124,10 @@ test('operator-designated test user can simulate checkout and disabling preserve
   await page.getByRole('button', { name: 'Complete test payment' }).click();
   await page.waitForURL(/tablecards-dev\.tofler\.app\/settings/u);
   await expect(
-    page.getByText('Test-user simulation · no payment charged'),
+    page
+      .getByRole('article')
+      .filter({ hasText: 'Current offer' })
+      .getByText('Studio', { exact: true }),
   ).toBeVisible();
   await control
     .getByRole('button', { name: 'Remove test-user status' })
@@ -131,14 +135,13 @@ test('operator-designated test user can simulate checkout and disabling preserve
   await control.getByRole('button', { name: 'Confirm removal' }).click();
   await expect(control.getByText('Normal user', { exact: true })).toBeVisible();
   await page.reload();
-  await expect(
-    page.getByText('Test checkout enabled for this workspace.', {
-      exact: false,
-    }),
-  ).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Checkout' })).toHaveCount(0);
   await expect(page.getByText('Studio', { exact: true }).first()).toBeVisible();
   await expect(
-    page.getByText('Test-user simulation · no payment charged'),
+    page
+      .getByRole('article')
+      .filter({ hasText: 'Current offer' })
+      .getByText('Studio', { exact: true }),
   ).toBeVisible();
   await expectNoHorizontalPageOverflow(page);
   await page.screenshot({

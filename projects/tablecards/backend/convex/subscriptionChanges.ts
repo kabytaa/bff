@@ -55,14 +55,8 @@ const quoteView = v.object({
 });
 
 function requireOwner(role: string) {
-  if (
-    tablecardsCustomerAuth.environmentKey !== 'tablecards-development' ||
-    role !== 'owner'
-  )
-    fail(
-      'FORBIDDEN',
-      'Only the workspace owner can manage Sandbox subscriptions',
-    );
+  if (role !== 'owner')
+    fail('FORBIDDEN', 'Only the workspace owner can manage subscriptions');
 }
 
 async function subscriptionRequest<T>(run: () => Promise<T>) {
@@ -80,7 +74,7 @@ async function subscriptionRequest<T>(run: () => Promise<T>) {
     }
     fail(
       'PROVIDER_UNAVAILABLE',
-      'A verifiable Sandbox subscription update is unavailable',
+      'Subscription updates are temporarily unavailable',
     );
   }
 }
@@ -117,11 +111,7 @@ export const options = action({
   handler: withBffAccountAction(
     tablecardsCustomerAuth,
     async (_ctx, args: { accessToken: string }, auth) => {
-      if (
-        tablecardsCustomerAuth.environmentKey !== 'tablecards-development' ||
-        auth.role !== 'owner'
-      )
-        return { current: null, offers: [] };
+      if (auth.role !== 'owner') return { current: null, offers: [] };
       return await client
         .subscriptionOptions({ contextToken: args.accessToken }, auth.accountId)
         .catch((error: unknown) => {
@@ -268,13 +258,10 @@ export const paymentMethodReplacement = action({
   handler: withBffAccountAction(
     tablecardsCustomerAuth,
     async (_ctx, args: { accessToken: string }, auth) => {
-      if (
-        tablecardsCustomerAuth.environmentKey !== 'tablecards-development' ||
-        (auth.role !== 'owner' && auth.role !== 'admin')
-      )
+      if (auth.role !== 'owner' && auth.role !== 'admin')
         fail(
           'FORBIDDEN',
-          'Only a workspace Owner or Admin can replace a Sandbox payment method',
+          'Only a workspace Owner or Admin can replace a payment method',
         );
       return await subscriptionRequest(() =>
         client.paymentMethodReplacement(

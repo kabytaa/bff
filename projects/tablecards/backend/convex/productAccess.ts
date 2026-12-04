@@ -1,4 +1,8 @@
-import type { BillingPromotionInput } from '@bff/contracts';
+import {
+  productAccessIdempotencyKeySchema,
+  type BillingPromotionInput,
+  type CreateCheckoutRequest,
+} from '@bff/contracts';
 import { makeFunctionReference } from 'convex/server';
 import { v } from 'convex/values';
 
@@ -11,9 +15,11 @@ import {
 import { withBffAccountAction } from '@tofler/bff-auth/convex/server';
 import {
   BffBillingError,
+  BffCheckoutError,
   createBffBillingClient,
   createBffCheckoutClient,
   createBffProductAccessClient,
+  createBffPurchaseClient,
 } from '@tofler/bff-auth/server';
 import { action, type ActionCtx } from './_generated/server';
 import {
@@ -35,15 +41,20 @@ const client = createBffProductAccessClient({
   bffBaseUrl: tablecardsCustomerSession.bffBaseUrl,
   environmentKey: tablecardsCustomerAuth.environmentKey,
 });
-const checkoutClient = createBffCheckoutClient({
+const checkoutOptions = {
   bffBaseUrl: tablecardsCustomerSession.bffBaseUrl,
   environmentKey: tablecardsCustomerAuth.environmentKey,
   serviceToken: tablecardsCheckoutServiceToken,
-});
-const billingClient = createBffBillingClient({
-  bffBaseUrl: tablecardsCustomerSession.bffBaseUrl,
-  environmentKey: tablecardsCustomerAuth.environmentKey,
-  serviceToken: tablecardsCheckoutServiceToken,
+};
+const checkoutClient = createBffCheckoutClient(checkoutOptions);
+const billingClient = createBffBillingClient(checkoutOptions);
+const legacyOffers = ['event_pass', 'planner_pro', 'studio'] as const;
+const purchaseClient = createBffPurchaseClient({
+  ...checkoutOptions,
+  checkoutOrigin: tablecardsCustomerAuth.issuer,
+  legacyOffers,
+  offers: [...legacyOffers, 'ai_credit_pack'],
+  projectScopedOffers: ['event_pass'],
 });
 
 function isSandboxDevelopmentEnvironment(): boolean {
@@ -87,6 +98,7 @@ const offerView = v.object({
     v.literal('provider'),
   ),
   mockCheckoutAvailable: v.boolean(),
+  paymentMethodReplacementAvailable: v.boolean(),
 });
 
 function isOfferId(value: string): value is OfferId {
@@ -388,10 +400,48 @@ export const current = action({
       return {
         ...view(offer, access, balance),
         mockCheckoutAvailable: availability.available,
+        paymentMethodReplacementAvailable:
+          (auth.role === 'owner' || auth.role === 'admin') &&
+          args.projectId === undefined &&
+          access.source === 'provider' &&
+          offer.billing === 'monthly',
       };
     },
   ),
 });
+
+function checkoutReturnUrl() {
+  const webOrigin = tablecardsCustomerSession.transport.webOrigins[0];
+  if (!webOrigin) fail('PROVIDER_UNAVAILABLE', 'Web origin is unavailable');
+  return new URL('/settings', `${webOrigin}/`).href;
+}
+
+function legacyCheckoutRequest(
+  offerKey: OfferId,
+  idempotencyKey: string,
+): CreateCheckoutRequest {
+  const offer = getOfferDefinition(offerKey);
+  if (offer.billing === 'free') {
+    fail('INVALID_INPUT', 'Free access does not require checkout');
+  }
+  return {
+    idempotencyKey,
+    offer: {
+      key: offer.id,
+      revision: offer.offerRevision,
+      displayName: offer.name,
+      priceUsdCents: Math.round(offer.priceUsd * 100),
+      billing: offer.billing,
+    },
+    grant: developmentGrant(offer),
+    accountPolicy: {
+      seatLimit: offer.collaborationSeats,
+      adminRoleEnabled: offer.featureFlags.team_access,
+      memberInvitationsEnabled: offer.featureFlags.team_access,
+    },
+    returnUrl: checkoutReturnUrl(),
+  };
+}
 
 export const startCheckout = action({
   args: {
@@ -414,53 +464,38 @@ export const startCheckout = action({
         idempotencyKey: string;
       },
     ) => {
-      const offer = getOfferDefinition(args.offerKey);
-      if (offer.billing === 'free') {
-        fail('INVALID_INPUT', 'Free access does not require checkout');
-      }
-      const webOrigin = tablecardsCustomerSession.transport.webOrigins[0];
-      if (!webOrigin) fail('PROVIDER_UNAVAILABLE', 'Web origin is unavailable');
       return await checkoutClient.createCheckout(
         { contextToken: args.accessToken },
-        {
-          idempotencyKey: args.idempotencyKey,
-          offer: {
-            key: offer.id,
-            revision: offer.offerRevision,
-            displayName: offer.name,
-            priceUsdCents: Math.round(offer.priceUsd * 100),
-            billing: offer.billing,
-          },
-          grant: developmentGrant(offer),
-          accountPolicy: {
-            seatLimit: offer.collaborationSeats,
-            adminRoleEnabled: offer.featureFlags.team_access,
-            memberInvitationsEnabled: offer.featureFlags.team_access,
-          },
-          returnUrl: new URL('/settings', `${webOrigin}/`).href,
-        },
+        legacyCheckoutRequest(args.offerKey, args.idempotencyKey),
       );
     },
   ),
 });
 
+const purchaseAvailability = {
+  available: v.boolean(),
+  offers: v.optional(v.array(v.string())),
+  personalOffer: v.optional(
+    v.object({
+      key: v.string(),
+      label: v.string(),
+      validBefore: v.number(),
+      offers: v.array(v.string()),
+      reminder: v.optional(
+        v.union(v.literal('scheduled'), v.literal('opted_out')),
+      ),
+    }),
+  ),
+};
+
+const purchaseOptionsArgs = {
+  accessToken: v.string(),
+  optOutPromotionKey: v.optional(v.string()),
+};
+
 export const getSandboxCheckoutAvailability = action({
-  args: { accessToken: v.string(), optOutPromotionKey: v.optional(v.string()) },
-  returns: v.object({
-    available: v.boolean(),
-    offers: v.optional(v.array(v.string())),
-    personalOffer: v.optional(
-      v.object({
-        key: v.string(),
-        label: v.string(),
-        validBefore: v.number(),
-        offers: v.array(v.string()),
-        reminder: v.optional(
-          v.union(v.literal('scheduled'), v.literal('opted_out')),
-        ),
-      }),
-    ),
-  }),
+  args: purchaseOptionsArgs,
+  returns: v.object(purchaseAvailability),
   handler: withBffAccountAction(
     tablecardsCustomerAuth,
     async (
@@ -487,25 +522,74 @@ export const getSandboxCheckoutAvailability = action({
   ),
 });
 
-const sandboxOfferKey = v.union(
+const purchasableOfferKey = v.union(
   v.literal('event_pass'),
   v.literal('planner_pro'),
   v.literal('studio'),
   v.literal('ai_credit_pack'),
 );
 
-export const previewSandboxCheckout = action({
+const promotionSelection = v.optional(
+  v.union(
+    v.object({ kind: v.literal('code'), value: v.string() }),
+    v.object({ kind: v.literal('link'), value: v.string() }),
+    v.object({ kind: v.literal('personal'), value: v.string() }),
+  ),
+);
+
+async function checkoutProject(
+  ctx: ActionCtx,
+  accountId: string,
+  projectId: string | undefined,
+) {
+  if (!projectId || !/^[A-Za-z0-9_-]{16,128}$/u.test(projectId)) {
+    fail('INVALID_INPUT', 'Select a saved project for Event Pass');
+  }
+  const selected = await resolveProjectResource(ctx, accountId, projectId);
+  if (!selected)
+    fail('NOT_FOUND', 'Select an active project in this workspace');
+  return { kind: 'project', publicId: selected.resourceKey } as const;
+}
+
+export const purchaseOptions = action({
+  args: purchaseOptionsArgs,
+  returns: v.object({
+    ...purchaseAvailability,
+    projectScopedOffers: v.optional(v.array(v.string())),
+    promotionsAvailable: v.optional(v.boolean()),
+  }),
+  handler: withBffAccountAction(
+    tablecardsCustomerAuth,
+    async (
+      _ctx,
+      {
+        accessToken,
+        optOutPromotionKey,
+      }: {
+        accessToken: string;
+        optOutPromotionKey?: string;
+      },
+      auth,
+    ) => {
+      if (auth.role !== 'owner') return { available: false };
+      return await purchaseClient.purchaseOptions(
+        { contextToken: accessToken },
+        {
+          expectedAccountId: auth.accountId,
+          ...(optOutPromotionKey === undefined ? {} : { optOutPromotionKey }),
+        },
+      );
+    },
+  ),
+});
+
+export const beginPurchase = action({
   args: {
     accessToken: v.string(),
-    offerKey: sandboxOfferKey,
+    offerKey: purchasableOfferKey,
+    idempotencyKey: v.string(),
     projectId: v.optional(v.string()),
-    promotion: v.optional(
-      v.union(
-        v.object({ kind: v.literal('code'), value: v.string() }),
-        v.object({ kind: v.literal('link'), value: v.string() }),
-        v.object({ kind: v.literal('personal'), value: v.string() }),
-      ),
-    ),
+    promotion: promotionSelection,
   },
   returns: v.object({ checkoutUrl: v.string(), expiresAt: v.number() }),
   handler: withBffAccountAction(
@@ -514,7 +598,81 @@ export const previewSandboxCheckout = action({
       ctx,
       args: {
         accessToken: string;
-        offerKey: typeof sandboxOfferKey.type;
+        offerKey: typeof purchasableOfferKey.type;
+        idempotencyKey: string;
+        projectId?: string;
+        promotion?: BillingPromotionInput;
+      },
+      auth,
+    ) => {
+      if (auth.role !== 'owner')
+        fail('FORBIDDEN', 'Only a workspace Owner can begin checkout');
+      if (
+        !productAccessIdempotencyKeySchema.safeParse(args.idempotencyKey)
+          .success
+      )
+        fail('INVALID_INPUT', 'The checkout request is invalid');
+      if (args.projectId !== undefined && args.offerKey !== 'event_pass')
+        fail('INVALID_INPUT', 'This offer applies to the whole workspace');
+      try {
+        return await purchaseClient.beginPurchase(
+          { contextToken: args.accessToken },
+          {
+            preview: {
+              offerKey: args.offerKey,
+              expectedAccountId: auth.accountId,
+              returnUrl: checkoutReturnUrl(),
+              ...(args.promotion ? { promotion: args.promotion } : {}),
+            },
+            projectSelected: args.projectId !== undefined,
+            resolveProject: () =>
+              checkoutProject(ctx, auth.accountId, args.projectId),
+            legacyCheckoutRequest: () => {
+              if (!isOfferId(args.offerKey))
+                fail('NOT_FOUND', 'Offer is unavailable');
+              return legacyCheckoutRequest(args.offerKey, args.idempotencyKey);
+            },
+          },
+        );
+      } catch (error) {
+        if (!(
+          error instanceof BffBillingError || error instanceof BffCheckoutError
+        ))
+          throw error;
+        if (error.code === 'INVALID_INPUT' && args.promotion) {
+          fail(
+            'INVALID_INPUT',
+            'This promotion is unavailable for the selected offer or workspace.',
+          );
+        }
+        if (error.code === 'INVALID_INPUT')
+          fail(
+            'INVALID_INPUT',
+            'This offer is unavailable for this selection.',
+          );
+        if (error.code === 'FORBIDDEN')
+          fail('FORBIDDEN', 'Checkout is unavailable for this workspace');
+        fail('PROVIDER_UNAVAILABLE', 'Checkout could not be started');
+      }
+    },
+  ),
+});
+
+export const previewSandboxCheckout = action({
+  args: {
+    accessToken: v.string(),
+    offerKey: purchasableOfferKey,
+    projectId: v.optional(v.string()),
+    promotion: promotionSelection,
+  },
+  returns: v.object({ checkoutUrl: v.string(), expiresAt: v.number() }),
+  handler: withBffAccountAction(
+    tablecardsCustomerAuth,
+    async (
+      ctx,
+      args: {
+        accessToken: string;
+        offerKey: typeof purchasableOfferKey.type;
         projectId?: string;
         promotion?: BillingPromotionInput;
       },
@@ -525,32 +683,18 @@ export const previewSandboxCheckout = action({
       }
       let resource: { kind: 'project'; publicId: string } | undefined;
       if (args.offerKey === 'event_pass') {
-        if (
-          !args.projectId ||
-          !/^[A-Za-z0-9_-]{16,128}$/u.test(args.projectId)
-        ) {
-          fail('INVALID_INPUT', 'Select a saved project for Event Pass');
-        }
-        const selected = await resolveProjectResource(
-          ctx,
-          auth.accountId,
-          args.projectId,
-        );
-        if (!selected)
-          fail('NOT_FOUND', 'Select an active project in this workspace');
-        resource = { kind: 'project', publicId: selected.resourceKey };
+        resource = await checkoutProject(ctx, auth.accountId, args.projectId);
       } else if (args.projectId !== undefined) {
         fail('INVALID_INPUT', 'This offer applies to the whole workspace');
       }
-      const webOrigin = tablecardsCustomerSession.transport.webOrigins[0];
-      if (!webOrigin) fail('PROVIDER_UNAVAILABLE', 'Web origin is unavailable');
+      const returnUrl = checkoutReturnUrl();
       try {
         const preview = await billingClient.preview(
           { contextToken: args.accessToken },
           {
             offerKey: args.offerKey,
             expectedAccountId: auth.accountId,
-            returnUrl: new URL('/settings', `${webOrigin}/`).href,
+            returnUrl,
             ...(resource ? { resource } : {}),
             ...(args.promotion ? { promotion: args.promotion } : {}),
           },

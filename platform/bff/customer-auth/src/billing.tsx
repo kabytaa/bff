@@ -278,10 +278,9 @@ export function BillingApp({
         aria-labelledby="billing-title"
         aria-busy={busy || checkingPayment}
       >
-        <p className="eyebrow">Tofler · Paddle Sandbox</p>
-        <h1 id="billing-title">{order?.offerName ?? 'Test checkout'}</h1>
+        <h1 id="billing-title">{order?.offerName ?? 'Checkout'}</h1>
         {unavailable ? (
-          <p role="alert">Open an enabled test checkout from your account.</p>
+          <p role="alert">Open a current checkout link from your account.</p>
         ) : null}
         {!unavailable && !order && !error ? (
           <p role="status">Loading your checkout…</p>
@@ -324,9 +323,11 @@ export function BillingApp({
                   : 'Renews monthly until canceled.'}
               </p>
             ) : null}
-            <p className="description">
-              Test mode. Use a Paddle test card. No real money is charged.
-            </p>
+            {enabled ? (
+              <p className="description">
+                Test mode. Use a Paddle test card. No real money is charged.
+              </p>
+            ) : null}
             <p>
               <a href={order.termsUrl} target="_blank" rel="noreferrer">
                 Read the terms

@@ -34,9 +34,8 @@ const mocks = vi.hoisted(() => ({
   backend: {
     getCurrentAccess: vi.fn(),
     listProjects: vi.fn(),
-    startCheckout: vi.fn(),
-    getSandboxCheckoutAvailability: vi.fn(),
-    previewSandboxCheckout: vi.fn(),
+    getPurchaseOptions: vi.fn(),
+    beginPurchase: vi.fn(),
     startPaymentMethodReplacement: vi.fn(),
   },
 }));
@@ -54,10 +53,9 @@ beforeEach(() => {
     offerKey: 'free',
     offerName: 'Free',
     maxActiveProjects: 1,
-    mockCheckoutAvailable: true,
   });
   mocks.backend.listProjects.mockResolvedValue([]);
-  mocks.backend.getSandboxCheckoutAvailability.mockResolvedValue({
+  mocks.backend.getPurchaseOptions.mockResolvedValue({
     available: false,
   });
 });
@@ -79,22 +77,39 @@ function mount(entry = '/settings', developmentControlsEnabled = false) {
   return router;
 }
 
-describe('Paddle Sandbox purchase entry', () => {
-  it('routes a paid-plan request to available Paddle Sandbox offers', async () => {
-    mocks.backend.getSandboxCheckoutAvailability.mockResolvedValue({
-      available: true,
-      offers: ['planner_pro'],
-    });
-    mount('/settings?offer=planner_pro', true);
-    const offers = await screen.findByRole('link', {
-      name: 'Review offers in Paddle Sandbox',
-    });
-    expect(offers.getAttribute('href')).toBe('#sandbox-checkout-title');
+describe('Account checkout', () => {
+  it.each([false, true])(
+    'uses the same checkout with development controls=%s',
+    async (development) => {
+      mocks.backend.getPurchaseOptions.mockResolvedValue({
+        available: true,
+        offers: ['event_pass', 'planner_pro'],
+      });
+      mount('/settings?offer=planner_pro', development);
+      const checkout = await screen.findByRole('region', { name: 'Checkout' });
+      expect(checkout.textContent).not.toMatch(
+        /sandbox|operator|test payment/i,
+      );
+      expect(screen.getByRole('combobox', { name: 'Offer' })).toHaveProperty(
+        'value',
+        'planner_pro',
+      );
+      expect(
+        screen.getByRole('button', { name: 'Review Planner Pro' }),
+      ).toBeTruthy();
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(mocks.backend.beginPurchase).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not request purchase options for a workspace member', async () => {
+    mocks.auth.state.customer.accounts[0]!.membership.role = 'member';
+    mount('/settings?offer=planner_pro');
+    await screen.findByText('Free');
     expect(
-      screen.getByRole('button', { name: 'Review Planner Pro' }),
+      screen.getByText('Only the workspace Owner can change its plan.'),
     ).toBeTruthy();
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(mocks.backend.startCheckout).not.toHaveBeenCalled();
+    expect(mocks.backend.getPurchaseOptions).not.toHaveBeenCalled();
   });
 
   it('lets the account owner turn off the returning offer reminder without discarding the offer', async () => {
@@ -104,7 +119,7 @@ describe('Paddle Sandbox purchase entry', () => {
       validBefore: Date.now() + 86_400_000,
       offers: ['planner_pro'],
     };
-    mocks.backend.getSandboxCheckoutAvailability
+    mocks.backend.getPurchaseOptions
       .mockResolvedValueOnce({
         available: true,
         offers: ['planner_pro'],
@@ -120,20 +135,21 @@ describe('Paddle Sandbox purchase entry', () => {
       await screen.findByRole('button', { name: 'Turn off offer reminder' }),
     );
     expect(await screen.findByText('Offer reminder turned off.')).toBeTruthy();
-    expect(
-      mocks.backend.getSandboxCheckoutAvailability,
-    ).toHaveBeenLastCalledWith('first_order');
+    expect(mocks.backend.getPurchaseOptions).toHaveBeenLastCalledWith(
+      'first_order',
+    );
     expect(
       screen.getByRole('button', { name: 'Use personal offer' }),
     ).toBeTruthy();
   });
 
   it('carries a marketing promo link to the configured credit pack quote', async () => {
-    mocks.backend.getSandboxCheckoutAvailability.mockResolvedValue({
+    mocks.backend.getPurchaseOptions.mockResolvedValue({
       available: true,
+      promotionsAvailable: true,
       offers: ['ai_credit_pack'],
     });
-    mocks.backend.previewSandboxCheckout.mockResolvedValue({
+    mocks.backend.beginPurchase.mockResolvedValue({
       checkoutUrl: '#pack-quote',
     });
     mount('/settings?promo=EXTRA50', true);
@@ -148,11 +164,11 @@ describe('Paddle Sandbox purchase entry', () => {
       await screen.findByRole('button', { name: 'Review AI credit pack' }),
     );
     await waitFor(() =>
-      expect(mocks.backend.previewSandboxCheckout).toHaveBeenCalledWith(
-        'ai_credit_pack',
-        undefined,
-        { kind: 'code', value: 'EXTRA50' },
-      ),
+      expect(mocks.backend.beginPurchase).toHaveBeenCalledWith({
+        offerKey: 'ai_credit_pack',
+        idempotencyKey: expect.any(String),
+        promotion: { kind: 'code', value: 'EXTRA50' },
+      }),
     );
     expect(
       screen.queryByRole('button', { name: 'Review Planner Pro' }),
@@ -162,11 +178,12 @@ describe('Paddle Sandbox purchase entry', () => {
   it('keeps a personal offer out of URLs and carries it only to the backend', async () => {
     const token = 'a'.repeat(43);
     window.history.replaceState(null, '', `/settings#promotion=${token}`);
-    mocks.backend.getSandboxCheckoutAvailability.mockResolvedValue({
+    mocks.backend.getPurchaseOptions.mockResolvedValue({
       available: true,
+      promotionsAvailable: true,
       offers: ['planner_pro'],
     });
-    mocks.backend.previewSandboxCheckout.mockResolvedValue({
+    mocks.backend.beginPurchase.mockResolvedValue({
       checkoutUrl: '#personal-quote',
     });
     mount('/settings', true);
@@ -178,18 +195,20 @@ describe('Paddle Sandbox purchase entry', () => {
       await screen.findByRole('button', { name: 'Review Planner Pro' }),
     );
     await waitFor(() =>
-      expect(mocks.backend.previewSandboxCheckout).toHaveBeenCalledWith(
-        'planner_pro',
-        undefined,
-        { kind: 'link', value: token },
-      ),
+      expect(mocks.backend.beginPurchase).toHaveBeenCalledWith({
+        offerKey: 'planner_pro',
+        idempotencyKey: expect.any(String),
+        promotion: { kind: 'link', value: token },
+      }),
     );
   });
 
   it('lets a returning workspace owner choose an issued offer without opening an email', async () => {
-    mocks.backend.getSandboxCheckoutAvailability.mockResolvedValue({
+    mocks.backend.getPurchaseOptions.mockResolvedValue({
       available: true,
       offers: ['event_pass', 'planner_pro'],
+      promotionsAvailable: true,
+      projectScopedOffers: ['event_pass'],
       personalOffer: {
         key: 'first_order',
         label: '50% off your first bill',
@@ -197,7 +216,7 @@ describe('Paddle Sandbox purchase entry', () => {
         offers: ['planner_pro'],
       },
     });
-    mocks.backend.previewSandboxCheckout.mockResolvedValue({
+    mocks.backend.beginPurchase.mockResolvedValue({
       checkoutUrl: '#personal-quote',
     });
     mount('/settings', true);
@@ -207,34 +226,22 @@ describe('Paddle Sandbox purchase entry', () => {
     expect(screen.queryByText('Event Pass project')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Review Planner Pro' }));
     await waitFor(() =>
-      expect(mocks.backend.previewSandboxCheckout).toHaveBeenCalledWith(
-        'planner_pro',
-        undefined,
-        { kind: 'personal', value: 'first_order' },
-      ),
+      expect(mocks.backend.beginPurchase).toHaveBeenCalledWith({
+        offerKey: 'planner_pro',
+        idempotencyKey: expect.any(String),
+        promotion: { kind: 'personal', value: 'first_order' },
+      }),
     );
   });
 
-  it('keeps the production-like settings surface independent of Sandbox eligibility', async () => {
-    mocks.backend.getSandboxCheckoutAvailability.mockResolvedValue({
+  it('requires an active project when the selected offer is project scoped', async () => {
+    mocks.backend.getPurchaseOptions.mockResolvedValue({
       available: true,
+      offers: ['event_pass', 'planner_pro'],
+      projectScopedOffers: ['event_pass'],
     });
-    mount();
-    await screen.findByText(
-      'Test checkout enabled for this workspace. No money will be charged.',
-    );
-    expect(mocks.backend.getSandboxCheckoutAvailability).not.toHaveBeenCalled();
-    expect(
-      screen.queryByRole('heading', { name: 'Paddle Sandbox checkout' }),
-    ).toBeNull();
-  });
-
-  it('opens the separate real Sandbox test flow for the explicitly selected active project', async () => {
-    mocks.backend.getSandboxCheckoutAvailability.mockResolvedValue({
-      available: true,
-    });
-    mocks.backend.previewSandboxCheckout.mockResolvedValue({
-      checkoutUrl: '#sandbox-checkout',
+    mocks.backend.beginPurchase.mockResolvedValue({
+      checkoutUrl: '#hosted-checkout',
     });
     mocks.backend.listProjects.mockResolvedValue([
       { id: 'project_garden_wedding', title: 'Garden wedding' },
@@ -250,13 +257,13 @@ describe('Paddle Sandbox purchase entry', () => {
     });
     fireEvent.click(button);
     await waitFor(() =>
-      expect(mocks.backend.previewSandboxCheckout).toHaveBeenCalledWith(
-        'event_pass',
-        'project_studio_party',
-      ),
+      expect(mocks.backend.beginPurchase).toHaveBeenCalledWith({
+        offerKey: 'event_pass',
+        idempotencyKey: expect.any(String),
+        projectId: 'project_studio_party',
+      }),
     );
-    await waitFor(() => expect(window.location.hash).toBe('#sandbox-checkout'));
-    expect(mocks.backend.startCheckout).not.toHaveBeenCalled();
+    await waitFor(() => expect(window.location.hash).toBe('#hosted-checkout'));
   });
 });
 
@@ -265,7 +272,8 @@ describe('operation-specific Account recovery', () => {
     ['owner', true, true],
     ['admin', true, true],
     ['member', true, false],
-    ['admin', false, false],
+    ['admin', false, true],
+    ['owner', false, false],
   ])(
     'offers scoped payment-method replacement to %s in development=%s',
     async (role, development, available) => {
@@ -273,7 +281,7 @@ describe('operation-specific Account recovery', () => {
       mocks.backend.getCurrentAccess.mockResolvedValue({
         offerKey: 'studio',
         offerName: 'Studio',
-        source: 'provider',
+        paymentMethodReplacementAvailable: available,
         maxActiveProjects: 25,
       });
       mocks.backend.startPaymentMethodReplacement.mockResolvedValue({
@@ -297,14 +305,13 @@ describe('operation-specific Account recovery', () => {
       expect(mocks.backend.startPaymentMethodReplacement).toHaveBeenCalledTimes(
         1,
       );
-      expect(mocks.backend.startCheckout).not.toHaveBeenCalled();
+      expect(mocks.backend.beginPurchase).not.toHaveBeenCalled();
     },
   );
   it('shows checkout availability only while the paid-plan request is on screen', async () => {
     mocks.backend.getCurrentAccess.mockResolvedValue({
       offerKey: 'free',
       offerName: 'Free',
-      mockCheckoutAvailable: false,
     });
     const router = mount('/settings?offer=planner_pro', true);
     const message = 'Checkout is currently unavailable for this workspace.';
@@ -312,13 +319,17 @@ describe('operation-specific Account recovery', () => {
       'status',
     );
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(mocks.backend.startCheckout).not.toHaveBeenCalled();
+    expect(mocks.backend.beginPurchase).not.toHaveBeenCalled();
     await act(() => router.navigate('/settings'));
     expect(screen.queryByText(message)).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
   });
   it('retries failed checkout with the original idempotency key instead of refreshing usage', async () => {
-    mocks.backend.startCheckout
+    mocks.backend.getPurchaseOptions.mockResolvedValue({
+      available: true,
+      offers: ['planner_pro'],
+    });
+    mocks.backend.beginPurchase
       .mockRejectedValueOnce(
         new Error(
           '[CONVEX A(checkout:start)] Request ID: private Server Error',
@@ -326,16 +337,20 @@ describe('operation-specific Account recovery', () => {
       )
       .mockResolvedValueOnce({ checkoutUrl: '#checkout-ready' });
     mount('/settings?offer=planner_pro');
+    const review = await screen.findByRole('button', {
+      name: 'Review Planner Pro',
+    });
+    fireEvent.click(review);
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('Checkout could not be started.');
     expect(alert.textContent).not.toMatch(/CONVEX|Request ID/);
     expect(screen.queryByRole('button', { name: 'Retry usage' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Retry checkout' }));
+    fireEvent.click(review);
     await waitFor(() =>
-      expect(mocks.backend.startCheckout).toHaveBeenCalledTimes(2),
+      expect(mocks.backend.beginPurchase).toHaveBeenCalledTimes(2),
     );
-    expect(mocks.backend.startCheckout.mock.calls[1]).toEqual(
-      mocks.backend.startCheckout.mock.calls[0],
+    expect(mocks.backend.beginPurchase.mock.calls[1]).toEqual(
+      mocks.backend.beginPurchase.mock.calls[0],
     );
     expect(mocks.backend.getCurrentAccess).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(window.location.hash).toBe('#checkout-ready'));
@@ -353,7 +368,7 @@ describe('operation-specific Account recovery', () => {
     });
     await screen.findByText('Free');
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(mocks.backend.startCheckout).not.toHaveBeenCalled();
+    expect(mocks.backend.beginPurchase).not.toHaveBeenCalled();
   });
   it('retries only usage when that read fails', async () => {
     mocks.backend.getCurrentAccess.mockRejectedValueOnce(
@@ -363,6 +378,6 @@ describe('operation-specific Account recovery', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Retry usage' }));
     await screen.findByText('Free');
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(mocks.backend.startCheckout).not.toHaveBeenCalled();
+    expect(mocks.backend.beginPurchase).not.toHaveBeenCalled();
   });
 });

@@ -10,14 +10,14 @@ import { useCallback, useEffect, useState } from 'react';
 import { isSandboxClientToken, openSandboxCheckout } from './paddleSandbox';
 
 const descriptions: Record<SubscriptionMethodHandoff['state'], string> = {
-  available: 'Continue to Paddle Sandbox to enter your replacement card.',
-  ready: 'Your secure Sandbox form is ready.',
+  available: 'Continue to Paddle to enter your replacement card.',
+  ready: 'Your payment form is ready.',
   processing:
     'Paddle is preparing your secure form. Check its status in a moment.',
   review: 'A new form cannot be opened for this subscription right now.',
   completed: 'Paddle confirmed the replacement payment method.',
   cancelled:
-    'Paddle cancelled this form. Return to TableCards to request a new one.',
+    'Paddle cancelled this form. Return to your account to request a new one.',
 };
 
 export function BillingMethodReplacement({
@@ -32,6 +32,7 @@ export function BillingMethodReplacement({
   const [view, setView] = useState<SubscriptionMethodHandoff | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const enabled = isSandboxClientToken(clientToken);
   const read = useCallback(
     async (method: 'GET' | 'POST', signal?: AbortSignal) => {
       if (!handoff) throw new Error('Payment-method link unavailable');
@@ -68,7 +69,7 @@ export function BillingMethodReplacement({
       })
       .catch(() => {
         if (!controller.signal.aborted)
-          setError('Open a current payment-method link from TableCards.');
+          setError('Open a current payment link from your account.');
       });
     return () => controller.abort();
   }, [handoff, read]);
@@ -79,7 +80,7 @@ export function BillingMethodReplacement({
       setView(await read('GET'));
     } catch {
       setError(
-        'Your replacement status is unavailable. Return to TableCards to check again.',
+        'Your replacement status is unavailable. Return to your account to check again.',
       );
     } finally {
       setBusy(false);
@@ -105,14 +106,13 @@ export function BillingMethodReplacement({
             return;
           }
           setBusy(false);
-          if (outcome === 'error')
-            setError('Paddle Sandbox could not open the form.');
+          if (outcome === 'error') setError('Paddle could not open the form.');
         },
       );
     } catch {
       setBusy(false);
       setError(
-        'Paddle Sandbox could not verify the form. Check your replacement status before continuing.',
+        'We could not verify the form. Check your replacement status before continuing.',
       );
     }
   }
@@ -124,7 +124,7 @@ export function BillingMethodReplacement({
       ? descriptions[view.state]
       : handoff
         ? 'Checking your subscription…'
-        : 'Open a current payment-method link from TableCards.');
+        : 'Open a current payment link from your account.');
 
   return (
     <main className="auth-shell" data-theme="system">
@@ -138,14 +138,17 @@ export function BillingMethodReplacement({
           No charge today. Your new card will be used for future subscription
           payments.
         </p>
+        {canOpen && enabled ? (
+          <p className="description">Test mode. Use a Paddle test card.</p>
+        ) : null}
         <p role="status">{notice}</p>
         {canOpen && (
           <button
             type="button"
-            disabled={busy || !isSandboxClientToken(clientToken)}
+            disabled={busy || !enabled}
             onClick={() => void openForm()}
           >
-            Continue to Paddle Sandbox
+            Continue to Paddle
           </button>
         )}
         {handoff &&
@@ -165,7 +168,7 @@ export function BillingMethodReplacement({
             </button>
           )}
         <button type="button" onClick={() => window.history.back()}>
-          Return to TableCards
+          Return to your account
         </button>
       </section>
     </main>

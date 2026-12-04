@@ -74,12 +74,10 @@ async function activateOffer(
 ) {
   await chooseDevelopmentOffer(page, offerName);
   await expect(
-    page.getByText(
-      offerName === 'Free'
-        ? 'Default access'
-        : 'Test-user simulation · no payment charged',
-      { exact: true },
-    ),
+    page
+      .getByRole('article')
+      .filter({ hasText: 'Current offer' })
+      .getByText(offerName, { exact: true }),
   ).toBeVisible();
 }
 

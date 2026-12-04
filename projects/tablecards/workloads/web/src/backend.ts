@@ -32,14 +32,25 @@ export interface SavedProject extends ProjectSummary {
   readonly guests?: readonly GuestRow[];
 }
 
-export type SandboxCheckoutOffer =
+export type PurchasableOffer =
   'event_pass' | 'planner_pro' | 'studio' | 'ai_credit_pack';
+
+export type PurchaseOptions = BillingAvailability & {
+  readonly projectScopedOffers?: readonly string[];
+  readonly promotionsAvailable?: boolean;
+};
+
+export type PurchaseRequest = {
+  readonly offerKey: PurchasableOffer;
+  readonly idempotencyKey: string;
+  readonly projectId?: string;
+  readonly promotion?: BillingPromotionInput;
+};
 
 export interface CurrentProductAccess {
   readonly offerKey: OfferId;
   readonly offerName?: string;
-  readonly source?: 'default' | 'development_mock' | 'test_mock' | 'provider';
-  readonly mockCheckoutAvailable?: boolean;
+  readonly paymentMethodReplacementAvailable?: boolean;
   readonly maxCardsPerProject?: number;
   readonly maxActiveProjects?: number;
   readonly artworkUploadEnabled?: boolean;
@@ -75,8 +86,7 @@ interface BackendOfferView {
   readonly collaborationSeats: number;
   readonly aiBatchesRemaining: number;
   readonly aiAllocationLabel: 'lifetime' | 'event' | 'current_billing_cycle';
-  readonly source: 'default' | 'development_mock' | 'test_mock' | 'provider';
-  readonly mockCheckoutAvailable?: boolean;
+  readonly paymentMethodReplacementAvailable?: boolean;
 }
 
 export interface ExportStatus {
@@ -220,16 +230,11 @@ const currentProductAccessRef = makeFunctionReference<
   { accessToken: string; projectId?: string },
   BackendOfferView
 >('productAccess:current');
-const startCheckoutRef = makeFunctionReference<
-  'action',
-  { accessToken: string; offerKey: OfferId; idempotencyKey: string },
-  { provider: 'mock' | 'paddle'; checkoutUrl: string; expiresAt: number }
->('productAccess:startCheckout');
-const sandboxCheckoutAvailabilityRef = makeFunctionReference<
+const purchaseOptionsRef = makeFunctionReference<
   'action',
   { accessToken: string; optOutPromotionKey?: string },
-  BillingAvailability
->('productAccess:getSandboxCheckoutAvailability');
+  PurchaseOptions
+>('productAccess:purchaseOptions');
 const subscriptionOptionsRef = makeFunctionReference<
   'action',
   { accessToken: string },
@@ -270,16 +275,11 @@ const paymentMethodReplacementRef = makeFunctionReference<
   { accessToken: string },
   { checkoutUrl: string }
 >('subscriptionChanges:paymentMethodReplacement');
-const previewSandboxCheckoutRef = makeFunctionReference<
+const beginPurchaseRef = makeFunctionReference<
   'action',
-  {
-    accessToken: string;
-    offerKey: SandboxCheckoutOffer;
-    projectId?: string;
-    promotion?: BillingPromotionInput;
-  },
+  { accessToken: string } & PurchaseRequest,
   { checkoutUrl: string; expiresAt: number }
->('productAccess:previewSandboxCheckout');
+>('productAccess:beginPurchase');
 const requestExportRef = makeFunctionReference<
   'action',
   { accessToken: string; projectId: string; layoutId: PrintLayoutId },
@@ -432,8 +432,8 @@ function accessView(access: BackendOfferView): CurrentProductAccess {
   return {
     offerKey: access.id,
     offerName: access.name,
-    source: access.source,
-    mockCheckoutAvailable: access.mockCheckoutAvailable === true,
+    paymentMethodReplacementAvailable:
+      access.paymentMethodReplacementAvailable === true,
     maxCardsPerProject: access.maximumCardsPerProject,
     maxActiveProjects: access.maximumActiveProjects,
     artworkUploadEnabled: access.customArtwork,
@@ -468,13 +468,7 @@ export interface TableCardsBackend {
       readonly nameStyle?: ProjectNameStyle;
     };
   }): Promise<SavedProject>;
-  startCheckout(
-    offerKey: OfferId,
-    idempotencyKey: string,
-  ): Promise<{ readonly checkoutUrl: string }>;
-  getSandboxCheckoutAvailability(
-    optOutPromotionKey?: string,
-  ): Promise<BillingAvailability>;
+  getPurchaseOptions(optOutPromotionKey?: string): Promise<PurchaseOptions>;
   subscriptionChanges?: {
     options(): Promise<SubscriptionChangeOptions>;
     preview(selection: SubscriptionSelection): Promise<SubscriptionPreview>;
@@ -483,11 +477,7 @@ export interface TableCardsBackend {
     recovery(): Promise<SubscriptionRenewalRecovery>;
   };
   startPaymentMethodReplacement?(): Promise<{ checkoutUrl: string }>;
-  previewSandboxCheckout(
-    offerKey: SandboxCheckoutOffer,
-    projectId?: string,
-    promotion?: BillingPromotionInput,
-  ): Promise<{ readonly checkoutUrl: string }>;
+  beginPurchase(input: PurchaseRequest): Promise<{ checkoutUrl: string }>;
   requestExport(
     projectId: string,
     layoutId: PrintLayoutId,
@@ -823,16 +813,8 @@ export function createTableCardsBackend(
         }),
       );
     },
-    async startCheckout(offerKey, idempotencyKey) {
-      const result = await convex.action(startCheckoutRef, {
-        accessToken: await requireToken(auth),
-        offerKey,
-        idempotencyKey,
-      });
-      return { checkoutUrl: result.checkoutUrl };
-    },
-    async getSandboxCheckoutAvailability(optOutPromotionKey) {
-      return await convex.action(sandboxCheckoutAvailabilityRef, {
+    async getPurchaseOptions(optOutPromotionKey) {
+      return await convex.action(purchaseOptionsRef, {
         accessToken: await requireToken(auth),
         ...(optOutPromotionKey ? { optOutPromotionKey } : {}),
       });
@@ -872,12 +854,10 @@ export function createTableCardsBackend(
         accessToken: await requireToken(auth),
       });
     },
-    async previewSandboxCheckout(offerKey, projectId, promotion) {
-      const { checkoutUrl } = await convex.action(previewSandboxCheckoutRef, {
+    async beginPurchase(input) {
+      const { checkoutUrl } = await convex.action(beginPurchaseRef, {
         accessToken: await requireToken(auth),
-        offerKey,
-        ...(projectId === undefined ? {} : { projectId }),
-        ...(promotion === undefined ? {} : { promotion }),
+        ...input,
       });
       return { checkoutUrl };
     },

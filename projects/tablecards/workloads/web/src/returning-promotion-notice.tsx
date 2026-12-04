@@ -9,7 +9,7 @@ export function ReturningPromotionNotice() {
   useEffect(() => {
     let active = true;
     void backend
-      .getSandboxCheckoutAvailability()
+      .getPurchaseOptions()
       .then(({ personalOffer }) => {
         if (active) setOffer(personalOffer);
       })

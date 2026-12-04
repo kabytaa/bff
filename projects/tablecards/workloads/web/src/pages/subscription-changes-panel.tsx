@@ -112,18 +112,15 @@ export function SubscriptionChangesPanel({
   const current = options.current;
   const locked = busy || quote?.state === 'processing';
   return (
-    <section
-      className="usage-section"
-      aria-labelledby="sandbox-subscription-heading"
-    >
-      <h2 id="sandbox-subscription-heading">Sandbox subscription</h2>
+    <section className="usage-section" aria-labelledby="subscription-heading">
+      <h2 id="subscription-heading">Subscription</h2>
       <p>Current paid period ends {renewalDate(current.paidThroughAt)}.</p>
       {current.failure ? (
         <>
           <p role="status">
             The renewal payment failed.{' '}
             {current.recoveryUntil !== undefined
-              ? `Plan access is limited after ${recoveryDate(current.recoveryUntil)} unless Paddle confirms payment. New AI credits require a successful payment.`
+              ? `Plan access is limited after ${recoveryDate(current.recoveryUntil)} until payment is confirmed. New AI credits require a successful payment.`
               : 'Retry payment to restore your subscription.'}
           </p>
           <button
@@ -137,7 +134,7 @@ export function SubscriptionChangesPanel({
                   window.location.assign(result.checkoutUrl);
                 else
                   setMessage(
-                    'Paddle has no payable renewal for this workspace. Reload to check your subscription.',
+                    'There is no renewal payment available for this workspace. Reload to check your subscription.',
                   );
               })
             }
@@ -151,7 +148,7 @@ export function SubscriptionChangesPanel({
       ) : null}
       {current.processing && !quote ? (
         <p role="status">
-          A subscription change is waiting for Paddle confirmation.
+          A subscription change is waiting for payment confirmation.
         </p>
       ) : null}
       {options.offers.length > 0 ? (
@@ -228,7 +225,7 @@ export function SubscriptionChangesPanel({
             <dd>{amount(quote.currency, quote.dueNowMinor)}</dd>
             {quote.providerCreditMinor > 0 ? (
               <>
-                <dt>Paddle balance applied</dt>
+                <dt>Credit applied</dt>
                 <dd>{amount(quote.currency, quote.providerCreditMinor)}</dd>
               </>
             ) : null}
@@ -279,7 +276,7 @@ export function SubscriptionChangesPanel({
               <p>
                 {quote.state === 'scheduled'
                   ? 'Scheduled for renewal.'
-                  : 'Waiting for verified Paddle information.'}
+                  : 'Waiting for payment confirmation.'}
               </p>
               <button
                 type="button"

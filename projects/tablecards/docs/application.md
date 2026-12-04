@@ -22,9 +22,9 @@ The 2026-10-14 Operator/test-user production extension is tracked in the
 
 **2026-10-14 revision:** shared checkout is available only to an
 operator-designated test Owner in an all-test workspace, not to every signed-in
-development user. Account explains eligibility and offers **Refresh availability**;
-completed grants say **Test-user simulation · no payment charged**. Normal users
-see an explicit no-real-payments-yet explanation. Removing designation stops
+development user. Backoffice owns eligibility. The 2026-12-04 development update uses the same
+TableCards checkout controls for eligible offers and displays test information
+on the shared payment page. Removing designation stops
 new/pending purchases while preserving access/data; test workspace invitations
 require a designated test recipient. Backoffice owns designation. Production
 release is deployed and verified within the linked review's stated boundaries.
@@ -546,20 +546,19 @@ response cannot reverse an intervening account switch or sign-out.
 Legacy unnamed workspaces use meaningful My/Shared workspace
 labels rather than raw IDs. View plans opens `/#pricing`; Landing also handles
 the older `?section=pricing` destination.
-Usage failures expose Retry usage and clear after a successful refresh. Checkout
-failures instead expose Retry checkout with the original idempotency key; a
-usage refresh cannot silently hide a checkout failure. Rename and Owner-only
-permission errors do not offer a misleading usage retry.
+Usage failures expose **Retry usage** and clear after a successful refresh.
+Repeating a failed checkout request with the same selections reuses its
+idempotency key. Checkout errors stay by the checkout controls.
 
-A paid `offer` query starts BFF checkout only after current test-user/workspace
-eligibility loads, using a tab-stored idempotency key and an opening status.
-Ineligible users remain on Account with an explanation; the browser cannot enable
-checkout by changing flags. Checkout success/cancel return
-messages are shown and the query is replaced with the clean `/settings` route.
-Owner-only checkout is checked before starting it, and other members receive
-an ask-your-Owner explanation. The backend remains authoritative even if another
-role follows a pricing link. A success query is feedback only; the live access read remains
-the source of the displayed offer. Subscription cancellation, expiry,
+A paid `offer` query preselects the offer in **Checkout**. The Owner reviews
+the offer, selects a project where required, and enters a promo code when
+available. BFF supplies the eligible offers and chooses and authorizes the
+payment route server-side. The shared payment page discloses test mode when
+applicable. If the requested offer is unavailable, Account shows a neutral
+notice on that paid-offer view. Subscription and payment-method actions use
+workspace eligibility from the backend. On return, Account shows the outcome
+and clears the checkout query. The verified access read supplies the displayed
+offer. Subscription cancellation, expiry,
 restrictions and remediation are not implemented states here.
 
 ### Team `/settings/team`

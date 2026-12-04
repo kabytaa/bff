@@ -25,8 +25,9 @@ export function BillingRecovery({
   const [message, setMessage] = useState(
     handoff
       ? 'Checking your renewal…'
-      : 'Open an updated payment link from TableCards.',
+      : 'Open a current renewal link from your account.',
   );
+  const enabled = isSandboxClientToken(clientToken);
 
   useEffect(() => {
     if (!handoff) return;
@@ -63,7 +64,7 @@ export function BillingRecovery({
       } catch {
         if (!controller.signal.aborted)
           setMessage(
-            'A payable renewal could not be verified. Return to your workspace to check its status.',
+            'We couldn’t verify the renewal payment. Return to your account to check its status.',
           );
       }
     })();
@@ -83,7 +84,7 @@ export function BillingRecovery({
         aria-labelledby="billing-recovery-title"
         aria-busy={busy}
       >
-        <h1 id="billing-recovery-title">Retry your TableCards renewal</h1>
+        <h1 id="billing-recovery-title">Retry your renewal payment</h1>
         {renewal && format ? (
           <p>
             Amount due{' '}
@@ -94,11 +95,16 @@ export function BillingRecovery({
             .
           </p>
         ) : null}
+        {renewal && enabled ? (
+          <p className="description">
+            Test mode. Use a Paddle test card. No real money is charged.
+          </p>
+        ) : null}
         {message ? <p role="status">{message}</p> : null}
         {renewal ? (
           <button
             type="button"
-            disabled={busy || !isSandboxClientToken(clientToken)}
+            disabled={busy || !enabled}
             onClick={() => {
               setBusy(true);
               void openSandboxCheckout(
@@ -109,7 +115,7 @@ export function BillingRecovery({
                   if (outcome === 'completed') {
                     setRenewal(null);
                     setMessage(
-                      'Paddle finished. Return to TableCards to check your subscription.',
+                      'Return to your account to check your subscription status.',
                     );
                   } else if (outcome === 'error')
                     setMessage('Paddle could not open the renewal checkout.');
@@ -120,11 +126,11 @@ export function BillingRecovery({
               });
             }}
           >
-            Continue to Paddle Sandbox
+            Continue to Paddle
           </button>
         ) : null}
         <button type="button" onClick={() => window.history.back()}>
-          Return to TableCards
+          Return to your account
         </button>
       </section>
     </main>

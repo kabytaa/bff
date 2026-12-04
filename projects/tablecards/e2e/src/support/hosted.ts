@@ -302,6 +302,7 @@ export async function chooseDevelopmentOffer(
   } else {
     await markCurrentUserAsTestUser(page);
     await page.goto(`/settings?offer=${offerIds[offerName]}`);
+    await page.getByRole('button', { name: `Review ${offerName}` }).click();
     await page.waitForURL(/auth-dev\.tofler\.app\/checkout/u);
     await expect(page.getByRole('heading', { name: offerName })).toBeVisible();
     await page.getByRole('button', { name: 'Complete test payment' }).click();
