@@ -59,11 +59,16 @@ async function createSavedProject(
   });
   if (await continueAction.isVisible()) {
     await continueAction.click();
+    await expect(
+      page.getByRole('heading', { name: 'Choose the look' }),
+    ).toBeVisible();
+    await page.getByLabel('Project name').fill(title);
+    await page.getByRole('button', { name: 'Review and export' }).click();
   } else {
     await page.getByRole('button', { name: 'Preview names' }).click();
+    await page.getByLabel('Project name').fill(title);
+    await openCreatorReview(page);
   }
-  await page.getByLabel('Project name').fill(title);
-  await openCreatorReview(page);
   await page.getByRole('button', { name: 'Save project' }).click();
   await page.waitForURL(/\/projects\/project_/u);
 }

@@ -233,6 +233,9 @@ shared checkout origin.
 - Authenticated reads on separate synthetic paid workspaces verified that an
   Owner sees **Subscription** and **Payment method**, and an eligible Admin
   sees **Replace payment method**.
+- The hosted Event Pass, Planner Pro and Studio user stories passed on
+  desktop Chromium and mobile WebKit. The mobile Planner Pro test passed on
+  focused recheck using the editor's visible **Review and export** action.
 - The TableCards web suite passed 138 tests. The TableCards backend passed 102,
   the shared SDK server passed 28, and customer-auth passed 17. TypeScript,
   affected lint and development builds passed.
