@@ -26,6 +26,23 @@ and do not need a format conversion. Scope the release reset to the TableCards
 support records before activating the new inbox. Verify fresh support case
 creation and leave shared environment settings and provider routing in place.
 
+**Later December 4 development reset.** Andrew requested an empty TableCards
+development environment, preserving configuration. The reset superseded the
+January 3 fixture-retention decision for development. The three linked Paddle
+Sandbox subscriptions were canceled before their BFF records were removed.
+Use a new fixture for native renewal evidence. The reset leaves Example
+development records and the retained configurations in place.
+[Verification](../../projects/tablecards/docs/reviews/261203-payments-development.md#december-4-development-deployment-and-reset).
+
+**Later December 4 production reset.** Andrew authorized the TableCards
+no-charge production release and a fresh production data set. The production
+inventory showed one operator-owned workspace, one project, four old
+conversations and zero payment or subscription records. The scoped reset
+removed 32 TableCards BFF rows, one attachment, and two dedicated application
+rows. Verification found zero scoped rows and files and unchanged Example
+records and business configuration. No migration or backfill was needed.
+[Production workflow](https://github.com/kabytaa/bff/actions/runs/47376999698).
+
 ## Repository context snapshot
 
 The December 3 handoff points to owner-private Billing Atlas v13 and the accepted policy record. The Atlas has 22 logical nodes and fictional records. The production baseline at `b260092` is a no-charge preview with test-user checkout and Operator work. The working tree includes uncommitted brainstorm, research and product-documentation changes at the stated Git baseline. The running service has mock checkout, authoritative access grants and unit reservations. It has no implemented Paddle payment workflow. The October 24 provider-only test proved selected sandbox operations and removed its temporary configuration. Its credential was supplied for that bounded proof.

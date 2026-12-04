@@ -9,6 +9,56 @@ applicable. The implementation covers a project-scoped Event Pass, monthly
 subscriptions, funded contiguous renewals, verified cancellation readback,
 source-based product rights and scoped AI holds.
 
+## December 4 development deployment and reset
+
+Andrew requested that the latest candidate run in TableCards development with
+only configuration retained. Draft PR #3's `fc9f995` passed CI. The development
+Workers at `tablecards-dev.tofler.app` and `auth-dev.tofler.app` serve the exact
+built assets. Both Convex development backends identify the candidate as
+`dev-fc9f995198aa`.
+
+The reset removed 933 TableCards development accounts, their sessions and
+business-scoped records, and all 2,682 rows and 1,047 files in the dedicated
+TableCards application database. The shared BFF check found zero TableCards
+rows across the reset tables and preserved the two business configurations,
+five offer configurations, three discount configurations and other Business
+record counts. One shared auth principal was retained because another Business
+still references it. Temporary reset functions were removed after verification.
+
+Paddle confirmed cancellation of all three linked Sandbox subscriptions, and
+the pending TableCards subscription change was canceled. The previous January 3
+fixture can no longer prove native renewal. The advanced-clock tests remain
+valid, and the next native renewal check needs a new fixture.
+
+Three hosted Playwright smoke tests passed. They covered mobile and desktop
+creator layouts and the print-test PDF without creating any accounts or
+projects. The developer build still uses the Sandbox checkout policy.
+
+### Event Pass confirmation on return to TableCards
+
+A genuine development Event Pass purchase produced one collected payment and
+one fulfilled order. BFF processed Paddle's signed `transaction.completed`
+event and verified the transaction through Paddle's API. The selected project
+received its 90-day access, 500-card limit and two AI batches. Account showed
+Free because the pass applies to the selected project.
+
+Account now shows the active Event Pass, its project link and its card limit
+when verified project access is available for the Free workspace's active
+project. The project editor identifies its Event Pass as well. A return URL
+alone cannot show the pass as active.
+
+The focused Account tests and web type and lint checks passed. Desktop Chromium
+and iPhone 13 WebKit exercised the compiled app with synthetic verified access,
+compared with the exact `fc9f995` baseline. The Owner saw the pass and card limit,
+opened its project from Account and saw the editor notice. A Free fixture
+without an Event Pass showed neither notice. Browser requests used fixtures for
+authenticated data and did not open a second Paddle checkout.
+
+Web-only development deployment `5deddb37705d4f97b214678786770d37` serves the
+verified bundle. The hosted Account and project routes and their three affected
+JavaScript assets matched the tested build byte for byte. All three hosted
+public smoke tests passed for the phone and desktop creator and print-test PDF.
+
 ## December 4 Live candidate
 
 The current branch prepares Live through the shared BFF checkout. The first
@@ -36,8 +86,7 @@ local Playwright suites passed. The Live-token build was checked with a
 synthetic client token.
 
 Live provider credentials, activation, real payment and deployed smoke tests
-were outside this preparation. The retained Sandbox renewal fixture is still
-due January 3 at 20:28 UTC. Live discount configuration supports eligible
+were outside this preparation. At this checkpoint the Sandbox fixture was due January 3 at 20:28 UTC. The later development reset canceled it. Live discount configuration supports eligible
 one-time and first-bill promotions, plus in-app returning-account offers. The
 recurring promotion, optional cap and automated promotion email still have the
 gaps recorded in the [schema review](../../../../docs/architecture/261203-payments-development-schema-review.md#task-7-development-promotion-additions).

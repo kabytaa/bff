@@ -96,7 +96,7 @@ local builds, and the customer-auth production bundle audit passed.
 
 Real Google sign-in, paid checkout or providers, physical printing and a complete assistive-technology audit are unverified in this pass. Earlier development and production evidence remains scoped to its own release. Marketing audience, messages and conversion assumptions need customer evidence. A broader decision about guiding customers at their active-project limit is still available for product review. This pass preserves their access to draft creation, copy, archive and existing limit handling.
 
-## Production readiness checkpoint
+## Production readiness checkpoint before Live preparation
 
 2026-12-04. [PR #3](https://github.com/kabytaa/bff/pull/3) is open and draft.
 GitHub validation passed for `968c206`. The customer-screen fixes are local.
@@ -111,3 +111,29 @@ conversations is outside the release. [Prelaunch data decision](../../../../.age
 | Production preview, with real payments disabled | Unverified for this candidate | Review the release diff, run full CI and hosted regression on the exact candidate, and verify production target guards. For replaceable TableCards test data, verify fresh provisioning and any needed fixture reset using the [prelaunch data decision](../../../../.agent/plans/261203-paddle-payments-tablecards-development.md#prelaunch-data-decision). After authorized deployment, verify live versions and smoke checks, including real Google sign-in and the changed customer handoffs. [Release procedure](../operations.md#production-release-and-recovery) |
 | Live Paddle payments | Fail for the current candidate | The current [Paddle transport](../../../../platform/bff/service/convex/lib/paddleTransport.ts) targets Sandbox and only accepts a Sandbox key. Add the separate production connection and signed event handling. Verify merchant and checkout-domain approval, payouts and written low-price terms. Finalize purchase disclosures and prove native renewal, cutoff and recovery. Keep optional promotion shapes and same-account mock trials gated until their behavior is verified. [Development evidence](261203-payments-development.md), [Paddle go-live checklist](https://developer.paddle.com/build/go-live-checklist/) |
 | Paying-customer launch | Unverified | Verify delivery of production alerts for payment and support failures, approved public policies, and the measured print check required by the accepted launch scope. [Delivery plan](../../../../docs/factory/mvp-delivery-plan.md#build-10--launch), [print requirements](../product.md) |
+
+
+## December 4 production release
+
+Andrew authorized deployment of the **no-charge production preview** and a
+fresh TableCards data set. The production inventory found a known operator's
+workspace, one project, four old conversations, and no payment or subscription
+records. The scoped reset removed 32 TableCards BFF rows, two dedicated app
+rows, and one attachment. The post-reset query found zero rows and files in the
+selected TableCards scope. Other Business record IDs and configuration matched
+the pre-reset fingerprint.
+
+[PR #3](https://github.com/kabytaa/bff/pull/3) merged as
+`06c5c41187aab19a5d8cc6257b6acc983ace13a2` with the same tree as the reviewed
+`fc9f995` candidate. The [main workflow](https://github.com/kabytaa/bff/actions/runs/47376999698)
+passed validation, deployment, and its production smoke checks. The public
+TableCards and shared auth metadata and both Convex health endpoints report
+the new release. Production still has no configured Live Paddle connection.
+
+All 14 public production checks passed across desktop Chromium and mobile
+WebKit after aligning smoke assertions with the current pricing and sign-in
+copy and using touch input for phone step navigation. Both browsers opened
+Google's actual credential-entry screen. The smoke stopped there. It did not
+create a customer account, save a project or submit a support case. The live
+production readback confirmed zero TableCards users, accounts, sessions,
+projects, support conversations and subscriptions. [Browser suite](../../e2e/src/production-smoke.spec.ts).

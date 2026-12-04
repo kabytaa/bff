@@ -27,6 +27,7 @@ export function Component() {
     accountId: string;
     projects: readonly ProjectSummary[];
     purchaseOptions: PurchaseOptions;
+    eventPass?: { project: ProjectSummary; maxCardsPerProject?: number };
   } | null>(null);
   const [error, setError] = useState<{
     readonly message: string;
@@ -63,6 +64,7 @@ export function Component() {
       : undefined;
   const accountId = account?.id;
   const workspace = projectList?.accountId === accountId ? projectList : null;
+  const eventPass = workspace?.eventPass;
   const role = account?.membership.role;
   const isOwner = role === 'owner';
   const workspaceLabel =
@@ -118,6 +120,33 @@ export function Component() {
     setAccess(nextAccess);
     setProjectList(accountId ? { accountId, projects, purchaseOptions } : null);
     setError((current) => (current?.operation === 'usage' ? null : current));
+
+    // A Free workspace has one active project. Its one-time pass is scoped to
+    // that project and does not change the workspace's offer.
+    const [project, otherProject] = projects;
+    if (
+      !accountId ||
+      nextAccess.offerKey !== 'free' ||
+      !project ||
+      otherProject
+    )
+      return;
+    const projectAccess = await backend
+      .getCurrentAccess(project.id)
+      .catch(() => null);
+    if (
+      sequence === loadSequence.current &&
+      projectAccess?.offerKey === 'event_pass'
+    )
+      setProjectList({
+        accountId,
+        projects,
+        purchaseOptions,
+        eventPass: {
+          project,
+          maxCardsPerProject: projectAccess.maxCardsPerProject,
+        },
+      });
   }, [accountId, backend, isOwner]);
 
   useEffect(() => {
@@ -182,7 +211,12 @@ export function Component() {
           {planNotice}
         </p>
       ) : null}
-      {showCheckoutReturn ? (
+      {eventPass ? (
+        <p className="notice success" role="status">
+          <strong>Event Pass active</strong> for {eventPass.project.title}.{' '}
+          <Link to={`/projects/${eventPass.project.id}`}>Open project</Link>
+        </p>
+      ) : showCheckoutReturn ? (
         <p className="notice" role="status">
           Your current offer and usage are shown below.
         </p>
@@ -202,7 +236,17 @@ export function Component() {
             {workspace?.projects.length ?? '—'} /{' '}
             {access?.maxActiveProjects ?? '—'}
           </strong>
-          <small>Maximum {access?.maxCardsPerProject ?? '—'} cards each</small>
+          {eventPass ? (
+            <small>
+              {eventPass.maxCardsPerProject === undefined
+                ? 'Event Pass project'
+                : `Up to ${eventPass.maxCardsPerProject} cards with Event Pass`}
+            </small>
+          ) : (
+            <small>
+              Maximum {access?.maxCardsPerProject ?? '—'} cards each
+            </small>
+          )}
         </article>
         <article>
           <span>AI background batches</span>
