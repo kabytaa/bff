@@ -4,6 +4,13 @@ import { internal } from './_generated/api';
 
 const crons = cronJobs();
 
+crons.interval(
+  'reconcile verified Sandbox payment events',
+  { minutes: 1 },
+  internal.paymentReconciliation.retry,
+  {},
+);
+
 crons.hourly(
   'expire pending customer invitations',
   { minuteUTC: 17 },

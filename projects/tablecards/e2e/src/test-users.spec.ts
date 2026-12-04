@@ -60,11 +60,16 @@ test('operator-designated test user can simulate checkout and disabling preserve
   await page.route('**/v1/operations/helper*', (route) => route.abort());
   const persona = uniquePersona('test-user-checkout', testInfo.project.name);
   await logInFromLanding(page, persona);
-  await page.goto('/settings?offer=studio');
-  await expect(page.getByRole('alert')).toContainText(
-    'operator-designated test users',
+  const unavailable = page.getByText(
+    'Checkout is currently unavailable for this workspace.',
   );
-  await expect(page).toHaveURL(/tablecards-dev\.tofler\.app\/settings/u);
+  await page.goto('/settings?offer=studio');
+  await expect(unavailable).toHaveAttribute('role', 'status');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Account', exact: true }).last().click();
+  await expect(page).toHaveURL(/tablecards-dev\.tofler\.app\/settings$/u);
+  await expect(unavailable).toHaveCount(0);
+  await page.goto('/settings?offer=studio');
   await expectLegacyGrantDenied(page);
   const operator = await context.newPage();
   const { stdout } = await execFileAsync(
@@ -111,6 +116,7 @@ test('operator-designated test user can simulate checkout and disabling preserve
     path: `.playwright-cli/test-user-enabled-${testInfo.project.name}.png`,
   });
   await page.reload();
+  await page.getByRole('button', { name: 'Review Studio' }).click();
   await page.waitForURL(/auth-dev\.tofler\.app\/checkout/u);
   await expect(
     page.getByRole('heading', { name: 'Studio', exact: true }),
@@ -118,7 +124,10 @@ test('operator-designated test user can simulate checkout and disabling preserve
   await page.getByRole('button', { name: 'Complete test payment' }).click();
   await page.waitForURL(/tablecards-dev\.tofler\.app\/settings/u);
   await expect(
-    page.getByText('Test-user simulation · no payment charged'),
+    page
+      .getByRole('article')
+      .filter({ hasText: 'Current offer' })
+      .getByText('Studio', { exact: true }),
   ).toBeVisible();
   await control
     .getByRole('button', { name: 'Remove test-user status' })
@@ -126,23 +135,21 @@ test('operator-designated test user can simulate checkout and disabling preserve
   await control.getByRole('button', { name: 'Confirm removal' }).click();
   await expect(control.getByText('Normal user', { exact: true })).toBeVisible();
   await page.reload();
-  await expect(
-    page.getByText(
-      'Test checkout is not available for this user and workspace. Real payments are not enabled yet.',
-    ),
-  ).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Checkout' })).toHaveCount(0);
   await expect(page.getByText('Studio', { exact: true }).first()).toBeVisible();
   await expect(
-    page.getByText('Test-user simulation · no payment charged'),
+    page
+      .getByRole('article')
+      .filter({ hasText: 'Current offer' })
+      .getByText('Studio', { exact: true }),
   ).toBeVisible();
   await expectNoHorizontalPageOverflow(page);
   await page.screenshot({
     path: `.playwright-cli/test-user-disabled-access-retained-${testInfo.project.name}.png`,
   });
   await page.goto('/settings?offer=planner_pro');
-  await expect(page.getByRole('alert')).toContainText(
-    'operator-designated test users',
-  );
+  await expect(unavailable).toHaveAttribute('role', 'status');
+  await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(page).toHaveURL(/tablecards-dev\.tofler\.app\/settings/u);
   await operator.close();
 });

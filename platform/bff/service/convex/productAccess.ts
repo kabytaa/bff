@@ -1,3 +1,5 @@
+import { accountBilling } from './lib/paymentConfiguration';
+import { queryMemberships } from './lib/membershipStorage';
 import {
   PRODUCT_ACCESS_VERSION,
   defaultProductAccessGrantRequestSchema,
@@ -5,6 +7,7 @@ import {
   productAccessKeySchema,
   productAccessPeriodKeySchema,
   type DevelopmentProductAccessGrantRequest,
+  type ProductAccessProjection,
 } from '@bff/contracts';
 import { v } from 'convex/values';
 
@@ -17,6 +20,11 @@ import {
 } from './_generated/server';
 import { developmentProductAccessRouteEnabled } from './developmentProductAccess';
 import { fail } from './lib/errors';
+import {
+  readApplicableBenefitSources,
+  sandboxAccountPolicy,
+  type BenefitScope,
+} from './lib/paymentBenefits';
 
 export const productFeatureFlagValidator = v.object({
   key: v.string(),
@@ -46,6 +54,17 @@ export const productUnitGrantValidator = v.object({
   ),
 });
 
+export const productResourceValidator = v.object({
+  resourceKind: v.string(),
+  resourceKey: v.string(),
+});
+
+const billingAccessFields = {
+  accessRevision: v.number(),
+  validBefore: v.number(),
+  restricted: v.boolean(),
+};
+
 export const productAccessProjectionValidator = v.object({
   version: v.literal(PRODUCT_ACCESS_VERSION),
   accountId: v.string(),
@@ -62,6 +81,15 @@ export const productAccessProjectionValidator = v.object({
   unitGrants: v.array(productUnitGrantValidator),
   effectiveAt: v.number(),
   updatedAt: v.number(),
+  sandbox: v.optional(
+    v.object({ ...billingAccessFields, contextKey: v.literal('sandbox') }),
+  ),
+  billing: v.optional(
+    v.object({
+      ...billingAccessFields,
+      contextKey: v.union(v.literal('sandbox'), v.literal('live')),
+    }),
+  ),
 });
 
 export const accountContextArgs = {
@@ -75,7 +103,7 @@ export interface ResolvedAccountContext {
   readonly environment: Doc<'businessEnvironments'>;
   readonly account: Doc<'accounts'>;
   readonly user: Doc<'businessUsers'>;
-  readonly membership: Doc<'memberships'>;
+  readonly membership: Doc<'memberships' | 'accountMemberships'>;
 }
 
 export async function resolveAccountContext(
@@ -115,8 +143,9 @@ export async function resolveAccountContext(
   if (!account || !user) {
     return fail('FORBIDDEN', 'Account access is unavailable');
   }
-  const membership = await ctx.db
-    .query('memberships')
+  const membership = await (
+    await queryMemberships(ctx, environment._id)
+  )
     .withIndex('by_environment_account_user', (query) =>
       query
         .eq('environmentId', environment._id)
@@ -210,7 +239,7 @@ function projection(
   context: ResolvedAccountContext,
   grant: Doc<'accountAccessGrants'> | null,
   now: number,
-) {
+): ProductAccessProjection {
   if (!grant) {
     return {
       version: PRODUCT_ACCESS_VERSION,
@@ -241,11 +270,153 @@ function projection(
   };
 }
 
+export function requestedBenefitScope(resource?: {
+  resourceKind: string;
+  resourceKey: string;
+}): BenefitScope {
+  if (!resource) return { kind: 'account' };
+  productAccessKeySchema.parse(resource.resourceKind);
+  if (!resource.resourceKey || resource.resourceKey.length > 128)
+    return fail('VALIDATION_ERROR', 'Invalid resource reference');
+  return { kind: 'resource', ...resource };
+}
+
+/** Source-backed read; cached summaries are never grant or spending authority. */
+export async function sandboxProductAccess(
+  ctx: QueryCtx | MutationCtx,
+  context: ResolvedAccountContext,
+  now: number,
+  resource?: { resourceKind: string; resourceKey: string },
+): Promise<ProductAccessProjection> {
+  const lane = accountBilling(context.account);
+  if (!lane || lane.lane === 'preparing')
+    return fail('FORBIDDEN', 'Account access is not ready');
+  const policy = await sandboxAccountPolicy(ctx, {
+    environmentId: context.environment._id,
+    accountId: context.account._id,
+    contextKey: lane.contextKey,
+    now,
+  });
+  const { sources, validBefore } = await readApplicableBenefitSources(ctx, {
+    environmentId: context.environment._id,
+    accountId: context.account._id,
+    contextKey: lane.contextKey,
+    scope: requestedBenefitScope(resource),
+    now,
+  });
+  const totals = new Map<
+    string,
+    { behavior: 'permission' | 'capacity' | 'consumable'; quantity: number }
+  >();
+  for (const source of sources) {
+    const prior = totals.get(source.capability.key);
+    if (prior && prior.behavior !== source.capability.behavior)
+      return fail('CONFIGURATION_ERROR', 'Capability behavior conflicts');
+    const quantity = (prior?.quantity ?? 0) + source.quantity;
+    if (!Number.isSafeInteger(quantity))
+      return fail(
+        'CONFIGURATION_ERROR',
+        'Capability quantity exceeds its bound',
+      );
+    totals.set(source.capability.key, {
+      behavior: source.capability.behavior,
+      quantity,
+    });
+  }
+  const paid = sources
+    .filter((source) => source.source.kind === 'order')
+    .sort(
+      (a, b) =>
+        Number(b.scope.kind === 'resource') -
+          Number(a.scope.kind === 'resource') ||
+        b.effectiveAt - a.effectiveAt ||
+        a._id.localeCompare(b._id),
+    );
+  let offerKey = 'free';
+  let offerRevision = 1;
+  let offerEffectiveAt = context.account.createdAt;
+  const classifiedOrders = new Set<Doc<'accountOrders'>['_id']>();
+  for (const representative of paid) {
+    if (
+      representative.source.kind !== 'order' ||
+      classifiedOrders.has(representative.source.orderId)
+    )
+      continue;
+    classifiedOrders.add(representative.source.orderId);
+    const order = await ctx.db.get(representative.source.orderId);
+    if (
+      !order ||
+      order.environmentId !== context.environment._id ||
+      order.accountId !== context.account._id ||
+      order.contextKey !== lane.contextKey
+    )
+      return fail('CONFIGURATION_ERROR', 'Benefit order provenance is invalid');
+    const offer = await ctx.db.get(order.offerConfigId);
+    if (!offer || offer.environmentId !== context.environment._id)
+      return fail('CONFIGURATION_ERROR', 'Benefit offer provenance is invalid');
+    const prepaidPack =
+      offer.cadence === 'one_time' &&
+      offer.items.every(
+        (item) =>
+          item.benefits.length > 0 &&
+          item.benefits.every(
+            (benefit) =>
+              benefit.capability.behavior === 'consumable' &&
+              benefit.scope === 'account',
+          ),
+      );
+    if (prepaidPack) continue;
+    offerKey = offer.offerKey;
+    offerRevision = order.offerRevision;
+    offerEffectiveAt = representative.effectiveAt;
+    break;
+  }
+  const billingAccess = {
+    accessRevision: lane.accessRevision,
+    validBefore,
+    restricted: policy.restricted,
+  };
+  return {
+    version: PRODUCT_ACCESS_VERSION,
+    accountId: context.account.publicId,
+    offerKey,
+    offerRevision,
+    source: paid.length ? ('provider' as const) : ('default' as const),
+    featureFlags: [...totals]
+      .filter(([, value]) => value.behavior === 'permission')
+      .map(([key, value]) => ({ key, enabled: value.quantity > 0 })),
+    numericLimits: [...totals]
+      .filter(([, value]) => value.behavior === 'capacity')
+      .map(([key, value]) => ({ key, value: value.quantity })),
+    unitGrants: [...totals]
+      .filter(([, value]) => value.behavior === 'consumable')
+      .map(([unitType, value]) => ({
+        unitType,
+        periodKey: `${lane.contextKey}-current`,
+        allowance: value.quantity,
+      })),
+    effectiveAt: offerEffectiveAt,
+    updatedAt: Math.max(
+      lane.updatedAt,
+      ...sources.map((source) => source.updatedAt),
+    ),
+    ...(lane.contextKey === 'live'
+      ? { billing: { ...billingAccess, contextKey: 'live' as const } }
+      : { sandbox: { ...billingAccess, contextKey: 'sandbox' as const } }),
+  };
+}
+
 export const currentForAccount = internalQuery({
-  args: { ...accountContextArgs, now: v.number() },
+  args: {
+    ...accountContextArgs,
+    now: v.number(),
+    resource: v.optional(productResourceValidator),
+  },
   returns: productAccessProjectionValidator,
   handler: async (ctx, args) => {
     const context = await resolveAccountContext(ctx, args);
+    if (accountBilling(context.account))
+      return await sandboxProductAccess(ctx, context, args.now, args.resource);
     return projection(
       context,
       await findAccessGrant(ctx, context.environment._id, context.account._id),
@@ -280,6 +451,8 @@ export const ensureDefaultForAccount = internalMutation({
       unitGrants: args.unitGrants,
     });
     const context = await resolveAccountContext(ctx, args);
+    if (accountBilling(context.account))
+      return await sandboxProductAccess(ctx, context, args.now);
     const existing = await findAccessGrant(
       ctx,
       context.environment._id,
@@ -339,6 +512,8 @@ export async function storeDevelopmentAccess(
   source: 'development_mock' | 'test_mock' = 'development_mock',
 ) {
   const context = await resolveAccountContext(ctx, args);
+  if (accountBilling(context.account))
+    return fail('FORBIDDEN', 'Provider benefits control this account access');
   const input: DevelopmentProductAccessGrantRequest =
     developmentProductAccessGrantRequestSchema.parse({
       offerKey: args.offerKey,

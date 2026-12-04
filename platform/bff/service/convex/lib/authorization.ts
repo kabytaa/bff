@@ -77,7 +77,9 @@ export function isAllowedOperator(identity: OperatorIdentity): boolean {
   return allowlist.includes(email);
 }
 
-export async function requireOperator(ctx: GenericQueryCtx<DataModel>) {
+export async function requireOperator(
+  ctx: Pick<GenericQueryCtx<DataModel>, 'auth'>,
+) {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) {
     return fail('UNAUTHENTICATED', 'Authentication is required');

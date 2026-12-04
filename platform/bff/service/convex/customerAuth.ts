@@ -1,3 +1,4 @@
+import { insertMembership } from './lib/membershipStorage';
 import { z } from 'zod';
 import { v } from 'convex/values';
 
@@ -141,7 +142,9 @@ export async function buildCurrentCustomer(
     if (!account || account.environmentId !== environment._id) {
       return fail('CONFIGURATION_ERROR', 'Customer membership is invalid');
     }
-    accounts.push(toAccountSummary(environment, account, membership, user));
+    accounts.push(
+      await toAccountSummary(ctx, environment, account, membership, user),
+    );
   }
 
   return {
@@ -307,7 +310,7 @@ export async function bootstrapCustomerInMutation(
         createdAt: args.now,
         updatedAt: args.now,
       });
-      await ctx.db.insert('memberships', {
+      await insertMembership(ctx, {
         environmentId: environment._id,
         accountId,
         userId,

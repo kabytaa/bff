@@ -1,24 +1,32 @@
+import { BffAuthClientError } from '@tofler/bff-auth/browser';
 import type { InvitationPreview } from '@tofler/bff-auth/core';
-import { BffAuthLink, useBffAuth } from '@tofler/bff-auth/react';
+import {
+  BffAuthLink,
+  BffSignOutButton,
+  useBffAuth,
+} from '@tofler/bff-auth/react';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { safeProductMessage } from '../product-error';
+
+type InvitationError = { message: string } | { switchSignIn: true };
 
 export function Component() {
   const { invitationToken } = useParams();
   const { client, state } = useBffAuth();
   const navigate = useNavigate();
   const [preview, setPreview] = useState<InvitationPreview | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<InvitationError | null>(null);
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const switchSignIn = error !== null && 'switchSignIn' in error;
 
   useEffect(() => {
     let cancelled = false;
     setError(null);
     setPreview(null);
     if (!invitationToken) {
-      setError('This invitation link is incomplete.');
+      setError({ message: 'This invitation link is incomplete.' });
       return;
     }
     void client
@@ -28,9 +36,10 @@ export function Component() {
       })
       .catch(() => {
         if (!cancelled)
-          setError(
-            'This invitation is invalid, expired or no longer available. Ask the owner for a new link, or retry if your connection was interrupted.',
-          );
+          setError({
+            message:
+              'This invitation is invalid, expired or no longer available. Ask the owner for a new link, or retry if your connection was interrupted.',
+          });
       });
     return () => {
       cancelled = true;
@@ -45,9 +54,16 @@ export function Component() {
       await client.acceptInvitation(invitationToken);
       navigate('/projects', { replace: true });
     } catch (caught) {
-      setError(
-        safeProductMessage(caught, 'The invitation could not be accepted.'),
-      );
+      if (caught instanceof BffAuthClientError && caught.code === 'FORBIDDEN') {
+        setError({ switchSignIn: true });
+      } else {
+        setError({
+          message: safeProductMessage(
+            caught,
+            'The invitation could not be accepted.',
+          ),
+        });
+      }
     } finally {
       setBusy(false);
     }
@@ -63,14 +79,11 @@ export function Component() {
             : 'Review your invitation'}
         </h1>
         {preview?.state === 'pending' ? (
-          <p>
-            You were invited to collaborate on projects and reusable designs in
-            this workspace.
-          </p>
+          <p>Join this workspace to work on shared projects and designs.</p>
         ) : null}
-        {error ? (
+        {error && 'message' in error ? (
           <p className="notice error" role="alert">
-            {error}
+            {error.message}
             <button
               className="secondary-button"
               type="button"
@@ -81,7 +94,23 @@ export function Component() {
             </button>
           </p>
         ) : null}
-        {!preview && !error ? <p>Checking the invitation…</p> : null}
+        {switchSignIn && 'customer' in state ? (
+          <div className="notice error" role="alert">
+            <p>
+              This account couldn’t accept the invitation. Sign in with the
+              email address your teammate used for this invitation.
+            </p>
+            <BffSignOutButton className="secondary-button">
+              Sign out to switch email
+            </BffSignOutButton>
+          </div>
+        ) : null}
+        {!preview && !error ? (
+          <p role="status">Checking the invitation…</p>
+        ) : null}
+        {preview?.state === 'pending' && state.status === 'loading' ? (
+          <p role="status">Checking your session…</p>
+        ) : null}
         {state.status === 'recoverable_error' ? (
           <div className="notice error" role="alert">
             <p>Your session could not be checked. Retry it before accepting.</p>
@@ -95,14 +124,21 @@ export function Component() {
           </div>
         ) : null}
         {preview?.state === 'pending' && state.status === 'signed_out' ? (
-          <BffAuthLink
-            className="button"
-            intent="continue"
-            returnPath={`/invite/${encodeURIComponent(invitationToken ?? '')}`}
-          >
-            Sign in to accept
-          </BffAuthLink>
+          <>
+            <p className="invitation-sign-in-note">
+              Sign in with the email address your teammate used for this
+              invitation.
+            </p>
+            <BffAuthLink
+              className="button"
+              intent="continue"
+              returnPath={`/invite/${encodeURIComponent(invitationToken ?? '')}`}
+            >
+              Sign in to accept
+            </BffAuthLink>
+          </>
         ) : preview?.state === 'pending' &&
+          !switchSignIn &&
           state.status !== 'loading' &&
           state.status !== 'recoverable_error' ? (
           <button

@@ -1,3 +1,4 @@
+import { queryMemberships, patchMembership } from './lib/membershipStorage';
 import { z } from 'zod';
 import { v } from 'convex/values';
 import { requireTestWorkspaceMember } from './mockCheckout';
@@ -13,6 +14,7 @@ import type { Doc } from './_generated/dataModel';
 import { internalMutation, type MutationCtx } from './_generated/server';
 import { validateBusinessEnvironmentKey } from './lib/businessEnvironment';
 import { fail } from './lib/errors';
+import { effectiveAccountPolicy } from './lib/accountPolicy';
 import { findMembershipByPublicId } from './memberships';
 import { recordSecurityEvent } from './securityEvents';
 
@@ -154,8 +156,9 @@ async function requireTransferActors(
   ) {
     return fail('NOT_FOUND', 'Ownership transfer target was not found');
   }
-  const ownerMembership = await ctx.db
-    .query('memberships')
+  const ownerMembership = await (
+    await queryMemberships(ctx, environment._id)
+  )
     .withIndex('by_environment_account_user', (query) =>
       query
         .eq('environmentId', environment._id)
@@ -569,8 +572,9 @@ export const exchangeProof = internalMutation({
       args.now + TRANSFER_PROOF_TTL_MILLISECONDS,
       transaction.expiresAt,
     );
-    const currentOwnerMembership = await ctx.db
-      .query('memberships')
+    const currentOwnerMembership = await (
+      await queryMemberships(ctx, environment._id)
+    )
       .withIndex('by_environment_account_user', (query) =>
         query
           .eq('environmentId', environment._id)
@@ -695,16 +699,20 @@ export const transfer = internalMutation({
     }
 
     await requireTestWorkspaceMember(ctx, account, newOwner);
-    const previousOwnerRole =
-      (account.policyOverrides?.adminRoleEnabled ??
-      environment.customerAuth.accountDefaults.adminRoleEnabled)
-        ? ('admin' as const)
-        : ('member' as const);
-    await ctx.db.patch(previousOwnerMembership._id, {
+    const policy = await effectiveAccountPolicy(
+      ctx,
+      environment,
+      account,
+      args.now,
+    );
+    const previousOwnerRole = policy.adminRoleEnabled
+      ? ('admin' as const)
+      : ('member' as const);
+    await patchMembership(ctx, previousOwnerMembership._id, {
       role: previousOwnerRole,
       updatedAt: args.now,
     });
-    await ctx.db.patch(newOwnerMembership._id, {
+    await patchMembership(ctx, newOwnerMembership._id, {
       role: 'owner',
       updatedAt: args.now,
     });

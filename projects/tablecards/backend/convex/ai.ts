@@ -1,5 +1,7 @@
 'use node';
 
+import { providerProductAccess } from '@bff/contracts';
+
 import { deflateSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 
@@ -16,6 +18,17 @@ import {
   tablecardsDevelopmentMocksEnabled,
 } from './environment';
 import { fail } from './lib/productErrors';
+import {
+  pinSandboxJobAuthorization,
+  type SandboxJobAuthorization,
+} from './lib/jobAuthorization';
+import {
+  benefitEnabled,
+  getAuthorizedProductAccess,
+  productAccessContext,
+  requireProductWrites,
+  resolveProjectResource,
+} from './lib/productRights';
 import {
   cloudflareImages,
   validateReferenceImage,
@@ -59,6 +72,7 @@ const startReference = makeFunctionReference<
     idempotencyKey: string;
     referenceDigest?: string;
     provider?: 'cloudflare' | 'development';
+    sandboxAuthorization?: SandboxJobAuthorization;
   },
   StartedBatch
 >('aiState:start');
@@ -86,10 +100,15 @@ const confirmUnitCommitReference = makeFunctionReference<
   { accountId: string; batchId: string },
   null
 >('aiState:confirmUnitCommit');
+const canCommitUnitsReference = makeFunctionReference<
+  'query',
+  { accountId: string; batchId: string; reservationId: string },
+  boolean
+>('aiState:canCommitUnits');
 const completeReference = makeFunctionReference<
   'mutation',
   { accountId: string; batchId: string },
-  null
+  'ready' | 'failed'
 >('aiState:complete');
 const rejectUnitCommitReference = makeFunctionReference<
   'mutation',
@@ -252,25 +271,41 @@ export const generate = action({
       if (prompt.length < 3 || prompt.length > 400) {
         fail('INVALID_INPUT', 'Describe the background in 3 to 400 characters');
       }
-      const access = await client.getAccess({ contextToken: args.accessToken });
-      if (access.accountId !== auth.accountId) {
-        fail('FORBIDDEN', 'The account context does not match');
-      }
+      const resource = await resolveProjectResource(
+        ctx,
+        auth.accountId,
+        args.projectId,
+      );
+      const access = await getAuthorizedProductAccess(
+        client,
+        args.accessToken,
+        auth.accountId,
+        resource,
+      );
+      requireProductWrites(access);
+      const sourceBacked = providerProductAccess(access) !== undefined;
+      const unitContext = productAccessContext(args.accessToken, sourceBacked);
       const unitGrant = access.unitGrants.find(
         (grant) => grant.unitType === UNIT_TYPE,
       );
-      if (!unitGrant || unitGrant.allowance < 1) {
+      if (
+        !unitGrant ||
+        unitGrant.allowance < 1 ||
+        (sourceBacked && !benefitEnabled(access, 'ai_backgrounds'))
+      ) {
         fail('ENTITLEMENT_REQUIRED', 'No AI background batches are available');
       }
-      const reusableAssetsEnabled = access.featureFlags.some(
-        (feature) => feature.key === 'reusable_presets' && feature.enabled,
-      );
+      const reusableAssetsEnabled = benefitEnabled(access, 'reusable_presets');
       if (!reusableAssetsEnabled && args.projectId === undefined) {
         fail(
           'INVALID_INPUT',
           'Open a saved event before generating event-only backgrounds',
         );
       }
+      const sandboxAuthorization = pinSandboxJobAuthorization(
+        access,
+        resource?.resourceKey,
+      );
       const startInput = {
         accountId: auth.accountId,
         userId: auth.userId,
@@ -278,6 +313,7 @@ export const generate = action({
         prompt,
         idempotencyKey: args.idempotencyKey,
         provider,
+        ...(sandboxAuthorization ? { sandboxAuthorization } : {}),
         ...(args.referenceImage
           ? {
               referenceDigest: createHash('sha256')
@@ -297,10 +333,28 @@ export const generate = action({
         unitCommitConfirmed: boolean,
       ) => {
         if (!unitCommitConfirmed) {
-          const committed = await client.commitUnits(
-            { contextToken: args.accessToken },
-            { reservationId, idempotencyKey: args.idempotencyKey },
-          );
+          const canCommit =
+            !sourceBacked ||
+            (await ctx.runQuery(canCommitUnitsReference, {
+              ...batchInput,
+              reservationId,
+            }));
+          const settleInput = {
+            reservationId,
+            idempotencyKey: args.idempotencyKey,
+          };
+          const committed = canCommit
+            ? await client.commitUnits(unitContext, settleInput)
+            : await client.releaseUnits(unitContext, settleInput);
+          if (
+            sourceBacked &&
+            (committed.reservation.id !== reservationId ||
+              committed.reservation.unitType !== UNIT_TYPE ||
+              committed.reservation.amount !== 1 ||
+              committed.balance.accountId !== auth.accountId)
+          ) {
+            fail('CONFLICT', 'The AI unit confirmation does not match');
+          }
           if (
             committed.reservation.state === 'expired' ||
             committed.reservation.state === 'released'
@@ -313,8 +367,8 @@ export const generate = action({
           }
           await ctx.runMutation(confirmUnitCommitReference, batchInput);
         }
-        await ctx.runMutation(completeReference, batchInput);
-        return { batchId: started.publicId, status: 'ready' as const };
+        const status = await ctx.runMutation(completeReference, batchInput);
+        return { batchId: started.publicId, status };
       };
       const keepCompletionPending = async () => {
         try {
@@ -324,6 +378,7 @@ export const generate = action({
           );
           if (
             durableBatch.status === 'ready' ||
+            durableBatch.status === 'failed' ||
             durableBatch.unitCommitRejected
           ) {
             return { batchId: started.publicId, status: durableBatch.status };
@@ -340,7 +395,7 @@ export const generate = action({
       };
       if (!started.created) {
         if (
-          started.status !== 'ready' &&
+          started.status === 'generating' &&
           !started.unitCommitRejected &&
           started.generatedAssetsPersisted &&
           started.reservationId
@@ -361,20 +416,31 @@ export const generate = action({
       let outputsPersistenceStarted = false;
       const stored: Id<'_storage'>[] = [];
       try {
-        const reservation = await client.reserveUnits(
-          { contextToken: args.accessToken },
-          {
-            unitType: UNIT_TYPE,
-            amount: 1,
-            idempotencyKey: args.idempotencyKey,
-          },
-        );
+        const reservation = await client.reserveUnits(unitContext, {
+          unitType: UNIT_TYPE,
+          amount: 1,
+          idempotencyKey: args.idempotencyKey,
+          ...(sourceBacked && resource ? { resource } : {}),
+        });
+        if (reservation.reservation.state !== 'reserved')
+          fail('CONFLICT', 'The AI unit reservation is unavailable');
+        if (
+          sourceBacked &&
+          (reservation.reservation.unitType !== UNIT_TYPE ||
+            reservation.reservation.amount !== 1 ||
+            reservation.reservation.expiresAt <= Date.now() ||
+            reservation.balance.accountId !== auth.accountId)
+        ) {
+          fail('CONFLICT', 'The AI unit reservation does not match');
+        }
         reservationId = reservation.reservation.id;
         await ctx.runMutation(markGeneratingReference, {
           accountId: auth.accountId,
           batchId: started.publicId,
           reservationId,
         });
+        if (sourceBacked)
+          await resolveProjectResource(ctx, auth.accountId, args.projectId);
         const images = await generateImages(
           prompt,
           provider,
@@ -386,6 +452,8 @@ export const generate = action({
             'The provider returned an incomplete batch',
           );
         }
+        if (sourceBacked)
+          await resolveProjectResource(ctx, auth.accountId, args.projectId);
         const assets = [];
         for (const image of images) {
           const storageId = await ctx.storage.store(
@@ -418,8 +486,11 @@ export const generate = action({
           } catch {
             // The next identical request will reconcile the durable batch.
           }
-          if (durableBatch?.status === 'ready') {
-            return { batchId: started.publicId, status: 'ready' };
+          if (
+            durableBatch?.status === 'ready' ||
+            durableBatch?.status === 'failed'
+          ) {
+            return { batchId: started.publicId, status: durableBatch.status };
           }
           if (
             durableBatch === undefined ||
@@ -431,13 +502,10 @@ export const generate = action({
         for (const storageId of stored) await ctx.storage.delete(storageId);
         if (reservationId) {
           try {
-            await client.releaseUnits(
-              { contextToken: args.accessToken },
-              {
-                reservationId,
-                idempotencyKey: args.idempotencyKey,
-              },
-            );
+            await client.releaseUnits(unitContext, {
+              reservationId,
+              idempotencyKey: args.idempotencyKey,
+            });
           } catch {
             // Reservation expiry is the final safety net if BFF is unavailable.
           }

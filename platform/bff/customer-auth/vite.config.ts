@@ -1,32 +1,72 @@
 import react from '@vitejs/plugin-react';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
+
+import { paddleCheckoutHeaders } from './checkout-headers.ts';
+import { isPaddleClientToken, type PaddleMode } from './src/paddleCheckout.ts';
 
 const projectRoot = dirname(fileURLToPath(import.meta.url));
 const workspaceRoot = resolve(projectRoot, '../../..');
 
-export default defineConfig({
-  root: projectRoot,
-  plugins: [react()],
-  resolve: {
-    alias: {
-      '@bff/contracts': resolve(
-        workspaceRoot,
-        'platform/bff/libs/contracts/src/index.ts',
-      ),
-      '@bff/static-config': resolve(
-        workspaceRoot,
-        'platform/bff/libs/config/src/index.ts',
-      ),
+export function customerAuthConfig(mode: string, development: boolean) {
+  const token = loadEnv(mode, projectRoot, 'VITE_').VITE_PADDLE_CLIENT_TOKEN;
+  const expectedMode: PaddleMode = development ? 'sandbox' : 'live';
+  if (token && !isPaddleClientToken(expectedMode, token)) {
+    throw new Error(
+      `VITE_PADDLE_CLIENT_TOKEN must be a Paddle ${expectedMode} client-side token.`,
+    );
+  }
+  const paddleMode = development || token ? expectedMode : null;
+  const outDir = resolve(
+    workspaceRoot,
+    development
+      ? 'dist/platform/bff/customer-auth-development'
+      : 'dist/platform/bff/customer-auth',
+  );
+  return defineConfig({
+    root: projectRoot,
+    define: { __BFF_PADDLE_MODE__: JSON.stringify(paddleMode) },
+    plugins: [
+      react(),
+      ...(paddleMode
+        ? [paddleCheckoutHeaders(projectRoot, outDir, paddleMode)]
+        : []),
+    ],
+    resolve: {
+      alias: {
+        '@bff/contracts': resolve(
+          workspaceRoot,
+          'platform/bff/libs/contracts/src/index.ts',
+        ),
+        '@bff/static-config': resolve(
+          workspaceRoot,
+          'platform/bff/libs/config/src/index.ts',
+        ),
+      },
     },
-  },
-  build: {
-    emptyOutDir: true,
-    outDir: resolve(workspaceRoot, 'dist/platform/bff/customer-auth'),
-  },
-  server: {
-    host: '127.0.0.1',
-    port: 4201,
-  },
-});
+    build: {
+      emptyOutDir: true,
+      outDir,
+      ...(development
+        ? {
+            rollupOptions: {
+              input: {
+                main: resolve(projectRoot, 'index.html'),
+                developmentAuth: resolve(
+                  projectRoot,
+                  'index.development-auth.html',
+                ),
+              },
+            },
+          }
+        : {}),
+    },
+    server: {
+      host: '127.0.0.1',
+      port: 4201,
+    },
+  });
+}
+
+export default defineConfig(({ mode }) => customerAuthConfig(mode, false));

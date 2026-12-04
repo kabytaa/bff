@@ -30,6 +30,44 @@ function access() {
 }
 
 describe('createBffProductAccessClient', () => {
+  it('accepts a sandbox projection and sends a scoped read only with its supplied service authorization', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const sandbox = {
+      contextKey: 'sandbox',
+      accessRevision: 4,
+      validBefore: 1_800_000_000_000,
+      restricted: false,
+    };
+    const client = createBffProductAccessClient({
+      bffBaseUrl: baseUrl,
+      environmentKey,
+      fetch: async (input, init) => {
+        calls.push({ url: String(input), init });
+        return response({ ...access(), sandbox });
+      },
+    });
+    const serviceToken = 'synthetic_scope_service_token_001';
+    await expect(
+      client.getAccess(
+        { ...context, serviceToken },
+        {
+          resource: {
+            resourceKind: 'project',
+            resourceKey: 'project_public_identifier',
+          },
+        },
+      ),
+    ).resolves.toMatchObject({ sandbox });
+    expect(calls[0]?.url).toBe(
+      `${baseUrl}/v1/product-access?resourceKind=project&resourceKey=project_public_identifier`,
+    );
+    expect(
+      new Headers(calls[0]?.init?.headers).get(
+        'x-tofler-service-authorization',
+      ),
+    ).toBe(`Bearer ${serviceToken}`);
+  });
+
   it('initializes default access only with a bounded server credential, never sending it on ordinary reads', async () => {
     const calls: Array<{ url: string; init?: RequestInit }> = [];
     const client = createBffProductAccessClient({

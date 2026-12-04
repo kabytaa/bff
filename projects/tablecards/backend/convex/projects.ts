@@ -201,6 +201,26 @@ export const get = query({
   ),
 });
 
+export const requireOwnedProject = internalQuery({
+  args: {
+    accountId: v.string(),
+    projectId: v.string(),
+    allowArchived: v.optional(v.boolean()),
+  },
+  returns: v.null(),
+  handler: async (ctx, { accountId, projectId, allowArchived }) => {
+    const project = await ctx.db
+      .query('projects')
+      .withIndex('by_account_public_id', (q) =>
+        q.eq('accountId', accountId).eq('publicId', projectId),
+      )
+      .unique();
+    if (!project || (!allowArchived && project.state !== 'active'))
+      fail('NOT_FOUND', 'The project was not found');
+    return null;
+  },
+});
+
 export const saveAuthorized = internalMutation({
   args: {
     accountId: v.string(),
@@ -214,6 +234,7 @@ export const saveAuthorized = internalMutation({
       nameStyle: v.optional(nameStyle),
     }),
     maximumActiveProjects: v.number(),
+    enforceActiveProjectLimitOnEdit: v.optional(v.boolean()),
     maximumCards: v.number(),
     allowUploadedDesigns: v.boolean(),
     allowAiDesigns: v.boolean(),
@@ -305,21 +326,35 @@ export const saveAuthorized = internalMutation({
     if (requestedProjectId && !existing) {
       fail('NOT_FOUND', 'The project was not found');
     }
-    if (!existing) {
+    if (!existing || args.enforceActiveProjectLimitOnEdit) {
+      // A new project would take one slot. Editing may continue at the limit,
+      // but paid-expiry recovery requires archiving when already over it.
+      const countLimit = args.maximumActiveProjects + (existing ? 1 : 0);
       if (
         !Number.isSafeInteger(args.maximumActiveProjects) ||
+        !Number.isSafeInteger(countLimit) ||
         args.maximumActiveProjects < 1
       ) {
-        fail('ENTITLEMENT_REQUIRED', 'Project creation is unavailable');
+        fail(
+          'ENTITLEMENT_REQUIRED',
+          existing
+            ? 'Project editing is unavailable'
+            : 'Project creation is unavailable',
+        );
       }
       const active = await ctx.db
         .query('projects')
         .withIndex('by_account_state_updated_at', (q) =>
           q.eq('accountId', args.accountId).eq('state', 'active'),
         )
-        .take(args.maximumActiveProjects);
-      if (active.length >= args.maximumActiveProjects) {
-        fail('LIMIT_EXCEEDED', 'The active project limit has been reached');
+        .take(countLimit);
+      if (active.length >= countLimit) {
+        fail(
+          'LIMIT_EXCEEDED',
+          existing
+            ? 'Archive a project before editing while over the active project limit'
+            : 'The active project limit has been reached',
+        );
       }
     }
 

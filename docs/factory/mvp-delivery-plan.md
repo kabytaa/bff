@@ -1,6 +1,6 @@
 # Business Factory — TableCards MVP-to-Launch Plan
 
-Updated: 2026-10-14.
+Updated: 2026-10-25.
 
 This is the single authoritative MVP delivery roadmap for the first Business
 Factory product: accepted build scope, dependencies and launch acceptance live
@@ -67,7 +67,7 @@ Automatic initial receipts remain separate. Both roles may share suitable
 Business knowledge/procedures, with distinct context and tool boundaries, and
 need repeatable answer evaluation and approved-knowledge/disclosure review.
 Andrew wants an on-demand Codex review/improvement skill, not mandatory manual
-analysis. [The active customer-operations brainstorm](../../.agent/brainstorms/261008-customer-operations-backoffice.md#helper-first-ticket-suggestions-and-shared-answer-checks--2026-10-08)
+analysis. [The active customer-operations brainstorm](../../.agent/brainstorms/261008-customer-operations-backoffice.md#current-direction)
 owns the alternatives and detailed contracts. AI SDK with existing Convex and
 Resend are selected; the cheap-model winner and exact evaluation/integration
 details follow later testing/planning. No code/schema change is approved.
@@ -87,7 +87,7 @@ authorization contracts remain open.
 automation/monetization/marketing reviews and their proposal inbox are explicitly
 [post-MVP future ideas](../architecture/future-ideas.md#post-mvp-ai-company-organization),
 not this build's choices or MVP dependencies. The current helper/support
-discussion includes useful [operating/evaluation skills](../../.agent/brainstorms/261008-customer-operations-backoffice.md#current-build-operating-skills--scope-refinement-2026-10-09),
+discussion includes useful [operating/evaluation skills](../../.agent/brainstorms/261008-customer-operations-backoffice.md#deferred-organization-and-operating-skill-distinction),
 initially invoked manually through Codex. Dots is optional and requires verification,
 not a required connector. This corrects Andrew's "Build 4" reference to current
 work; it does not renumber builds or move payment dependencies.
@@ -139,8 +139,10 @@ adding scope or creating another roadmap.
 **Current checkpoint: Operator work**, implemented and verified in development
 and the separately authorized 2026-10-14 no-charge production release.
 The [release review](../../projects/tablecards/docs/reviews/261014-operator-work-production.md)
-records publication, tests and accepted limitations. **Payments is on hold** for Paddle access/confirmed terms,
-not completed or removed. Non-billing customer/support work can proceed from
+records publication, tests and accepted limitations. **The payments brainstorm is
+active**, based on the completed research. Andrew reports a Paddle account created on 2026-10-15;
+live/domain/payout approval and sub-$10 terms remain unverified. Payments is not
+implemented or approved for planning. Non-billing customer/support work can proceed from
 the released identity and TableCards base; verified payment facts depend on
 Payments. Provider-neutral local work need not wait for hosted credentials.
 
@@ -158,7 +160,7 @@ setup, code work and production deployment still require their applicable author
 | 1         | Foundation     | Workspace, shared service, contracts and validation harness                               | Completed; no dependency                                                                                                |
 | 2         | Identity       | Google authentication, accounts and shared SDK                                            | Completed; Foundation                                                                                                   |
 | 3         | TableCards     | Import, designs, complete preview, PDF and no-charge checkout                             | Published preview; Foundation/Identity and product contract, not final customer launch                                  |
-| 4         | Payments       | Real checkout, subscriptions and paid-access lifecycle                                    | On hold; TableCards, confirmed Paddle access/terms for hosted checks                                                    |
+| 4         | Payments       | Real checkout, subscriptions and paid-access lifecycle                                    | Brainstorm active; bounded sandbox proof complete; final contract/schema not approved; live approval/terms unverified |
 | 5         | Operator work  | Customer support, helper/support bots, business/customer visibility and usable backoffice | Current checkpoint production-verified; richer branding remains a goal; verified billing facts after Payments           |
 | 6         | Monitoring     | Technical health, errors and actionable alerts, not business activity                     | Later MVP; deployed flows and configured telemetry/alert transport; required before launch                              |
 | 7         | Marketing      | Positioning, launch messaging and first-user/pilot approach                               | Later MVP; accepted product promises and offers; detailed discussion deferred                                           |
@@ -225,8 +227,136 @@ The core regression fixture includes duplicate names, accents and long names. Au
 
 ### Build 4 — Payments
 
-**Status: On hold for Paddle access/confirmed terms.** This build remains an MVP
-requirement; non-billing Operator work does not need to wait for it.
+**Latest checkpoint — 2026-10-24:** four Astra reviews, the added marketing-rule
+follow-up and bounded actual sandbox proof are completed. The
+[research summary](../research/261015-paddle-payments.md#latest-evidence-bounded-sandbox-proof--2026-10-24)
+records provider findings, remaining limits and exact cleanup. These are no live
+money or implemented billing flows. Consolidated ERD/contract and overall/schema
+approval remain before planning; provider proof does not supply that approval.
+
+**Status — 2026-10-15: Brainstorm active; implementation not approved.** Andrew reports
+that his wife's self-employed business has created a Paddle account. The
+[needs-first research](../research/261015-paddle-payments.md) covers ledger
+alternatives, fees, data/lifecycle, refunds and explicit end-to-end idempotency.
+The [active brainstorm](../../.agent/brainstorms/261015-paddle-payments.md)
+records the numbered discussion and decisions. Q01 is accepted: small durable
+billing history with moderately provider-neutral records and native provider
+references, keeping future provider replacement from requiring a product rewrite.
+Paddle remains the initial integration; no universal framework, second provider
+or future tax/MoR choice is selected. Q02 accepts shared Business-configurable
+one-time/recurring charges and resource/account/time/consumable benefit combinations,
+not universal TableCards rules. Included/prepaid units and future postpaid billing
+may coexist. Q05 accepts source-specific configurable defaults: included units
+expire with their allowance period, purchased units keep their own expiry across
+ordinary plan changes; Business defaults allow authorized account overrides.
+Exact offer values, provider support and initial delivery remain undecided.
+This adds no TableCards credit-pack/postpaid promise. Exact schema and other policies remain open;
+there is no implementation-plan or live-payment approval.
+Seller/domain/payout approval and account-specific sub-$10 terms still need
+confirmation. This build remains an MVP requirement; non-billing Operator work
+does not need to wait for it.
+
+**2026-10-20 accepted billing-authority refinement:** Keep existing account roles,
+not a separate payer role. Ownership transfer leaves subscription, renewal date,
+credits and payment method unchanged, with a clear continued-billing warning and
+no mandatory card review. Admins may set a replacement payment method without
+seeing the existing card details; this is a scoped recovery action, not general
+plan/ownership authority or a full provider portal. Verify the provider's field
+visibility and clearly confirm any overdue amount that replacement would collect.
+This is the Q10 functional direction in the active brainstorm, not deployed
+behavior or schema/implementation approval. The later brainstorm register owns
+the current decision count; the Q10 discussion is not the final readiness state.
+
+**Card-data boundary clarified 2026-10-20:** Paddle collects/stores payment
+details; BFF holds no card details or masked card summaries in its interfaces,
+records, logs or bot context. Preserve necessary payment/subscription references
+and verified financial facts, filtering unwanted provider card metadata. Owner/
+Admin replacement launches scoped provider-controlled entry, not our own card
+form or access to existing card details. Shared billing UI concerns plans,
+subscription/usage state and permitted handoff controls.
+
+**2026-10-20 accepted billing-page placement (Q11):** Provide a ready shared
+BFF-hosted page for plans, billing status and BFF-held usage, configured by each
+Business. Minimal guarded launch/return integration; no required per-Business
+billing page or embedded SDK. Business-specific plan marketing and inline
+counters remain optional. Paddle owns payment entry, not the whole BFF page.
+This is an accepted functional direction, not an implemented billing dashboard
+or approval to plan/build.
+
+**2026-10-20 accepted discount scope (Q12):** Include broad supported configured
+discounts on eligible offers: public codes, first-purchase eligibility and
+personal restrictions, with per-account reuse limits and no stacked promotions.
+No aggregate cross-account cap or general automatic marketing/usage-triggered
+offers; the later narrow approved activation rule below is the explicit exception.
+Eligibility can gain supported conditions later; country filters are not current
+scope. Business values/provider constraints remain configuration/engineering work.
+No whole-brainstorm acceptance or implementation approval follows yet.
+
+**2026-10-20 accepted checkout-testing direction (Q13):** Designated test users
+may choose mock or Paddle checkout to experience the purchase-to-benefits flow,
+without a separate migration project or dropping test designation just to choose
+a route. Keep mocked/real payment evidence separate, protect paid benefits and
+retain authorized mock isolation. Sandbox/live must be clear; live charges need
+explicit confirmation. Andrew is not required to manually test disputes; Codex
+owns relevant implementation verification rather than a test-only dispute UI.
+All thirteen discussion decisions are captured; overall brainstorm acceptance
+before planning is still pending. The 2026-10-20 independent consistency review
+also identifies unproven upgrade/refund sequencing, paid/mock coexistence and a
+required first-release scope boundary; privacy/discount/provider lifecycle proofs
+remain gates. Captured policies do not mean the feature is implementation-ready.
+No implementation, charge or provider changes
+are approved by this discussion.
+
+**2026-10-24 marketing-ready promotion handoff:** Andrew clarifies that
+TableCards promotions must be real usable product capabilities, not only sandbox
+fixtures. Payments should supply repeatable validated configuration of approved
+offer/audience/saving/date values and ready-to-share codes/links, preserved across
+sign-in and enforced through final checkout/verified fulfillment. Marketing then
+focuses on positioning, audience, message and the campaign rather than designing
+payment mechanics or commissioning application changes per promotion. Business
+scope/unchosen terms live in [TableCards product](../../projects/tablecards/docs/product.md#proposed-payment-extensions--2026-10-24).
+Operator configuration belongs in validated automation, essential status in
+backoffice, customer redemption in the product/shared checkout. No mandatory web
+campaign builder, unsolicited bot posting, outreach/ad spend, schema or
+implementation approval follows. The later activation example selects 50% for
+three months, without activating a campaign or settling cap/cutoff mechanics.
+Sandbox proof is evidence
+for this requirement, not its delivery or paying-launch acceptance.
+
+**2026-10-24 bounded activation rule added:** Andrew includes a simple configured
+never-paid-account promotion after elapsed account age, delivered by permitted
+marketing email and/or shown on return. Payments supplies authoritative offer
+eligibility, issuance/expiry and redemption; the marketing-ready integration
+must supply the approved trigger and lawful delivery/presentation without a new
+campaign-builder project. The selected illustrative campaign promise is 50% off
+for three months, then normal price, with at most a seven-day personal claim
+window; precise eligible offers, account-age delay, reminder lead time, cutoff
+translation and activation remain unselected. This narrow approved-rule capability supersedes the blanket no-
+triggered-promotion exclusion for this case only; it does not authorize live
+emails, ML targeting, automatic price invention, a broad drip campaign or schema
+changes. Canonical behavior and legal/delivery safeguards remain in the linked
+TableCards product section, to be covered by the final review before planning.
+
+**2026-10-25 reconciliation:** native same-subscription same-interval changes
+keep their renewal anchor for both seat edits and plan switches. Preserve old
+included spending/reservations; only an allowance increase gets proportional
+extra product units, rounded up per accepted change, once. Pure decreases wait
+for renewal; a subsequent accepted upgrade explicitly supersedes an existing
+future downgrade. Tiny charges may use the accepted provider-native next-bill
+deferral, never a fabricated paid transaction or surcharge. The full-period
+restart/refill/unused-time refund policy is historical, not current.
+
+Accepted simplifications: merged source benefits/balances, rebuildable benefit
+summary, bounded checkout on orders, separate discount redemptions and no
+standalone operator audit. Operator actions retain exact proposal/decision/domain
+outcome references; executing domains own recovery, financial evidence and
+once-only effects. Include a glossary/old-to-new mapping and verify affected
+actual code/contracts, examples and ERD, not display aliases. Exact schema and
+migration remain unapproved; reconstruct truthful defaults/mock source benefits
+from existing access/bucket evidence before building derived summaries.
+The [reconciled open register](../../.agent/brainstorms/261015-paddle-payments.md#reconciled-open-questions--2026-10-25)
+controls remaining policy/proof work; do not reopen settled rules or mistake
+documentation cleanup for implementation-plan or production approval.
 
 After Paddle confirms the Israeli seller/payout and sub-`$10` one-time/recurring terms in writing, route the shared checkout interface to Paddle for normal customers; designated test users may use the no-charge mock in either deployment (2026-10-14 revision). Implement verified Event Pass and subscription state, idempotent webhooks and minimal purchase/acquisition events while preserving the Business-facing contract. Build on the Studio invitations, five-seat policy and shared design workflows demonstrated in Build 3, and add only the operator views needed for purchases, subscriptions and billing remediation. Do not add annual billing. Monthly mock allocation demonstrates a successful-renewal simulation, not payment truth; real monthly allowances must advance only from verified provider subscription/paid-through state and must never renew merely because wall-clock time crossed an anniversary.
 
@@ -239,7 +369,20 @@ document versions, acceptance scope and storage design remain to be settled.
 Do not defer checkout requirements until the final Legal/Launch reviews or confuse Google sign-in with
 acceptance of product terms.
 
-Signed payment fixtures must let the full happy path run without a live charge and must prove that a missing, failed or expired renewal does not create the next allowance. A requested downgrade is rejected until the account satisfies the target plan's limits. An unavoidable expiration or payment failure preserves users, memberships and data, restricts ordinary product access and keeps Owner/Admin remediation access so they can restore payment or reduce usage; it never removes members automatically. Done means Free cannot export over 25 cards or use paid design capabilities, Event Pass grants exactly one 90-day event, verified subscriptions produce the correct project/AI/team entitlements, cancellation/status changes and the accepted 30-day access plus 60-day deletion-warning lifecycle are handled, seat and role rules are enforced and webhook replays are harmless.
+Signed payment fixtures must let the full happy path run without a live charge
+and prove that a missing, failed or expired renewal does not create the next
+allowance. A requested downgrade is rejected until usage fits the target limits.
+Unavoidable expiration or payment failure preserves users, memberships and data,
+restricts ordinary product access and retains Owner/Admin remediation access;
+it never removes members automatically. Done means Free cannot export over 25
+cards or use paid design capabilities, Event Pass grants exactly one 90-day
+event, verified subscriptions produce correct project/AI/team entitlements,
+cancellation/status changes follow the current Business product policy, seat/
+role rules are enforced and webhook replays are harmless. Andrew's 2026-10-24
+revision replaces TableCards' earlier timed-deletion schedule with preservation
+and rights-based restrictions; do not implement automatic deletion merely on
+subscription expiry. Shared BFF returns effective rights and shared account
+restrictions; product-specific project behavior remains Business-owned.
 
 <a id="build-5--customer-support-conversation"></a>
 
@@ -308,7 +451,7 @@ BFF owns the authoritative tickets and conversations; an email provider supplies
 email-only customer follow-up and history/handling in the shared backoffice,
 not in the Business website. This replaces the earlier in-product reply-thread
 promise, not the initial website ticket-opening capability. The
-[active ticket discussion](../../.agent/brainstorms/261008-customer-operations-backoffice.md#ticket-system-and-email-first-conversations--exploration-2026-10-08)
+[active ticket discussion](../../.agent/brainstorms/261008-customer-operations-backoffice.md#ticket-lifecycle-and-history)
 preserves the earlier alternatives. Andrew subsequently chooses BFF-owned
 tickets and conversations rather than external-helpdesk ownership. The email
 provider is now selected as Resend; detailed data/workflow contracts remain review
@@ -333,7 +476,7 @@ The shared helper/support direction and open contracts are in
 manually invoked Codex operating/evaluation workflows here; helpers remain
 optional per Business. Permitted scoped read-only support tools and skill loading
 run automatically; every substantive support reply requires exact send approval.
-Andrew specifies a [conversational operator-queue skill](../../.agent/brainstorms/261008-customer-operations-backoffice.md#conversational-operator-queue--accepted-capability-2026-10-09)
+Andrew specifies a [conversational operator-queue skill](../../.agent/brainstorms/261008-customer-operations-backoffice.md#conversational-operator-workflow)
 on 2026-10-09: group cases/pending requests, explain and recommend decisions,
 then apply only authorized operator decisions through the same BFF contracts
 used by backoffice. Andrew accepts approval of explicitly listed bounded groups,
@@ -523,6 +666,11 @@ NOC hierarchy are authorized. Production monitoring must pass before launch,
 without redoing Build 5's business/operator features.
 
 ### Build 7 — Marketing
+
+Payments owns the working promotion-code/link checkout machinery needed for the
+[marketing-ready TableCards handoff](../../projects/tablecards/docs/product.md#proposed-payment-extensions--2026-10-24).
+This build chooses and operates the authorized acquisition experiment using those
+capabilities; it must not silently absorb an unfinished billing implementation.
 
 Reconcile positioning, honest pricing/output copy, an initial acquisition/pilot
 approach and attribution with the [product's existing learning gates](../../projects/tablecards/docs/product.md#assumptions-and-learning-gates).

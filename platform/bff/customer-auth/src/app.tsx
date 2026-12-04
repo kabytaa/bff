@@ -139,20 +139,27 @@ export function CustomerAuthApp({
   const presentationStyle = challenge
     ? ({ '--auth-accent': challenge.presentation.accentColor } as CSSProperties)
     : undefined;
+  const tableCards = challenge?.presentation.productName === 'TableCards';
 
   return (
     <main
       className="auth-shell"
       data-theme={challenge?.presentation.theme ?? 'system'}
-      style={presentationStyle}
+      data-tablecards-paper={tableCards ? '' : undefined}
+      style={tableCards ? undefined : presentationStyle}
     >
       <section className="auth-card" aria-labelledby="auth-title">
         <div className="brand-mark" aria-hidden="true">
-          {challenge?.presentation.productName.slice(0, 1).toUpperCase() ?? 'T'}
+          {tableCards
+            ? 'TC'
+            : (challenge?.presentation.productName.slice(0, 1).toUpperCase() ??
+              'T')}
         </div>
         <p className="eyebrow">
           {challenge
-            ? `${challenge.presentation.productName} · ${challenge.environmentName}`
+            ? tableCards
+              ? challenge.presentation.productName
+              : `${challenge.presentation.productName} · ${challenge.environmentName}`
             : 'TOFLER SECURE ACCESS'}
         </p>
         <h1 id="auth-title">{heading}</h1>

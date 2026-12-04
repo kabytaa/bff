@@ -48,11 +48,26 @@ interface HelpContextValue {
 }
 const HelpContext = createContext<HelpContextValue | null>(null);
 
+function usesHeaderHelp(pathname: string) {
+  return /^\/(?:contact|create|projects\/[^/]+)\/?$/u.test(pathname);
+}
+
 export function HelpActions() {
   const help = useContext(HelpContext);
+  const { pathname } = useLocation();
   if (!help) return null;
   return (
     <div className="tablecards-help-actions">
+      {usesHeaderHelp(pathname) ? (
+        <button
+          type="button"
+          className="text-button header-help-action"
+          aria-haspopup="dialog"
+          onClick={() => help.open('help')}
+        >
+          Help
+        </button>
+      ) : null}
       <button
         type="button"
         className="text-button"
@@ -147,13 +162,18 @@ function ConnectedHelpRoot({
     () => ({ open, connection, configuration }),
     [open, connection, configuration],
   );
-  const contextKey = `${state.status === 'authenticated' ? `${state.customer.user.id}:${state.accountId}` : state.status}:${location.pathname}`;
+  // Invitation paths carry the one-time link token. A router key keeps Help
+  // scoped to this visit without sending the token with messages or tool results.
+  const isInvitation = location.pathname.startsWith('/invite/');
+  const pageKey = isInvitation ? '/invite' : location.pathname;
+  const pageContext = isInvitation ? `${pageKey}:${location.key}` : pageKey;
+  const contextKey = `${state.status === 'authenticated' ? `${state.customer.user.id}:${state.accountId}` : state.status}:${pageContext}`;
   return (
     <HelpContext.Provider value={context}>
       <Outlet />
       <BffHelpSurface
         key={authContextKey}
-        className={`tablecards-help-surface${state.status === 'authenticated' && /^\/(projects|designs|settings)(\/|$)/u.test(location.pathname) ? ' tablecards-help-above-nav' : ''}`}
+        className={`tablecards-help-surface${state.status === 'authenticated' && /^\/(projects|designs|settings)(\/|$)/u.test(location.pathname) ? ' tablecards-help-above-nav' : ''}${usesHeaderHelp(location.pathname) ? ' tablecards-help-in-header' : ''}`}
         open={view !== null}
         onOpen={() => open('help')}
         title={
@@ -176,7 +196,7 @@ function ConnectedHelpRoot({
             key={authContextKey}
             connection={connection}
             contextKey={contextKey}
-            pageKey={location.pathname}
+            pageKey={pageKey}
             productName="TableCards"
             links={helpLinks}
             enabled={configuration?.enabled === true}

@@ -7,6 +7,7 @@ import { useBffAuth } from '@tofler/bff-auth/react';
 import {
   type ChangeEvent,
   type FormEvent,
+  type MouseEvent,
   useCallback,
   useEffect,
   useRef,
@@ -35,6 +36,15 @@ const defaultStyle: PresetStyle = {
   nameFont: 'serif',
   nameSize: 'medium',
 };
+
+function showLibrarySection(event: MouseEvent<HTMLAnchorElement>) {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const heading = document.getElementById(event.currentTarget.hash.slice(1));
+  // Keep the native fragment and focus behavior, then show the form below it.
+  if (heading) {
+    requestAnimationFrame(() => heading.scrollIntoView({ block: 'start' }));
+  }
+}
 
 function ArtworkThumbnail({
   backend,
@@ -342,16 +352,41 @@ export function Component() {
     }
   };
 
+  const canUploadArtwork =
+    access?.artworkUploadEnabled && access.offerKey !== 'event_pass';
+
   return (
     <section className="app-page" aria-labelledby="designs-title">
       <header className="page-header">
         <div>
           <p className="eyebrow">Design library</p>
           <h1 id="designs-title">Designs</h1>
-          <p>
-            Choose included artwork or keep a constrained custom style for
-            future projects.
-          </p>
+          <p>Browse the designs you can choose in the project editor.</p>
+          {canUploadArtwork || access?.reusablePresetsEnabled ? (
+            <nav
+              className="inline-actions wrap design-library-links"
+              aria-label="Design library sections"
+            >
+              {canUploadArtwork ? (
+                <a
+                  className="secondary-button"
+                  href="#design-artwork"
+                  onClick={showLibrarySection}
+                >
+                  Custom artwork
+                </a>
+              ) : null}
+              {access?.reusablePresetsEnabled ? (
+                <a
+                  className="secondary-button"
+                  href="#design-presets"
+                  onClick={showLibrarySection}
+                >
+                  Reusable presets
+                </a>
+              ) : null}
+            </nav>
+          ) : null}
         </div>
       </header>
       {notice ? (
@@ -409,8 +444,14 @@ export function Component() {
       </section>
 
       <section className="page-section">
-        <h2>Custom artwork</h2>
-        {access?.artworkUploadEnabled && access.offerKey !== 'event_pass' ? (
+        <h2
+          className="design-section-heading"
+          id="design-artwork"
+          tabIndex={-1}
+        >
+          Custom artwork
+        </h2>
+        {canUploadArtwork ? (
           <div className="creative-tools-grid">
             <label className="file-button full-width">
               Upload a 7:4 PNG or JPEG
@@ -420,7 +461,7 @@ export function Component() {
                 onChange={(event) => void upload(event)}
               />
             </label>
-            {access.aiBackgroundBatchesRemaining !== undefined ? (
+            {access?.aiBackgroundBatchesRemaining !== undefined ? (
               <div>
                 <label htmlFor="design-ai-prompt">
                   AI background description
@@ -474,7 +515,7 @@ export function Component() {
               : 'Custom artwork is available with Event Pass, Planner Pro and Studio.'}
           </p>
         ) : null}
-        {access?.artworkUploadEnabled && access.offerKey !== 'event_pass' ? (
+        {canUploadArtwork ? (
           <p className="muted">
             Static PNG (8-bit or lower) or JPEG, unrotated 7:4. Minimum 1050 ×
             600; maximum 2 megapixels and 10 MiB.
@@ -521,7 +562,13 @@ export function Component() {
       </section>
 
       <section className="page-section">
-        <h2>Reusable presets</h2>
+        <h2
+          className="design-section-heading"
+          id="design-presets"
+          tabIndex={-1}
+        >
+          Reusable presets
+        </h2>
         {access && !access.reusablePresetsEnabled ? (
           <p className="entitlement-callout">
             Reusable presets are included with Planner Pro and Studio.

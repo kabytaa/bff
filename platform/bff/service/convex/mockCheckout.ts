@@ -1,3 +1,5 @@
+import { accountBilling } from './lib/paymentConfiguration';
+import { queryMemberships } from './lib/membershipStorage';
 import { MAX_ACCOUNT_SEAT_LIMIT } from '@bff/contracts';
 import type { Doc } from './_generated/dataModel';
 import type { QueryCtx, MutationCtx } from './_generated/server';
@@ -10,6 +12,7 @@ export async function testCheckoutAvailable(
   context: ResolvedAccountContext,
 ): Promise<boolean> {
   if (
+    accountBilling(context.account) !== undefined ||
     context.user.isTestUser !== true ||
     context.membership.role !== 'owner' ||
     context.account.ownerUserId !== context.user._id
@@ -24,8 +27,9 @@ export async function testCheckoutAvailable(
     )
     .unique();
   if (grant?.source === 'provider') return false;
-  const members = await ctx.db
-    .query('memberships')
+  const members = await (
+    await queryMemberships(ctx, context.environment._id)
+  )
     .withIndex('by_environment_account_role', (q) =>
       q
         .eq('environmentId', context.environment._id)
@@ -72,7 +76,7 @@ export async function requireTestWorkspaceMember(
     )
     .unique();
   if (
-    grant?.source === 'test_mock' &&
+    (grant?.source === 'test_mock' || account.sandboxBilling !== undefined) &&
     (user.environmentId !== account.environmentId || user.isTestUser !== true)
   )
     return fail(

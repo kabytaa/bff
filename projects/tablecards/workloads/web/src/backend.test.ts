@@ -176,6 +176,43 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('sends a reminder opt-out with the currently selected workspace auth context', async () => {
+  const { backend, action, switchAccount } = fixture();
+  action.mockResolvedValue({ available: true });
+  switchAccount();
+  await expect(backend.getPurchaseOptions('returning_offer')).resolves.toEqual({
+    available: true,
+  });
+  const [reference, input] = action.mock.calls[0]!;
+  expect(getFunctionName(reference)).toBe('productAccess:purchaseOptions');
+  expect(input).toEqual({
+    accessToken: 'new-synthetic-context',
+    optOutPromotionKey: 'returning_offer',
+  });
+});
+
+it('starts checkout with the selected workspace context and purchase details', async () => {
+  const { backend, action, switchAccount } = fixture();
+  const handoff = {
+    checkoutUrl: 'https://auth-dev.tofler.app/billing',
+    expiresAt: 123,
+  };
+  action.mockResolvedValue(handoff);
+  switchAccount();
+  const request = {
+    offerKey: 'event_pass',
+    idempotencyKey: 'checkout-id',
+    projectId: 'project_event',
+    promotion: { kind: 'code', value: 'EVENT50' },
+  } as const;
+  await expect(backend.beginPurchase(request)).resolves.toEqual({
+    checkoutUrl: handoff.checkoutUrl,
+  });
+  const [reference, input] = action.mock.calls[0]!;
+  expect(getFunctionName(reference)).toBe('productAccess:beginPurchase');
+  expect(input).toEqual({ accessToken: 'new-synthetic-context', ...request });
+});
+
 describe('TableCards authenticated browser file adapter', () => {
   it('forwards only the selected reference bytes and MIME type alongside the style request', async () => {
     const { backend, action, query } = fixture();

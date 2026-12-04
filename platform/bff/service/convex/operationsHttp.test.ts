@@ -1,3 +1,4 @@
+import { getMessageExecution, executionView } from './lib/messageStorage';
 import rateLimiterTest from '@convex-dev/rate-limiter/test';
 import { convexTest } from 'convex-test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -287,8 +288,12 @@ describe('guarded Operator HTTP workflows', () => {
     expect(await known.text()).toBe(original);
     const stored = await t.run(async (ctx) => ({
       conversations: await ctx.db.query('conversations').take(10),
-      entries: await ctx.db.query('conversationEntries').take(10),
-      runs: await ctx.db.query('botRuns').take(10),
+      entries: (await ctx.db.query('conversationMessages').take(50)).filter(
+        (message) => message.messageState === 'published',
+      ),
+      runs: (await ctx.db.query('conversationMessages').take(50))
+        .map(executionView)
+        .filter((run) => run !== null),
     }));
     expect(stored.conversations).toHaveLength(1);
     expect(stored.entries).toHaveLength(2);
@@ -351,7 +356,9 @@ describe('guarded Operator HTTP workflows', () => {
       ?.data as { conversationId: string; capability: string };
     expect(session.conversationId).toBe(saved.publicId);
     expect(session.capability).toBe(body.capability);
-    const beforeResume = await t.run((ctx) => ctx.db.get(saved.runId!));
+    const beforeResume = await t.run((ctx) =>
+      getMessageExecution(ctx, saved.runId!),
+    );
     expect(beforeResume?.state).toBe('waiting_for_client');
     expect(beforeResume?.attempts).toHaveLength(1);
     expect((await send({ ...body, ...session })).status).toBe(200);
@@ -373,7 +380,9 @@ describe('guarded Operator HTTP workflows', () => {
     const completed = await send({ ...body, ...session });
     expect(completed.status).toBe(200);
     expect(await completed.text()).toBe(answer);
-    const afterResume = await t.run((ctx) => ctx.db.get(saved.runId!));
+    const afterResume = await t.run((ctx) =>
+      getMessageExecution(ctx, saved.runId!),
+    );
     expect(afterResume?.state).toBe('completed');
     expect(afterResume?.attempts).toHaveLength(2);
   });
@@ -400,7 +409,7 @@ describe('guarded Operator HTTP workflows', () => {
       configuration,
     });
     expect((await send(same)).status).toBe(409);
-    const run = await t.run((ctx) => ctx.db.get(saved.runId!));
+    const run = await t.run((ctx) => getMessageExecution(ctx, saved.runId!));
     expect(run?.attempts).toHaveLength(1);
   });
   it('does not execute an already queued or running duplicate', async () => {
@@ -427,8 +436,10 @@ describe('guarded Operator HTTP workflows', () => {
     });
     expect(claim).not.toBeNull();
     expect((await send()).status).toBe(409);
-    const runs = await t.run(
-      async (ctx) => await ctx.db.query('botRuns').take(10),
+    const runs = await t.run(async (ctx) =>
+      (await ctx.db.query('conversationMessages').take(50))
+        .map(executionView)
+        .filter((run) => run !== null),
     );
     expect(runs).toHaveLength(1);
     expect(runs[0]?.attempts).toHaveLength(1);
@@ -450,8 +461,10 @@ describe('guarded Operator HTTP workflows', () => {
     expect((await send()).status).toBe(503);
     vi.stubEnv('BFF_OPERATIONS_AI_MODE', 'mock');
     expect((await send()).status).toBe(200);
-    const runs = await t.run(
-      async (ctx) => await ctx.db.query('botRuns').take(10),
+    const runs = await t.run(async (ctx) =>
+      (await ctx.db.query('conversationMessages').take(50))
+        .map(executionView)
+        .filter((run) => run !== null),
     );
     expect(runs).toHaveLength(1);
     expect(runs[0]?.state).toBe('completed');
@@ -484,7 +497,11 @@ describe('guarded Operator HTTP workflows', () => {
     ).toBe(409);
     expect(
       (
-        await blocked.run(async (ctx) => await ctx.db.query('botRuns').take(10))
+        await blocked.run(async (ctx) =>
+          (await ctx.db.query('conversationMessages').take(50))
+            .map(executionView)
+            .filter((run) => run !== null),
+        )
       )[0]?.attempts,
     ).toHaveLength(3);
   });
@@ -593,8 +610,10 @@ describe('guarded Operator HTTP workflows', () => {
               typeof content === 'string' && content.includes(skill.content),
           ),
         ).toBe(true);
-        const runs = await t.run(
-          async (ctx) => await ctx.db.query('botRuns').take(10),
+        const runs = await t.run(async (ctx) =>
+          (await ctx.db.query('conversationMessages').take(50))
+            .map(executionView)
+            .filter((run) => run !== null),
         );
         expect(runs[0]?.state).toBe('completed');
         expect(runs[0]?.toolUsage).toEqual(
@@ -641,12 +660,16 @@ describe('guarded Operator HTTP workflows', () => {
       });
       expect(response.status).toBe(503);
       expect(fetcher).toHaveBeenCalledTimes(1);
-      const runs = await t.run(
-        async (ctx) => await ctx.db.query('botRuns').take(10),
+      const runs = await t.run(async (ctx) =>
+        (await ctx.db.query('conversationMessages').take(50))
+          .map(executionView)
+          .filter((run) => run !== null),
       );
       expect(runs[0]?.state).toBe('failed');
-      const entries = await t.run(
-        async (ctx) => await ctx.db.query('conversationEntries').take(10),
+      const entries = await t.run(async (ctx) =>
+        (await ctx.db.query('conversationMessages').take(50)).filter(
+          (message) => message.messageState === 'published',
+        ),
       );
       expect(entries.some(({ kind }) => kind === 'customer_message')).toBe(
         true,
@@ -816,8 +839,10 @@ describe('guarded Operator HTTP workflows', () => {
       });
       expect(response.status).toBe(503);
       expect(fetcher).not.toHaveBeenCalled();
-      const runs = await t.run(
-        async (ctx) => await ctx.db.query('botRuns').take(10),
+      const runs = await t.run(async (ctx) =>
+        (await ctx.db.query('conversationMessages').take(50))
+          .map(executionView)
+          .filter((run) => run !== null),
       );
       expect(runs).toHaveLength(1);
       expect(runs[0]?.state).toBe('failed');
@@ -860,6 +885,7 @@ describe('guarded Operator HTTP workflows', () => {
         .unique();
       if (!environment) throw new Error('Fixture environment missing');
       const conversationId = await ctx.db.insert('conversations', {
+        messageStorage: 'messages',
         environmentId: environment._id,
         publicId: 'conversation_screenshot01',
         kind: 'support',
@@ -867,7 +893,9 @@ describe('guarded Operator HTTP workflows', () => {
         createdAt: Date.now(),
         updatedAt: Date.now(),
       });
-      const entryId = await ctx.db.insert('conversationEntries', {
+      const entryId = await ctx.db.insert('conversationMessages', {
+        messageState: 'published',
+        updatedAt: Date.now(),
         environmentId: environment._id,
         conversationId,
         publicId: 'entry_screenshot001',
@@ -881,7 +909,7 @@ describe('guarded Operator HTTP workflows', () => {
       return await ctx.db.insert('supportAttachments', {
         environmentId: environment._id,
         conversationId,
-        entryId,
+        messageId: entryId,
         providerAttachmentId: 'file_synthetic',
         claimedName: 'Screenshot.png',
         claimedType: 'image/png',

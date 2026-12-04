@@ -1,7 +1,19 @@
+import {
+  accountMemberships,
+  membershipIdValidator,
+  membershipStorageValidator,
+} from './lib/membershipSchema';
 import { defineSchema, defineTable } from 'convex/server';
 import { v } from 'convex/values';
 
 import { storedCustomerAuthConfigurationValidator } from './lib/customerConfiguration';
+import { messageTables, messageDraftValidator } from './lib/messageSchema';
+import {
+  liveBilling,
+  paymentTables,
+  sandboxBilling,
+} from './lib/paymentSchema';
+import { paymentPromotionTables } from './lib/paymentPromotionSchema';
 import {
   actorValidator,
   attachmentStateValidator,
@@ -29,7 +41,12 @@ const accountPolicyOverrides = v.object({
 });
 
 export default defineSchema({
+  ...paymentTables,
+  ...paymentPromotionTables,
+  ...messageTables,
+  accountMemberships,
   businessEnvironments: defineTable({
+    membershipStorage: v.optional(membershipStorageValidator),
     key: v.string(),
     businessName: v.string(),
     environmentName: v.string(),
@@ -60,7 +77,13 @@ export default defineSchema({
     ),
     status: v.optional(supportStatusValidator),
     waitingSince: v.optional(v.number()),
-    currentDraft: v.optional(draftValidator),
+    currentDraft: v.optional(v.union(draftValidator, messageDraftValidator)),
+    messageStorage: v.optional(
+      v.union(v.literal('migrating'), v.literal('messages')),
+    ),
+    activeMessageId: v.optional(v.id('conversationMessages')),
+    latestCustomerMessageId: v.optional(v.id('conversationMessages')),
+    currentDraftMessageId: v.optional(v.id('conversationMessages')),
     activeRunId: v.optional(v.id('botRuns')),
     latestCustomerEntryId: v.optional(v.id('conversationEntries')),
     unstartedDeliveryId: v.optional(v.id('emailDeliveries')),
@@ -185,7 +208,8 @@ export default defineSchema({
   emailDeliveries: defineTable({
     environmentId: v.id('businessEnvironments'),
     conversationId: v.id('conversations'),
-    entryId: v.id('conversationEntries'),
+    entryId: v.optional(v.id('conversationEntries')),
+    messageId: v.optional(v.id('conversationMessages')),
     provider: v.literal('resend'),
     purpose: v.union(v.literal('reply'), v.literal('receipt')),
     payloadFingerprint: v.string(),
@@ -196,6 +220,7 @@ export default defineSchema({
     approvedAt: v.number(),
     pendingId: v.optional(v.string()),
     triggerEntryId: v.optional(v.id('conversationEntries')),
+    triggeringMessageId: v.optional(v.id('conversationMessages')),
     replyTokenHash: v.string(),
     providerMessageId: v.optional(v.string()),
     attemptedAt: v.optional(v.number()),
@@ -208,6 +233,7 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index('by_environment_entry', ['environmentId', 'entryId'])
+    .index('by_environment_message', ['environmentId', 'messageId'])
     .index('by_conversation_created_at', ['conversationId', 'createdAt'])
     .index('by_provider_message', ['provider', 'providerMessageId'])
     .index('by_reply_token_hash', ['replyTokenHash'])
@@ -233,6 +259,7 @@ export default defineSchema({
     environmentId: v.optional(v.id('businessEnvironments')),
     conversationId: v.optional(v.id('conversations')),
     entryId: v.optional(v.id('conversationEntries')),
+    messageId: v.optional(v.id('conversationMessages')),
     deliveryId: v.optional(v.id('emailDeliveries')),
     providerMessageId: v.optional(v.string()),
     sender: v.optional(v.string()),
@@ -242,13 +269,15 @@ export default defineSchema({
     error: v.optional(v.string()),
     processingAttempts: v.optional(v.number()),
   })
+    .index('by_conversation', ['conversationId'])
     .index('by_provider_event', ['provider', 'eventId'])
     .index('by_state_received_at', ['state', 'receivedAt'])
     .index('by_provider_message', ['provider', 'providerMessageId']),
   supportAttachments: defineTable({
     environmentId: v.id('businessEnvironments'),
     conversationId: v.id('conversations'),
-    entryId: v.id('conversationEntries'),
+    entryId: v.optional(v.id('conversationEntries')),
+    messageId: v.optional(v.id('conversationMessages')),
     providerAttachmentId: v.string(),
     claimedName: v.string(),
     claimedType: v.string(),
@@ -266,7 +295,12 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index('by_entry_provider_attachment', ['entryId', 'providerAttachmentId'])
+    .index('by_message_provider_attachment', [
+      'messageId',
+      'providerAttachmentId',
+    ])
     .index('by_conversation_entry', ['conversationId', 'entryId'])
+    .index('by_conversation_message', ['conversationId', 'messageId'])
     .index('by_environment_state_updated_at', [
       'environmentId',
       'state',
@@ -275,7 +309,8 @@ export default defineSchema({
   feedbackRecords: defineTable({
     environmentId: v.id('businessEnvironments'),
     conversationId: v.id('conversations'),
-    answerEntryId: v.id('conversationEntries'),
+    answerEntryId: v.optional(v.id('conversationEntries')),
+    answerMessageId: v.optional(v.id('conversationMessages')),
     questionVersion: v.number(),
     question: v.string(),
     evidenceKind: v.union(
@@ -293,7 +328,12 @@ export default defineSchema({
     comment: v.optional(v.string()),
     submittedAt: v.optional(v.number()),
   })
+    .index('by_conversation', ['conversationId'])
     .index('by_answer_evidence_kind', ['answerEntryId', 'evidenceKind'])
+    .index('by_answer_message_evidence_kind', [
+      'answerMessageId',
+      'evidenceKind',
+    ])
     .index('by_token_hash', ['tokenHash'])
     .index('by_environment_submitted_at', ['environmentId', 'submittedAt'])
     .index('by_environment_invited_at', ['environmentId', 'invitedAt'])
@@ -389,13 +429,19 @@ export default defineSchema({
       v.object({
         sessionId: v.id('businessSessions'),
         accountId: v.id('accounts'),
-        targetMembershipId: v.id('memberships'),
+        targetMembershipId: membershipIdValidator,
+        legacyTargetMembershipId: v.optional(v.id('memberships')),
       }),
     ),
     createdAt: v.number(),
     expiresAt: v.number(),
     cleanupAt: v.number(),
   })
+    .index('by_environment_purpose_created_at', [
+      'environmentId',
+      'purpose',
+      'createdAt',
+    ])
     .index('by_environment_reference', ['environmentId', 'publicReference'])
     .index('by_environment_code_hash', ['environmentId', 'handoffCodeHash'])
     .index('by_development_grant_hash', ['developmentGrantHash'])
@@ -447,6 +493,14 @@ export default defineSchema({
     displayName: v.optional(v.string()),
     ownerUserId: v.id('businessUsers'),
     policyOverrides: v.optional(accountPolicyOverrides),
+    sandboxBilling: v.optional(sandboxBilling),
+    liveBilling: v.optional(liveBilling),
+    liveBillingAddressClaim: v.optional(
+      v.object({
+        addressKey: v.string(),
+        claimedAt: v.number(),
+      }),
+    ),
     activeMembershipCount: v.number(),
     pendingInvitationCount: v.number(),
     createdAt: v.number(),
@@ -626,7 +680,8 @@ export default defineSchema({
     ),
     expiresAt: v.number(),
     acceptedUserId: v.optional(v.id('businessUsers')),
-    acceptedMembershipId: v.optional(v.id('memberships')),
+    acceptedMembershipId: v.optional(membershipIdValidator),
+    legacyAcceptedMembershipId: v.optional(v.id('memberships')),
     createdAt: v.number(),
     updatedAt: v.number(),
     cleanupAt: v.number(),
@@ -651,8 +706,10 @@ export default defineSchema({
     environmentId: v.id('businessEnvironments'),
     accountId: v.id('accounts'),
     sessionId: v.id('businessSessions'),
-    currentOwnerMembershipId: v.id('memberships'),
-    targetMembershipId: v.id('memberships'),
+    currentOwnerMembershipId: membershipIdValidator,
+    legacyCurrentOwnerMembershipId: v.optional(v.id('memberships')),
+    targetMembershipId: membershipIdValidator,
+    legacyTargetMembershipId: v.optional(v.id('memberships')),
     publicId: v.string(),
     proofHash: v.string(),
     expiresAt: v.number(),
@@ -671,8 +728,10 @@ export default defineSchema({
     proofId: v.id('ownershipTransferProofs'),
     previousOwnerUserId: v.id('businessUsers'),
     newOwnerUserId: v.id('businessUsers'),
-    previousOwnerMembershipId: v.id('memberships'),
-    newOwnerMembershipId: v.id('memberships'),
+    previousOwnerMembershipId: membershipIdValidator,
+    legacyPreviousOwnerMembershipId: v.optional(v.id('memberships')),
+    newOwnerMembershipId: membershipIdValidator,
+    legacyNewOwnerMembershipId: v.optional(v.id('memberships')),
     accountPublicId: v.string(),
     sessionPublicId: v.string(),
     proofPublicId: v.string(),

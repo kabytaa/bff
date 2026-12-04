@@ -1,3 +1,13 @@
+import type {
+  BillingAvailability,
+  BillingPromotionInput,
+  BillingLocation,
+  SubscriptionChangeOptions,
+  SubscriptionChangeQuote,
+  SubscriptionRenewalRecovery,
+  SubscriptionStopRenewalRequest,
+  SubscriptionStopRenewalResponse,
+} from '@bff/contracts';
 import type { GuestRow, OfferId, PrintLayoutId } from '@tablecards/core';
 import type { BffAuthBrowserClient } from '@tofler/bff-auth/browser';
 import type { ConvexReactClient } from 'convex/react';
@@ -25,11 +35,26 @@ export interface SavedProject extends ProjectSummary {
   readonly guests?: readonly GuestRow[];
 }
 
+export type PurchasableOffer =
+  'event_pass' | 'planner_pro' | 'studio' | 'ai_credit_pack';
+
+export type PurchaseOptions = BillingAvailability & {
+  readonly projectScopedOffers?: readonly string[];
+  readonly promotionsAvailable?: boolean;
+};
+
+export type PurchaseRequest = {
+  readonly offerKey: PurchasableOffer;
+  readonly idempotencyKey: string;
+  readonly projectId?: string;
+  readonly promotion?: BillingPromotionInput;
+  readonly billingLocation?: BillingLocation;
+};
+
 export interface CurrentProductAccess {
   readonly offerKey: OfferId;
   readonly offerName?: string;
-  readonly source?: 'default' | 'development_mock' | 'test_mock' | 'provider';
-  readonly mockCheckoutAvailable?: boolean;
+  readonly paymentMethodReplacementAvailable?: boolean;
   readonly maxCardsPerProject?: number;
   readonly maxActiveProjects?: number;
   readonly artworkUploadEnabled?: boolean;
@@ -65,8 +90,7 @@ interface BackendOfferView {
   readonly collaborationSeats: number;
   readonly aiBatchesRemaining: number;
   readonly aiAllocationLabel: 'lifetime' | 'event' | 'current_billing_cycle';
-  readonly source: 'default' | 'development_mock' | 'test_mock' | 'provider';
-  readonly mockCheckoutAvailable?: boolean;
+  readonly paymentMethodReplacementAvailable?: boolean;
 }
 
 export interface ExportStatus {
@@ -207,14 +231,68 @@ const saveProjectRef = makeFunctionReference<
 >('productAccess:saveProject');
 const currentProductAccessRef = makeFunctionReference<
   'action',
-  { accessToken: string },
+  { accessToken: string; projectId?: string },
   BackendOfferView
 >('productAccess:current');
-const startCheckoutRef = makeFunctionReference<
+const purchaseOptionsRef = makeFunctionReference<
   'action',
-  { accessToken: string; offerKey: OfferId; idempotencyKey: string },
-  { provider: 'mock' | 'paddle'; checkoutUrl: string; expiresAt: number }
->('productAccess:startCheckout');
+  { accessToken: string; optOutPromotionKey?: string },
+  PurchaseOptions
+>('productAccess:purchaseOptions');
+const subscriptionOptionsRef = makeFunctionReference<
+  'action',
+  { accessToken: string },
+  SubscriptionChangeOptions
+>('subscriptionChanges:options');
+type SubscriptionSelection = {
+  offerKey: string;
+  quantities: SubscriptionChangeQuote['items'];
+};
+type SubscriptionConsent = Pick<
+  SubscriptionChangeQuote,
+  'orderId' | 'revision' | 'termsVersion' | 'termsDigest'
+> & { acceptanceKey: string };
+type SubscriptionPreview =
+  { kind: 'unchanged' } | { kind: 'quote'; quote: SubscriptionChangeQuote };
+const previewSubscriptionRef = makeFunctionReference<
+  'action',
+  { accessToken: string } & SubscriptionSelection,
+  SubscriptionPreview
+>('subscriptionChanges:preview');
+const acceptSubscriptionRef = makeFunctionReference<
+  'action',
+  { accessToken: string } & SubscriptionConsent,
+  SubscriptionChangeQuote
+>('subscriptionChanges:accept');
+const subscriptionStatusRef = makeFunctionReference<
+  'action',
+  { accessToken: string; orderId: string },
+  SubscriptionChangeQuote
+>('subscriptionChanges:status');
+const subscriptionRecoveryRef = makeFunctionReference<
+  'action',
+  { accessToken: string },
+  SubscriptionRenewalRecovery
+>('subscriptionChanges:recovery');
+type StopRenewalConsent = Omit<
+  SubscriptionStopRenewalRequest,
+  'expectedAccountId'
+>;
+const stopSubscriptionRenewalRef = makeFunctionReference<
+  'action',
+  { accessToken: string } & StopRenewalConsent,
+  SubscriptionStopRenewalResponse
+>('subscriptionChanges:stopRenewal');
+const paymentMethodReplacementRef = makeFunctionReference<
+  'action',
+  { accessToken: string },
+  { checkoutUrl: string }
+>('subscriptionChanges:paymentMethodReplacement');
+const beginPurchaseRef = makeFunctionReference<
+  'action',
+  { accessToken: string } & PurchaseRequest,
+  { checkoutUrl: string; expiresAt: number }
+>('productAccess:beginPurchase');
 const requestExportRef = makeFunctionReference<
   'action',
   { accessToken: string; projectId: string; layoutId: PrintLayoutId },
@@ -367,8 +445,8 @@ function accessView(access: BackendOfferView): CurrentProductAccess {
   return {
     offerKey: access.id,
     offerName: access.name,
-    source: access.source,
-    mockCheckoutAvailable: access.mockCheckoutAvailable === true,
+    paymentMethodReplacementAvailable:
+      access.paymentMethodReplacementAvailable === true,
     maxCardsPerProject: access.maximumCardsPerProject,
     maxActiveProjects: access.maximumActiveProjects,
     artworkUploadEnabled: access.customArtwork,
@@ -392,7 +470,7 @@ export interface TableCardsBackend {
     state?: 'active' | 'archived',
   ): Promise<readonly ProjectSummary[]>;
   getProject(projectId: string): Promise<SavedProject | null>;
-  getCurrentAccess(): Promise<CurrentProductAccess>;
+  getCurrentAccess(projectId?: string): Promise<CurrentProductAccess>;
   saveProject(input: {
     readonly projectId?: string;
     readonly title: string;
@@ -403,10 +481,19 @@ export interface TableCardsBackend {
       readonly nameStyle?: ProjectNameStyle;
     };
   }): Promise<SavedProject>;
-  startCheckout(
-    offerKey: OfferId,
-    idempotencyKey: string,
-  ): Promise<{ readonly checkoutUrl: string }>;
+  getPurchaseOptions(optOutPromotionKey?: string): Promise<PurchaseOptions>;
+  subscriptionChanges?: {
+    options(): Promise<SubscriptionChangeOptions>;
+    preview(selection: SubscriptionSelection): Promise<SubscriptionPreview>;
+    accept(consent: SubscriptionConsent): Promise<SubscriptionChangeQuote>;
+    status(orderId: string): Promise<SubscriptionChangeQuote>;
+    recovery(): Promise<SubscriptionRenewalRecovery>;
+    stopRenewal(
+      consent: StopRenewalConsent,
+    ): Promise<SubscriptionStopRenewalResponse>;
+  };
+  startPaymentMethodReplacement?(): Promise<{ checkoutUrl: string }>;
+  beginPurchase(input: PurchaseRequest): Promise<{ checkoutUrl: string }>;
   requestExport(
     projectId: string,
     layoutId: PrintLayoutId,
@@ -721,10 +808,11 @@ export function createTableCardsBackend(
       const project = await convex.query(getProjectRef, { projectId });
       return project === null ? null : projectView(project);
     },
-    async getCurrentAccess() {
+    async getCurrentAccess(projectId) {
       return accessView(
         await convex.action(currentProductAccessRef, {
           accessToken: await requireToken(auth),
+          ...(projectId === undefined ? {} : { projectId }),
         }),
       );
     },
@@ -741,13 +829,59 @@ export function createTableCardsBackend(
         }),
       );
     },
-    async startCheckout(offerKey, idempotencyKey) {
-      const result = await convex.action(startCheckoutRef, {
+    async getPurchaseOptions(optOutPromotionKey) {
+      return await convex.action(purchaseOptionsRef, {
         accessToken: await requireToken(auth),
-        offerKey,
-        idempotencyKey,
+        ...(optOutPromotionKey ? { optOutPromotionKey } : {}),
       });
-      return { checkoutUrl: result.checkoutUrl };
+    },
+    subscriptionChanges: {
+      async options() {
+        return await convex.action(subscriptionOptionsRef, {
+          accessToken: await requireToken(auth),
+        });
+      },
+      async preview(selection) {
+        return await convex.action(previewSubscriptionRef, {
+          ...selection,
+          accessToken: await requireToken(auth),
+        });
+      },
+      async accept(consent) {
+        return await convex.action(acceptSubscriptionRef, {
+          ...consent,
+          accessToken: await requireToken(auth),
+        });
+      },
+      async status(orderId) {
+        return await convex.action(subscriptionStatusRef, {
+          orderId,
+          accessToken: await requireToken(auth),
+        });
+      },
+      async recovery() {
+        return await convex.action(subscriptionRecoveryRef, {
+          accessToken: await requireToken(auth),
+        });
+      },
+      async stopRenewal(consent) {
+        return await convex.action(stopSubscriptionRenewalRef, {
+          ...consent,
+          accessToken: await requireToken(auth),
+        });
+      },
+    },
+    async startPaymentMethodReplacement() {
+      return await convex.action(paymentMethodReplacementRef, {
+        accessToken: await requireToken(auth),
+      });
+    },
+    async beginPurchase(input) {
+      const { checkoutUrl } = await convex.action(beginPurchaseRef, {
+        accessToken: await requireToken(auth),
+        ...input,
+      });
+      return { checkoutUrl };
     },
     async requestExport(projectId, layoutId) {
       return await convex.action(requestExportRef, {

@@ -57,6 +57,26 @@ the shared BFF still enforces both caps.
 
 ## Development providers
 
+### Paddle Sandbox promotion and pack fixtures
+
+The operator publishes the fixture prices and discounts against the approved development connection. A test account can review available purchases from **Account**. A public campaign link opens `/settings?promo=EVENT50` with the code filled in. A personal link uses a private `promotion` fragment that stays with the current browser tab through sign-in. A designated returning account can also select its issued offer in **Account**. Quote review shows the exact savings and whether they apply to the first bill. The synthetic reminder fixture captures its outcome without sending a message.
+
+For the returning-account fixture, publish a private never-paid discount with `returningAccountRule`, for example `{"waitDays":2,"claimDays":7,"reminderLeadHours":24}`. Only one such rule can be active in the development Business. The verified Owner's first eligible return opens a fixed claim period of at most seven days. The account must have a verified Free baseline and zero collected payments. The offer appears on authenticated pages and is redeemable from **Account**. The first issuance schedules one development reminder capture if the deadline permits the configured lead. The lead defaults to 24 hours and accepts 24–48 hours. **Turn off offer reminder** suppresses the capture and keeps the offer available until the original deadline. The reminder also checks for redemption, pending payment, eligibility and expiry before capturing. This fixture preserves actual marketing delivery and consent settings for a later release.
+
+This is an additive change to the development data. Existing private link rows keep their token digests. The same authorization collection now also accepts in-app-only offers and an optional reminder opt-out timestamp. BFF's authenticated availability `POST` creates the issuance and serves updated reminder state. The earlier `GET` keeps its read-only response shape. Release the BFF change before the TableCards adapter that calls the new method.
+
+Keep the widened schema during any application rollback after capturing an in-app offer. Existing rows need no backfill. The previous validator requires a link digest and cannot read newly captured in-app-only rows.
+
+Create the Sandbox discount with checkout code entry and recurrence disabled. Restrict it to the exact fixture price IDs. `paymentSetup:publishDiscount` binds the native discount ID to the Business code or private issuance and validates the supported amount and offer shape. `paymentSetup:issuePrivateOffer` requires the designated account, discount configuration, a SHA-256 base64url digest of the private link token, and a claim duration of at most seven days. The provider key needs `discount.read` so the quote and dispatch can verify the native terms. Use the existing managed secret store for the key. [Paddle discount rules](https://developer.paddle.com/build/products/offer-discounts-promotions-coupons/)
+
+The opt-in hosted scenario uses `TABLECARDS_PADDLE_E2E_ENABLED=true` and an absolute `TABLECARDS_PADDLE_E2E_FIXTURE` path. Its manifest and signed-in Playwright state must be owner-only files outside the repository. Set the intended promotion to `code` with its campaign code or `personal` for the in-app offer, together with the expected discount in minor units. A pack fixture uses `offer: ai_credit_pack` and names the opening and purchased batch counts for a designated Planner Pro account. The spec checks collected funding and the balance increase while the plan remains Planner Pro. [Hosted scenario](../e2e/src/paddle-sandbox.spec.ts)
+
+```bash
+pnpm exec nx run tablecards-e2e:e2e-paddle-sandbox
+```
+
+The [development review](reviews/261203-payments-development.md) records observed provider evidence. The [structural review](../../../docs/architecture/261203-payments-development-schema-review.md#task-7-development-promotion-additions) records the current promotion boundary and the additional evidence needed for recurring discounts and savings caps.
+
 ### Operator work development configuration
 
 Operator work was first delivered on the development lane. BFF stores the validated

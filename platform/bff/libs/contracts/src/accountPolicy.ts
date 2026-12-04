@@ -120,6 +120,7 @@ export type AccountPolicyOverrides = z.infer<
 export const policySourceSchema = z.enum([
   'business_default',
   'account_override',
+  'billing_benefit',
 ]);
 export type PolicySource = z.infer<typeof policySourceSchema>;
 

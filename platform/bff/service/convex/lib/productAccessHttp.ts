@@ -1,5 +1,6 @@
 import {
   defaultProductAccessGrantRequestSchema,
+  productAccessRequestSchema,
   reserveUnitsRequestSchema,
   transitionUnitReservationRequestSchema,
   unitBalanceRequestSchema,
@@ -27,6 +28,34 @@ function contextArguments(claims: ReturnType<typeof accountContext>) {
   };
 }
 
+function requestedResource(url: URL) {
+  const resourceKind = url.searchParams.get('resourceKind');
+  const resourceKey = url.searchParams.get('resourceKey');
+  return resourceKind === null && resourceKey === null
+    ? undefined
+    : { resourceKind, resourceKey };
+}
+
+async function serviceAuthorization(
+  ctx: ActionCtx,
+  request: Request,
+  claims: ReturnType<typeof accountContext>,
+) {
+  const authorized = await verifyCheckoutServiceAuthorization(
+    claims.environmentKey,
+    request.headers.get('x-tofler-service-authorization'),
+  );
+  if (authorized) {
+    await ctx.runQuery(internal.sessions.validateContext, {
+      environmentKey: claims.environmentKey,
+      userPublicId: claims.sub,
+      sessionPublicId: claims.sessionId,
+      now: Date.now(),
+    });
+  }
+  return authorized;
+}
+
 export async function currentProductAccessHandler(
   ctx: ActionCtx,
   request: Request,
@@ -35,6 +64,9 @@ export async function currentProductAccessHandler(
     ctx,
     request,
     async (claims, headers) => {
+      const input = parseInput(productAccessRequestSchema, {
+        resource: requestedResource(new URL(request.url)),
+      });
       await ctx.runQuery(internal.sessions.validateContext, {
         environmentKey: claims.environmentKey,
         userPublicId: claims.sub,
@@ -44,6 +76,7 @@ export async function currentProductAccessHandler(
       return jsonResponse(
         await ctx.runQuery(internal.productAccess.currentForAccount, {
           ...contextArguments(accountContext(claims)),
+          ...input,
           now: Date.now(),
         }),
         200,
@@ -64,6 +97,7 @@ export async function currentUnitBalanceHandler(
       const url = new URL(request.url);
       const input = parseInput(unitBalanceRequestSchema, {
         unitType: url.searchParams.get('unitType'),
+        resource: requestedResource(url),
       });
       return jsonResponse(
         await ctx.runQuery(internal.unitLedger.balanceForAccount, {
@@ -126,13 +160,20 @@ export async function reserveUnitsHandler(ctx: ActionCtx, request: Request) {
         reserveUnitsRequestSchema,
         await readBoundedJson(request),
       );
-      const account = contextArguments(accountContext(claims));
+      const accountClaims = accountContext(claims);
+      const account = contextArguments(accountClaims);
+      const serviceAuthorized = await serviceAuthorization(
+        ctx,
+        request,
+        accountClaims,
+      );
       for (let attempt = 0; attempt < 4; attempt += 1) {
         const result = await ctx.runMutation(
           internal.unitLedger.reserveForAccount,
           {
             ...account,
             ...input,
+            serviceAuthorized,
             reservationPublicId: randomPublicIdentifier('unit_reservation'),
             now: Date.now(),
           },
@@ -158,9 +199,15 @@ async function transitionUnits(
         transitionUnitReservationRequestSchema,
         await readBoundedJson(request),
       );
+      const accountClaims = accountContext(claims);
       const args = {
-        ...contextArguments(accountContext(claims)),
+        ...contextArguments(accountClaims),
         ...input,
+        serviceAuthorized: await serviceAuthorization(
+          ctx,
+          request,
+          accountClaims,
+        ),
         now: Date.now(),
       };
       const result =

@@ -98,6 +98,7 @@ export function createBffCheckoutClient(
           {
             method: 'GET',
             cache: 'no-store',
+            redirect: 'error',
             headers: {
               accept: 'application/json',
               authorization: `Bearer ${context.contextToken}`,
@@ -132,6 +133,7 @@ export function createBffCheckoutClient(
         const response = await fetchImplementation(`${baseUrl}/v1/checkouts`, {
           method: 'POST',
           cache: 'no-store',
+          redirect: 'error',
           headers: {
             accept: 'application/json',
             authorization: `Bearer ${context.contextToken}`,

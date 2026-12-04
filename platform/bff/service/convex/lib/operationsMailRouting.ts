@@ -1,3 +1,4 @@
+import { requiredMessageId } from './messageStorage';
 import { v } from 'convex/values';
 
 import { internalQuery } from '../_generated/server';
@@ -96,7 +97,7 @@ export const acceptsWebhook = internalQuery({
       const [environment, conversation, entry] = await Promise.all([
         ctx.db.get(delivery.environmentId),
         ctx.db.get(delivery.conversationId),
-        ctx.db.get(delivery.entryId),
+        ctx.db.get(requiredMessageId(delivery.messageId)),
       ]);
       return Boolean(
         environment?.operatorWork?.enabled &&

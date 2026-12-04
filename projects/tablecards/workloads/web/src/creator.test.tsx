@@ -158,7 +158,9 @@ describe('creator introduction reflects the current journey', () => {
     expect(
       screen.getByRole('heading', { name: 'Edit your sheet' }),
     ).toBeTruthy();
-    expect(screen.queryByText('Try it before you sign in')).toBeNull();
+    expect(
+      screen.queryByText(/Preview your cards before signing in/),
+    ).toBeNull();
     expect(
       screen.getByText(
         'Changes stay in this tab until you save or export an updated PDF.',
@@ -171,16 +173,30 @@ describe('creator introduction reflects the current journey', () => {
     expect(
       screen.getByRole('heading', { name: 'Create your place cards' }),
     ).toBeTruthy();
-    expect(screen.queryByText('Try it before you sign in')).toBeNull();
+    expect(
+      screen.queryByText(/Preview your cards before signing in/),
+    ).toBeNull();
   });
 
-  it('keeps the public try-before-sign-in introduction for visitors', () => {
+  it('shows when sign-in is needed and reveals the preview once guests exist', () => {
     mocks.auth.state.status = 'signed_out';
     mount(null);
     expect(
       screen.getByRole('heading', { name: 'Build your first sheet' }),
     ).toBeTruthy();
-    expect(screen.getByText('Try it before you sign in')).toBeTruthy();
+    expect(
+      screen.getByText(/Preview your cards before signing in/),
+    ).toBeTruthy();
+    expect(screen.getByText(/Sign in to save or export a PDF/)).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: 'Open complete preview' }),
+    ).toBeNull();
+    fireEvent.change(screen.getByLabelText(/Paste one name per line/), {
+      target: { value: 'Maya Chen' },
+    });
+    expect(
+      screen.getByRole('button', { name: 'Open complete preview' }),
+    ).toHaveProperty('disabled', false);
   });
 });
 

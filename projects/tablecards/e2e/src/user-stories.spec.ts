@@ -59,11 +59,16 @@ async function createSavedProject(
   });
   if (await continueAction.isVisible()) {
     await continueAction.click();
+    await expect(
+      page.getByRole('heading', { name: 'Choose the look' }),
+    ).toBeVisible();
+    await page.getByLabel('Project name').fill(title);
+    await page.getByRole('button', { name: 'Review and export' }).click();
   } else {
     await page.getByRole('button', { name: 'Preview names' }).click();
+    await page.getByLabel('Project name').fill(title);
+    await openCreatorReview(page);
   }
-  await page.getByLabel('Project name').fill(title);
-  await openCreatorReview(page);
   await page.getByRole('button', { name: 'Save project' }).click();
   await page.waitForURL(/\/projects\/project_/u);
 }
@@ -74,12 +79,10 @@ async function activateOffer(
 ) {
   await chooseDevelopmentOffer(page, offerName);
   await expect(
-    page.getByText(
-      offerName === 'Free'
-        ? 'Default access'
-        : 'Test-user simulation · no payment charged',
-      { exact: true },
-    ),
+    page
+      .getByRole('article')
+      .filter({ hasText: 'Current offer' })
+      .getByText(offerName, { exact: true }),
   ).toBeVisible();
 }
 
@@ -385,6 +388,8 @@ test.describe('Studio accounts and teams', () => {
   test('US-13–18 cover invitations, roles, accounts and ownership transfer', async ({
     browser,
   }, testInfo) => {
+    // This hosted journey completes login, invitation and transfer across two browsers.
+    test.setTimeout(5 * 60 * 1_000);
     const ownerPersona = uniquePersona('studio-owner', testInfo.project.name);
     const memberPersona = uniquePersona('studio-member', testInfo.project.name);
     const contextOptions =

@@ -20,6 +20,10 @@ const forbidden = [
   BACKOFFICE_DEVELOPMENT_AUTOMATION_SUBJECT,
   BACKOFFICE_GOOGLE_CLIENT_ID,
   'ops-dev.tofler.tech',
+  'sandbox-buy.paddle.com',
+  'sandbox-api.paddle.com',
+  'sandbox-cdn.paddle.com',
+  'Paddle Sandbox',
 ];
 const forbiddenFileNames = ['developmentAuth', 'index.development-auth.html'];
 
@@ -34,7 +38,11 @@ async function files(directory) {
   return nested.flat();
 }
 
+const headers = await readFile(join(output, '_headers'), 'utf8');
+const liveCheckout = headers.includes('https://buy.paddle.com');
+const scriptUrl = 'https://cdn.paddle.com/paddle/v2/paddle.js';
 let includesCustomerClient = false;
+let includesPaddle = false;
 for (const file of await files(output)) {
   for (const marker of forbiddenFileNames) {
     if (file.includes(marker)) {
@@ -43,9 +51,15 @@ for (const file of await files(output)) {
       );
     }
   }
-  if (!['.html', '.js', '.css'].includes(extname(file))) continue;
+  if (
+    !['.html', '.js', '.css'].includes(extname(file)) &&
+    file !== join(output, '_headers')
+  )
+    continue;
   const content = await readFile(file, 'utf8');
   includesCustomerClient ||= content.includes(CUSTOMER_GOOGLE_CLIENT_ID);
+  includesPaddle ||=
+    file !== join(output, '_headers') && content.includes(scriptUrl);
   for (const marker of forbidden) {
     if (content.includes(marker)) {
       throw new Error(
@@ -61,6 +75,39 @@ if (!includesCustomerClient) {
   );
 }
 
+if (
+  includesPaddle !== liveCheckout ||
+  (!liveCheckout && headers.includes('paddle.com'))
+) {
+  throw new Error(
+    'Production checkout code and live Paddle hosting policy disagree.',
+  );
+}
+if (liveCheckout) {
+  const [baseline, ...checkoutRules] = headers.trim().split('\n\n');
+  const checkoutPaths = [
+    '/billing',
+    '/billing/recovery',
+    '/billing/payment-method',
+  ];
+  if (
+    baseline.includes('paddle.com') ||
+    checkoutRules.length !== checkoutPaths.length ||
+    checkoutPaths.some(
+      (path, index) => !checkoutRules[index].startsWith(`${path}\n`),
+    ) ||
+    checkoutRules.some(
+      (rule) =>
+        !rule.includes(scriptUrl) ||
+        !rule.includes('frame-src https://buy.paddle.com '),
+    )
+  ) {
+    throw new Error(
+      'Live Paddle is permitted only on the three checkout routes.',
+    );
+  }
+}
+
 console.info(
-  'Production customer-auth bundle contains only the reviewed public customer identity configuration.',
+  'Production customer-auth bundle passed the identity and checkout lane checks.',
 );

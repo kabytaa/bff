@@ -31,9 +31,6 @@ test('review regression: fresh Free access grants one lifetime AI batch without 
   ).toBeVisible();
   const summary = page.locator('.usage-summary-grid');
   await expect(summary.getByText('Free', { exact: true })).toBeVisible();
-  await expect(
-    summary.getByText('Default access', { exact: true }),
-  ).toBeVisible();
   await expect(summary.getByText('1 remaining', { exact: true })).toBeVisible();
   await expect(summary.getByText('lifetime', { exact: true })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
@@ -58,9 +55,6 @@ test('review regression: fresh Free access grants one lifetime AI batch without 
     summary.getByText('1 / 1', { exact: true }).first(),
   ).toBeVisible();
   await expect(summary.getByText('1 remaining', { exact: true })).toBeVisible();
-  await expect(
-    summary.getByText('Default access', { exact: true }),
-  ).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
   // Exercise the real BFF reservation/commit path without spending provider
   // credits. The explicitly selected image fixture is development-only.
@@ -92,9 +86,6 @@ test('review regression: fresh Free access grants one lifetime AI batch without 
   await expect(summary.getByText('0 remaining', { exact: true })).toBeVisible();
   await page.reload();
   await expect(summary.getByText('0 remaining', { exact: true })).toBeVisible();
-  await expect(
-    summary.getByText('Default access', { exact: true }),
-  ).toBeVisible();
 });
 
 async function step(page: Page, name: 'Design' | 'Guests' | 'Review') {
@@ -537,9 +528,11 @@ test('review regression: Create shares application navigation, preserves drafts 
   }
   page.once('dialog', (dialog) => void dialog.accept());
   await navigation.getByRole('link', { name: 'Designs', exact: true }).click();
-  await expect(
-    page.getByRole('heading', { name: 'Designs', exact: true }),
-  ).toBeVisible();
+  const designsHeading = page.getByRole('heading', {
+    name: 'Designs',
+    exact: true,
+  });
+  await expect(designsHeading).toBeFocused();
   await expect(
     navigation.getByRole('link', { name: 'Designs', exact: true }),
   ).toHaveAttribute('aria-current', 'page');

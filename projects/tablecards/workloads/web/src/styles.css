@@ -1,3 +1,5 @@
+@import '../../../../../platform/bff/libs/config/src/tablecards-paper.css';
+
 @font-face {
   font-family: 'Noto Sans';
   src: url('/fonts/NotoSans-Regular.ttf') format('truetype');
@@ -15,8 +17,8 @@
 }
 
 :root {
-  color: #2c241f;
-  background: #fbf8f2;
+  color: var(--ink);
+  background: var(--canvas);
   font-family:
     'Noto Sans',
     Inter,
@@ -28,19 +30,7 @@
     sans-serif;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
-  --ink: #2c241f;
-  --ink-soft: #72665f;
-  --muted: #72665f;
-  --paper: #fffdf9;
-  --mist: #f8f5ef;
-  --cream: #f6efe5;
-  --terracotta: #c7583d;
-  --terracotta-dark: #97412e;
-  --sage: #6f806a;
-  --sage-wash: #edf1e9;
-  --forest: #3f5542;
-  --line: #ded5ca;
-  --shadow: 0 1.2rem 3.5rem rgb(80 54 38 / 10%);
+  --muted: var(--ink-soft);
 }
 
 .tablecards-help-actions {
@@ -52,6 +42,9 @@
 .tablecards-help-actions button {
   min-height: 2.75rem;
   padding: 0.4rem 0.2rem;
+}
+.tablecards-help-actions .header-help-action {
+  display: none;
 }
 .tablecards-help-surface,
 .support-page {
@@ -90,6 +83,12 @@
   }
 }
 @media (max-width: 760px) {
+  .tablecards-help-actions .header-help-action {
+    display: inline-flex;
+  }
+  .tablecards-help-in-header .bff-help-launcher {
+    display: none;
+  }
   .tablecards-help-above-nav {
     --bff-support-launcher-bottom: 5.25rem;
   }
@@ -549,6 +548,14 @@ footer > a:hover {
 .creator-section {
   padding: 6rem max(1.25rem, calc((100vw - 82rem) / 2));
   background: #efe6d9;
+}
+
+.creator-route .creator-section {
+  padding-top: clamp(1.25rem, 3vw, 2.5rem);
+}
+
+.creator-section > .section-intro {
+  margin-bottom: 1.5rem;
 }
 
 .section-intro {
@@ -1731,8 +1738,23 @@ footer p {
 
 .invitation-card {
   width: min(100%, 34rem);
+  justify-self: center;
   display: grid;
   gap: 1rem;
+}
+
+.invitation-card h1 {
+  max-width: none;
+  line-height: 1;
+  overflow-wrap: anywhere;
+}
+
+.invitation-card p {
+  margin-bottom: 0;
+}
+
+.invitation-sign-in-note {
+  color: var(--ink-soft);
 }
 
 .segmented-control {
@@ -1763,6 +1785,25 @@ footer p {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
   gap: 1rem;
+}
+
+.design-library-links {
+  margin-top: 1rem;
+}
+
+.design-section-heading {
+  scroll-margin-block-start: 6rem;
+}
+
+@media (max-width: 760px) {
+  .design-library-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.65rem;
+  }
+
+  .design-section-heading {
+    scroll-margin-block-start: 10rem;
+  }
 }
 
 .project-card {
@@ -1942,6 +1983,49 @@ footer p {
   font-size: 1.45rem;
 }
 
+.account-page .page-header h1 {
+  max-width: none;
+}
+
+.account-workspace {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.65rem;
+  overflow-wrap: anywhere;
+}
+
+.account-workspace .role-badge {
+  font-size: 0.8rem;
+  text-transform: none;
+}
+
+.account-page .usage-summary-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(0.65rem, 2vw, 1rem);
+}
+
+@container (min-width: 48rem) {
+  .account-page .usage-summary-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.account-page .usage-summary-grid article {
+  padding: clamp(0.8rem, 3vw, 1.2rem);
+  align-content: start;
+}
+
+.account-usage-link {
+  justify-self: start;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.account-permission-note {
+  margin: 0;
+}
+
 .member-list {
   display: grid;
   gap: 0.7rem;
@@ -1983,6 +2067,9 @@ footer p {
 }
 .save-state {
   font-weight: 700;
+}
+.save-state:empty {
+  margin: 0;
 }
 .creator-feedback {
   margin: 0 0 1rem;
@@ -2202,12 +2289,7 @@ summary {
   }
 
   .creator-route .creator-section {
-    padding-top: 2.5rem;
     padding-bottom: 3rem;
-  }
-
-  .creator-route .section-intro {
-    margin-bottom: 1.5rem;
   }
 
   .mobile-navigation {

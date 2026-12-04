@@ -1,60 +1,124 @@
-import { OFFER_CATALOG, type OfferId } from '@tablecards/core';
+import { billingPromotionInputSchema } from '@bff/contracts';
 import { useBffAuth } from '@tofler/bff-auth/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 
-import type { CurrentProductAccess } from '../backend';
+import type {
+  CurrentProductAccess,
+  ProjectSummary,
+  PurchaseOptions,
+} from '../backend';
 import { useTableCardsBackend } from '../use-tablecards-backend';
 import { safeProductMessage } from '../product-error';
+import { CheckoutSection, isPurchasableOffer } from './checkout-section';
+import { SubscriptionChangesPanel } from './subscription-changes-panel';
+import {
+  forgetHeldPrivatePromotion,
+  privatePromotionFromHash,
+  readHeldPrivatePromotion,
+} from '../promotion-link';
 
 export function Component() {
   const { client, state, snapshot } = useBffAuth();
   const backend = useTableCardsBackend();
   const [searchParams, setSearchParams] = useSearchParams();
   const [access, setAccess] = useState<CurrentProductAccess | null>(null);
-  const [activeProjects, setActiveProjects] = useState(0);
+  const [projectList, setProjectList] = useState<{
+    accountId: string;
+    projects: readonly ProjectSummary[];
+    purchaseOptions: PurchaseOptions;
+  } | null>(null);
   const [error, setError] = useState<{
     readonly message: string;
-    readonly operation: 'usage' | 'checkout' | 'rename' | 'permission';
+    readonly operation: 'usage' | 'payment-method' | 'rename';
   } | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [showCheckoutReturn, setShowCheckoutReturn] = useState(false);
+  const [linkedPromotion] = useState(() => {
+    const linked =
+      privatePromotionFromHash(window.location.hash) ??
+      readHeldPrivatePromotion();
+    if (linked) return linked;
+    const code = billingPromotionInputSchema.safeParse({
+      kind: 'code',
+      value: searchParams.get('promo'),
+    });
+    return code.success ? code.data : undefined;
+  });
   const [busy, setBusy] = useState(false);
   const [workspaceName, setWorkspaceName] = useState('');
   const [renaming, setRenaming] = useState(false);
+  const [renameSaved, setRenameSaved] = useState(false);
   const loadSequence = useRef(0);
-  const checkoutStarted = useRef(false);
-  const [checkoutRetry, setCheckoutRetry] = useState(0);
   const requestedOffer = searchParams.get('offer');
   const checkoutResult = searchParams.get('checkout');
-  const requestedOfferId = (
-    requestedOffer && requestedOffer in OFFER_CATALOG ? requestedOffer : null
-  ) as OfferId | null;
+  const requestedPaidOfferId =
+    !checkoutResult && isPurchasableOffer(requestedOffer)
+      ? requestedOffer
+      : null;
   const account =
     state.status === 'authenticated'
       ? state.customer.accounts.find(
           (candidate) => candidate.id === state.accountId,
         )
       : undefined;
+  const accountId = account?.id;
+  const workspace = projectList?.accountId === accountId ? projectList : null;
+  const role = account?.membership.role;
+  const isOwner = role === 'owner';
+  const workspaceLabel =
+    account?.displayName ?? (isOwner ? 'My workspace' : 'Shared workspace');
+  const canReplacePaymentMethod =
+    workspace !== null && access?.paymentMethodReplacementAvailable;
+  const planNotice =
+    requestedPaidOfferId && account
+      ? !isOwner
+        ? 'Only the workspace Owner can change its plan.'
+        : workspace &&
+            (!workspace.purchaseOptions.available ||
+              !workspace.purchaseOptions.offers?.includes(requestedPaidOfferId))
+          ? 'Checkout is currently unavailable for this workspace.'
+          : null
+      : null;
+  const checkoutSection =
+    isOwner && workspace?.purchaseOptions.available && !planNotice ? (
+      <CheckoutSection
+        key={`${workspace.accountId}:${requestedPaidOfferId ?? ''}`}
+        backend={backend}
+        activeProjects={workspace.projects}
+        options={workspace.purchaseOptions}
+        requestedOffer={requestedPaidOfferId}
+        linkedPromotion={linkedPromotion}
+      />
+    ) : null;
   useEffect(() => {
-    setWorkspaceName(
-      account?.displayName ??
-        (account?.membership.role === 'owner'
-          ? 'My workspace'
-          : 'Shared workspace'),
-    );
-  }, [account?.displayName, account?.id, account?.membership.role]);
+    forgetHeldPrivatePromotion();
+    const { hash, pathname, search } = window.location;
+    if (new URLSearchParams(hash.slice(1)).has('promotion')) {
+      window.history.replaceState(
+        window.history.state,
+        '',
+        `${pathname}${search}`,
+      );
+    }
+  }, []);
+  useEffect(() => {
+    setWorkspaceName(workspaceLabel);
+  }, [accountId, workspaceLabel]);
 
   const load = useCallback(async () => {
     const sequence = ++loadSequence.current;
-    const [nextAccess, projects] = await Promise.all([
+    const [nextAccess, projects, purchaseOptions] = await Promise.all([
       backend.getCurrentAccess(),
       backend.listProjects('active'),
+      isOwner
+        ? backend.getPurchaseOptions().catch(() => ({ available: false }))
+        : { available: false },
     ]);
     if (sequence !== loadSequence.current) return;
     setAccess(nextAccess);
-    setActiveProjects(projects.length);
+    setProjectList(accountId ? { accountId, projects, purchaseOptions } : null);
     setError((current) => (current?.operation === 'usage' ? null : current));
-  }, [backend]);
+  }, [accountId, backend, isOwner]);
 
   useEffect(() => {
     void load().catch((caught: unknown) =>
@@ -69,103 +133,28 @@ export function Component() {
   }, [load, snapshot.generation]);
 
   useEffect(() => {
-    if (checkoutResult === 'success') {
-      if (requestedOfferId && state.status === 'authenticated') {
-        window.sessionStorage.removeItem(
-          `tablecards-checkout:${state.accountId}:${requestedOfferId}`,
-        );
-      }
-      setNotice('Your access was updated successfully.');
-      setSearchParams({}, { replace: true });
-    } else if (checkoutResult === 'cancelled') {
-      if (requestedOfferId && state.status === 'authenticated') {
-        window.sessionStorage.removeItem(
-          `tablecards-checkout:${state.accountId}:${requestedOfferId}`,
-        );
-      }
-      setNotice('Checkout was cancelled. Your access was not changed.');
+    if (checkoutResult === 'success' || checkoutResult === 'cancelled') {
+      setShowCheckoutReturn(true);
       setSearchParams({}, { replace: true });
     }
-  }, [checkoutResult, requestedOfferId, setSearchParams, state]);
-
-  useEffect(() => {
-    if (
-      checkoutResult ||
-      !requestedOfferId ||
-      requestedOfferId === 'free' ||
-      checkoutStarted.current
-    ) {
-      return;
-    }
-    if (!account) return;
-    if (account.membership.role !== 'owner') {
-      setError({
-        operation: 'permission',
-        message:
-          'Only the workspace Owner can change its plan. Ask your Owner to update access.',
-      });
-      return;
-    }
-    if (!access) return;
-    if (!access.mockCheckoutAvailable) {
-      setError({
-        operation: 'permission',
-        message:
-          'No-charge test checkout is available only to operator-designated test users in test-only workspaces. Real payments are not enabled yet.',
-      });
-      return;
-    }
-    checkoutStarted.current = true;
-    setBusy(true);
-    setError(null);
-    const storageKey = `tablecards-checkout:${state.status === 'authenticated' ? state.accountId : 'unknown'}:${requestedOfferId}`;
-    const existing = window.sessionStorage.getItem(storageKey);
-    const idempotencyKey = existing ?? crypto.randomUUID();
-    window.sessionStorage.setItem(storageKey, idempotencyKey);
-    void backend
-      .startCheckout(requestedOfferId, idempotencyKey)
-      .then(({ checkoutUrl }) => window.location.assign(checkoutUrl))
-      .catch((caught: unknown) => {
-        checkoutStarted.current = false;
-        setBusy(false);
-        setError({
-          operation: 'checkout',
-          message: safeProductMessage(caught, 'Checkout could not be started.'),
-        });
-      });
-  }, [
-    access,
-    account,
-    backend,
-    checkoutResult,
-    checkoutRetry,
-    requestedOfferId,
-    state,
-  ]);
+  }, [checkoutResult, setSearchParams]);
 
   return (
-    <section className="app-page" aria-labelledby="account-title">
+    <section className="app-page account-page" aria-labelledby="account-title">
       <header className="page-header">
         <div>
-          <p className="eyebrow">Workspace settings</p>
           <h1 id="account-title">Account and usage</h1>
-          <p>
-            Clear product limits without exposing billing-provider internals.
-          </p>
+          {account ? (
+            <p className="account-workspace">
+              <strong>{workspaceLabel}</strong>
+              <span className="role-badge">Your role: {role}</span>
+            </p>
+          ) : null}
         </div>
       </header>
-      {error ? (
+      {error && error.operation !== 'rename' ? (
         <p className="notice error" role="alert">
           {error.message}
-          {!busy && error.operation === 'checkout' ? (
-            <button
-              className="secondary-button"
-              type="button"
-              onClick={() => setCheckoutRetry((attempt) => attempt + 1)}
-            >
-              Retry checkout
-            </button>
-          ) : null}
           {!busy && error.operation === 'usage' ? (
             <button
               className="secondary-button"
@@ -188,29 +177,30 @@ export function Component() {
           ) : null}
         </p>
       ) : null}
-      {notice ? (
-        <p className="notice success" role="status">
-          {notice}
+      {planNotice ? (
+        <p className="notice" role="status">
+          {planNotice}
         </p>
       ) : null}
+      {showCheckoutReturn ? (
+        <p className="notice" role="status">
+          Your current offer and usage are shown below.
+        </p>
+      ) : null}
+      {requestedPaidOfferId ? checkoutSection : null}
       <div className="usage-summary-grid">
         <article>
           <span>Current offer</span>
           <strong>{access?.offerName ?? 'Loading…'}</strong>
-          <small>
-            {access?.source === 'test_mock'
-              ? 'Test-user simulation · no payment charged'
-              : access?.source === 'development_mock'
-                ? 'No-charge simulation'
-                : access?.source === 'provider'
-                  ? 'Verified provider'
-                  : 'Default access'}
-          </small>
+          <Link className="text-button account-usage-link" to="/#pricing">
+            View plans
+          </Link>
         </article>
         <article>
           <span>Active projects</span>
           <strong>
-            {activeProjects} / {access?.maxActiveProjects ?? '—'}
+            {workspace?.projects.length ?? '—'} /{' '}
+            {access?.maxActiveProjects ?? '—'}
           </strong>
           <small>Maximum {access?.maxCardsPerProject ?? '—'} cards each</small>
         </article>
@@ -229,56 +219,89 @@ export function Component() {
           <span>Members</span>
           <strong>
             {account?.activeMemberCount ?? '—'} /{' '}
-            {access?.collaborationSeats ?? 1}
+            {access?.collaborationSeats ?? '—'}
           </strong>
-          <small>Your role: {account?.membership.role ?? 'member'}</small>
+          {access?.teamAccessEnabled ? (
+            <Link
+              className="text-button account-usage-link"
+              to="/settings/team"
+            >
+              {isOwner || role === 'admin' ? 'Manage team' : 'View team'}
+            </Link>
+          ) : access ? (
+            <small>Team collaboration is included with Studio.</small>
+          ) : null}
         </article>
       </div>
-
-      <section className="page-section account-actions">
-        {access ? (
-          <p className="notice" role="status">
-            {access.mockCheckoutAvailable
-              ? 'Test checkout enabled for this workspace. No money will be charged.'
-              : 'Test checkout is not available for this user and workspace. Real payments are not enabled yet.'}
-          </p>
-        ) : null}
-        <button
-          type="button"
-          className="secondary-button"
-          disabled={busy}
-          onClick={() => {
-            void load().catch(() =>
-              setError({
-                operation: 'usage',
-                message: 'Account usage could not be loaded.',
-              }),
-            );
-          }}
-        >
-          Refresh availability
-        </button>
-        <h2>Workspace</h2>
-        <p>
-          {account?.displayName ??
-            (account?.membership.role === 'owner'
-              ? 'My workspace'
-              : 'Shared workspace')}
+      {account && !isOwner && !planNotice ? (
+        <p className="muted account-permission-note">
+          Only the Owner can change this workspace's plan.
         </p>
-        {account?.membership.role === 'owner' ? (
+      ) : null}
+
+      {isOwner && backend.subscriptionChanges ? (
+        <SubscriptionChangesPanel
+          key={accountId}
+          service={backend.subscriptionChanges}
+          onApplied={() => void load().catch(() => undefined)}
+        />
+      ) : null}
+      {canReplacePaymentMethod && backend.startPaymentMethodReplacement ? (
+        <section
+          className="page-section"
+          aria-labelledby="payment-method-heading"
+        >
+          <h2 id="payment-method-heading">Payment method</h2>
+          <p>
+            Replace the card used for future subscription payments. No charge
+            today.
+          </p>
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              setError(null);
+              void backend
+                .startPaymentMethodReplacement?.()
+                .then(({ checkoutUrl }) => {
+                  window.location.assign(checkoutUrl);
+                })
+                .catch((caught: unknown) =>
+                  setError({
+                    operation: 'payment-method',
+                    message: safeProductMessage(
+                      caught,
+                      'Payment-method replacement is unavailable for this workspace.',
+                    ),
+                  }),
+                )
+                .finally(() => setBusy(false));
+            }}
+          >
+            Replace payment method
+          </button>
+        </section>
+      ) : null}
+      {requestedPaidOfferId ? null : checkoutSection}
+      {account && isOwner ? (
+        <section className="page-section account-actions">
+          <h2>Workspace</h2>
           <form
             className="workspace-name-form"
             onSubmit={(event) => {
               event.preventDefault();
               if (!workspaceName.trim()) return;
               setRenaming(true);
+              setRenameSaved(false);
               setError(null);
               void client
                 .renameAccount({
                   accountId: account.id,
                   displayName: workspaceName.trim(),
                 })
-                .then(() => setNotice('Workspace name saved.'))
+                .then(() => setRenameSaved(true))
                 .catch((caught: unknown) =>
                   setError({
                     operation: 'rename',
@@ -297,7 +320,10 @@ export function Component() {
               value={workspaceName}
               required
               maxLength={120}
-              onChange={(event) => setWorkspaceName(event.target.value)}
+              onChange={(event) => {
+                setWorkspaceName(event.target.value);
+                setRenameSaved(false);
+              }}
             />
             <button
               className="secondary-button"
@@ -306,31 +332,17 @@ export function Component() {
             >
               {renaming ? 'Saving name…' : 'Save workspace name'}
             </button>
+            {renameSaved ? (
+              <p className="notice success" role="status">
+                Workspace name saved.
+              </p>
+            ) : null}
+            {error?.operation === 'rename' ? (
+              <p className="notice error" role="alert">
+                {error.message}
+              </p>
+            ) : null}
           </form>
-        ) : null}
-        {access?.teamAccessEnabled ? (
-          <Link className="secondary-button" to="/settings/team">
-            Manage team
-          </Link>
-        ) : (
-          <p className="muted">Team collaboration is included with Studio.</p>
-        )}
-        <Link className="text-link" to="/#pricing">
-          View plans
-        </Link>
-        {account?.membership.role !== 'owner' ? (
-          <p className="muted">
-            Only the Owner can change this workspace's plan.
-          </p>
-        ) : null}
-      </section>
-
-      {busy && requestedOfferId ? (
-        <section className="page-section" aria-live="polite">
-          <p>
-            Opening secure checkout for{' '}
-            <strong>{OFFER_CATALOG[requestedOfferId].name}</strong>…
-          </p>
         </section>
       ) : null}
     </section>

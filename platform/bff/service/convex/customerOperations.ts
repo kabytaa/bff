@@ -1,3 +1,6 @@
+import { accountBilling } from './lib/paymentConfiguration';
+import { queryMemberships, insertMembership } from './lib/membershipStorage';
+import { effectiveAccountPolicy } from './lib/accountPolicy';
 import {
   paginationOptsValidator,
   paginationResultValidator,
@@ -72,6 +75,7 @@ const accountPolicyOverridesValidator = v.object({
 const accountPolicySourceValidator = v.union(
   v.literal('business_default'),
   v.literal('account_override'),
+  v.literal('billing_benefit'),
 );
 
 export const operatorUserViewValidator = v.object({
@@ -206,14 +210,15 @@ async function environmentForConfiguration(
   return environment;
 }
 
-function operatorAccountView(
+async function operatorAccountView(
+  ctx: QueryCtx | MutationCtx,
   environment: Doc<'businessEnvironments'> & {
     customerAuth: NonNullable<Doc<'businessEnvironments'>['customerAuth']>;
   },
   account: Doc<'accounts'>,
   owner: Doc<'businessUsers'>,
 ) {
-  const defaults = environment.customerAuth.accountDefaults;
+  const effective = await effectiveAccountPolicy(ctx, environment, account);
   return {
     id: account.publicId,
     ...(account.displayName === undefined
@@ -224,24 +229,24 @@ function operatorAccountView(
       ? {}
       : { policyOverrides: account.policyOverrides }),
     effectivePolicy: {
-      seatLimit: account.policyOverrides?.seatLimit ?? defaults.seatLimit,
-      adminRoleEnabled:
-        account.policyOverrides?.adminRoleEnabled ?? defaults.adminRoleEnabled,
-      memberInvitationsEnabled:
-        account.policyOverrides?.memberInvitationsEnabled ??
-        defaults.memberInvitationsEnabled,
+      seatLimit: effective.seatLimit,
+      adminRoleEnabled: effective.adminRoleEnabled,
+      memberInvitationsEnabled: effective.memberInvitationsEnabled,
     },
     policySources: {
-      seatLimit:
-        account.policyOverrides?.seatLimit === undefined
+      seatLimit: accountBilling(account)
+        ? ('billing_benefit' as const)
+        : account.policyOverrides?.seatLimit === undefined
           ? ('business_default' as const)
           : ('account_override' as const),
-      adminRoleEnabled:
-        account.policyOverrides?.adminRoleEnabled === undefined
+      adminRoleEnabled: accountBilling(account)
+        ? ('billing_benefit' as const)
+        : account.policyOverrides?.adminRoleEnabled === undefined
           ? ('business_default' as const)
           : ('account_override' as const),
-      memberInvitationsEnabled:
-        account.policyOverrides?.memberInvitationsEnabled === undefined
+      memberInvitationsEnabled: accountBilling(account)
+        ? ('billing_benefit' as const)
+        : account.policyOverrides?.memberInvitationsEnabled === undefined
           ? ('business_default' as const)
           : ('account_override' as const),
     },
@@ -319,7 +324,7 @@ async function createManagedAccount(
     createdAt: args.now,
     updatedAt: args.now,
   });
-  const membershipId = await ctx.db.insert('memberships', {
+  const membershipId = await insertMembership(ctx, {
     environmentId: environment._id,
     accountId,
     userId: user._id,
@@ -345,7 +350,13 @@ async function createManagedAccount(
   if (!account || !membership || !updatedUser) {
     return fail('CONFIGURATION_ERROR', 'Managed account creation failed');
   }
-  return toAccountSummary(environment, account, membership, updatedUser);
+  return await toAccountSummary(
+    ctx,
+    environment,
+    account,
+    membership,
+    updatedUser,
+  );
 }
 
 const managedAccountArgs = {
@@ -391,6 +402,8 @@ export const updateAccountPolicy = internalMutation({
       accountPublicId,
     );
     if (!account) return fail('NOT_FOUND', 'Account was not found');
+    if (accountBilling(account))
+      return fail('FORBIDDEN', 'Benefits control this account policy');
     const owner = await ctx.db.get(account.ownerUserId);
     if (!owner || owner.environmentId !== environment._id) {
       return fail('CONFIGURATION_ERROR', 'Account owner is invalid');
@@ -409,8 +422,9 @@ export const updateAccountPolicy = internalMutation({
     const adminRoleEnabled =
       policyOverrides.adminRoleEnabled ?? defaults.adminRoleEnabled;
     if (!adminRoleEnabled) {
-      const admin = await ctx.db
-        .query('memberships')
+      const admin = await (
+        await queryMemberships(ctx, environment._id)
+      )
         .withIndex('by_environment_account_role', (query) =>
           query
             .eq('environmentId', environment._id)
@@ -448,7 +462,7 @@ export const updateAccountPolicy = internalMutation({
     if (!updated) {
       return fail('CONFIGURATION_ERROR', 'Account policy update failed');
     }
-    return operatorAccountView(environment, updated, owner);
+    return await operatorAccountView(ctx, environment, updated, owner);
   },
 });
 
@@ -561,6 +575,8 @@ export const checkConfigurationAccountsPage = internalQuery({
       .paginate(boundedPagination(args.paginationOpts));
     const conflicts: string[] = [];
     for (const account of page.page) {
+      // Provider-backed rights are independent of auth defaults.
+      if (accountBilling(account)) continue;
       const seatLimit =
         account.policyOverrides?.seatLimit ??
         configuration.accountDefaults.seatLimit;
@@ -574,8 +590,9 @@ export const checkConfigurationAccountsPage = internalQuery({
         account.policyOverrides?.adminRoleEnabled ??
         configuration.accountDefaults.adminRoleEnabled;
       if (!adminRoleEnabled) {
-        const admin = await ctx.db
-          .query('memberships')
+        const admin = await (
+          await queryMemberships(ctx, environment._id)
+        )
           .withIndex('by_environment_account_role', (query) =>
             query
               .eq('environmentId', environment._id)
@@ -775,7 +792,7 @@ export async function paginateCustomerAccounts(
     if (!owner || owner.environmentId !== environment._id) {
       return fail('CONFIGURATION_ERROR', 'Account owner is invalid');
     }
-    views.push(operatorAccountView(environment, account, owner));
+    views.push(await operatorAccountView(ctx, environment, account, owner));
   }
   return { ...page, page: views };
 }
@@ -786,8 +803,9 @@ export async function paginateCustomerMemberships(
   paginationOpts: PaginationOptions,
 ) {
   const environment = await configuredEnvironment(ctx, environmentKey);
-  const page = await ctx.db
-    .query('memberships')
+  const page = await (
+    await queryMemberships(ctx, environment._id)
+  )
     .withIndex('by_environment_account_user', (query) =>
       query.eq('environmentId', environment._id),
     )

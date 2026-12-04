@@ -1,3 +1,5 @@
+@import '../../libs/config/src/tablecards-paper.css';
+
 :root {
   --auth-accent: #314ec6;
   color: #18211b;
@@ -129,6 +131,31 @@ button + button {
   }
 }
 
+.auth-shell[data-tablecards-paper][data-theme='light'] {
+  --auth-accent: var(--terracotta-dark);
+  color: var(--ink);
+  background: var(--canvas);
+}
+
+.auth-shell[data-tablecards-paper][data-theme='light'] .auth-card {
+  border-color: var(--line);
+  border-radius: 1rem;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+}
+
+.auth-shell[data-tablecards-paper] .brand-mark {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  font-size: 0.85rem;
+}
+
+.auth-shell[data-tablecards-paper][data-theme='light']
+  :is(.description, .status, .privacy-note, .secured-by) {
+  color: var(--ink-soft);
+}
+
 .eyebrow {
   margin: 0 0 0.65rem;
   color: #5c6f62;
@@ -162,23 +189,6 @@ h1 {
 .status {
   margin: 1.75rem 0;
   color: #526058;
-}
-
-.checkout-price {
-  margin: 1.25rem 0;
-  font-size: 1.5rem;
-  font-weight: 800;
-}
-
-.test-checkout-note {
-  display: grid;
-  gap: 0.35rem;
-  margin: 0 0 1.5rem;
-  border-radius: 1rem;
-  padding: 1rem;
-  color: #4b574f;
-  background: #eef4ed;
-  line-height: 1.45;
 }
 
 .error {

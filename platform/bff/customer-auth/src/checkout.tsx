@@ -3,7 +3,8 @@ import {
   transitionCheckoutResponseSchema,
   type CheckoutChallenge,
 } from '@bff/contracts';
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useState } from 'react';
+import { CheckoutFrame } from './checkoutFrame';
 
 type CheckoutState =
   | { readonly kind: 'loading' }
@@ -104,81 +105,71 @@ export function CheckoutApp({
     state.kind === 'ready' || state.kind === 'submitting'
       ? state.challenge
       : undefined;
-  const style = challenge
-    ? ({ '--auth-accent': challenge.presentation.accentColor } as CSSProperties)
-    : undefined;
   const price = challenge
-    ? `$${(challenge.offer.priceUsdCents / 100).toFixed(2)}${
-        challenge.offer.billing === 'monthly' ? ' / month' : ''
-      }`
+    ? new Intl.NumberFormat(undefined, {
+        style: 'currency',
+        currency: 'USD',
+      }).format(challenge.offer.priceUsdCents / 100)
     : '';
 
   return (
-    <main
-      className="auth-shell"
-      data-theme={challenge?.presentation.theme ?? 'system'}
-      style={style}
+    <CheckoutFrame
+      title={challenge?.offer.displayName ?? 'Checkout'}
+      presentation={challenge?.presentation}
+      busy={state.kind === 'submitting'}
     >
-      <section className="auth-card" aria-labelledby="checkout-title">
-        <div className="brand-mark" aria-hidden="true">
-          {challenge?.presentation.productName.slice(0, 1).toUpperCase() ?? 'T'}
-        </div>
-        <p className="eyebrow">
-          {challenge
-            ? `${challenge.presentation.productName} · TOFLER TEST CHECKOUT`
-            : 'TOFLER TEST CHECKOUT'}
-        </p>
-        <h1 id="checkout-title">
-          {challenge ? challenge.offer.displayName : 'Checking checkout…'}
-        </h1>
-
-        {state.kind === 'loading' ? (
-          <p className="status" role="status">
-            Loading your checkout…
-          </p>
-        ) : null}
-        {state.kind === 'ready' && state.challenge.state === 'pending' ? (
-          <>
-            <p className="checkout-price">{price}</p>
-            <div className="test-checkout-note">
-              <strong>Test payment simulation</strong>
-              <span>
-                No payment method is requested and no money is charged.
-              </span>
+      {state.kind === 'loading' ? (
+        <p role="status">Loading your checkout…</p>
+      ) : null}
+      {state.kind === 'ready' && state.challenge.state === 'pending' ? (
+        <>
+          <dl className="checkout-totals">
+            <div className="checkout-total">
+              <dt>
+                {state.challenge.offer.billing === 'monthly'
+                  ? 'Monthly price'
+                  : 'One-time price'}
+              </dt>
+              <dd>{price}</dd>
             </div>
-            <button type="button" onClick={() => void transition('complete')}>
+          </dl>
+          <div className="checkout-payment">
+            <p className="checkout-note">
+              <strong>Test payment simulation.</strong> No payment method is
+              requested and no money is charged.
+            </p>
+            <button
+              type="button"
+              className="checkout-primary"
+              onClick={() => void transition('complete')}
+            >
               Complete test payment
             </button>
             <button
               type="button"
-              className="text-button"
+              className="checkout-secondary"
               onClick={() => void transition('cancel')}
             >
               Cancel and return
             </button>
-          </>
-        ) : null}
-        {state.kind === 'ready' && state.challenge.state !== 'pending' ? (
-          <p className="status" role="status">
-            This checkout has already been {state.challenge.state}.
-          </p>
-        ) : null}
-        {state.kind === 'submitting' ? (
-          <p className="status" role="status">
-            Applying access and returning…
-          </p>
-        ) : null}
-        {state.kind === 'error' ? (
-          <div className="error" role="alert">
-            <p>{state.message}</p>
           </div>
-        ) : null}
-        <p className="privacy-note">
-          Tofler owns this checkout handoff. The Business receives only the
-          resulting access state, not payment-provider credentials.
+        </>
+      ) : null}
+      {state.kind === 'ready' && state.challenge.state !== 'pending' ? (
+        <p className="checkout-note" role="status">
+          This checkout has already been {state.challenge.state}.
         </p>
-        <p className="secured-by">Checkout by Tofler</p>
-      </section>
-    </main>
+      ) : null}
+      {state.kind === 'submitting' ? (
+        <p className="checkout-note" role="status">
+          Applying access and returning…
+        </p>
+      ) : null}
+      {state.kind === 'error' ? (
+        <p className="checkout-note" data-kind="error" role="alert">
+          {state.message}
+        </p>
+      ) : null}
+    </CheckoutFrame>
   );
 }

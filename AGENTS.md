@@ -78,4 +78,10 @@ Never place credentials, access tokens, identity documents or payment details in
 
 Keep reviewed non-secret identifiers and configuration that are intentionally identical in every BFF deployment in `@bff/static-config`. Use environment variables for credentials and values that genuinely differ by deployment. Keep ordinary implementation constants beside the code that owns them rather than turning the static configuration module into a catch-all.
 
+For substantial builds, give Andrew a recorded walkthrough and a short set of
+scenarios he can try on the verified environment. Use the
+`explain-work-with-video` skill and show the actual user experience, including
+any provider handoff central to the build. Use synthetic data, omit credentials
+and payment details, and distinguish verified behavior from any open scenario.
+
 Treat implemented work as complete only after the intended production deployment and production smoke verification pass, unless the accepted scope explicitly ends before production. Local and development validation are intermediate gates, not completion.

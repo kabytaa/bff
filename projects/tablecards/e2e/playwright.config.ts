@@ -10,6 +10,7 @@ export default defineConfig({
     '**/operator-work.spec.ts',
     '**/operator-live.spec.ts',
     '**/test-users.spec.ts',
+    '**/paddle-sandbox.spec.ts',
   ],
   // Keep hosted artifacts separate from the repository's local browser suites.
   outputDir: './test-results',

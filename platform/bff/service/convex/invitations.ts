@@ -1,3 +1,5 @@
+import { insertMembership } from './lib/membershipStorage';
+import { effectiveAccountPolicy } from './lib/accountPolicy';
 import { z } from 'zod';
 import {
   paginationOptsValidator,
@@ -91,22 +93,6 @@ const invitationPreviewValidator = v.object({
   ),
   expiresAt: v.number(),
 });
-
-function effectiveInvitationPolicy(
-  environment: Doc<'businessEnvironments'> & {
-    customerAuth: NonNullable<Doc<'businessEnvironments'>['customerAuth']>;
-  },
-  account: Doc<'accounts'>,
-) {
-  return {
-    seatLimit:
-      account.policyOverrides?.seatLimit ??
-      environment.customerAuth.accountDefaults.seatLimit,
-    memberInvitationsEnabled:
-      account.policyOverrides?.memberInvitationsEnabled ??
-      environment.customerAuth.accountDefaults.memberInvitationsEnabled,
-  };
-}
 
 async function releaseExpiredReservations(
   ctx: MutationCtx,
@@ -267,7 +253,12 @@ export const create = internalMutation({
       context.account,
       args.now,
     );
-    const policy = effectiveInvitationPolicy(context.environment, account);
+    const policy = await effectiveAccountPolicy(
+      ctx,
+      context.environment,
+      account,
+      args.now,
+    );
     if (!policy.memberInvitationsEnabled) {
       return fail('FORBIDDEN', 'Member invitations are not enabled');
     }
@@ -430,7 +421,8 @@ export const accept = internalMutation({
       }
       return {
         kind: 'ok' as const,
-        account: toAccountSummary(
+        account: await toAccountSummary(
+          ctx,
           environment,
           account,
           acceptedMembership,
@@ -470,11 +462,13 @@ export const accept = internalMutation({
       return fail('FORBIDDEN', 'Invitation recipient does not match');
     }
     await requireTestWorkspaceMember(ctx, account, user);
-    const policy = effectiveInvitationPolicy(
+    const policy = await effectiveAccountPolicy(
+      ctx,
       environment as Doc<'businessEnvironments'> & {
         customerAuth: NonNullable<Doc<'businessEnvironments'>['customerAuth']>;
       },
       account,
+      args.now,
     );
     if (!policy.memberInvitationsEnabled) {
       return fail('FORBIDDEN', 'Member invitations are not enabled');
@@ -513,7 +507,7 @@ export const accept = internalMutation({
       return fail('CONFIGURATION_ERROR', 'Invitation counters are invalid');
     }
 
-    const membershipId = await ctx.db.insert('memberships', {
+    const membershipId = await insertMembership(ctx, {
       environmentId: environment._id,
       accountId: account._id,
       userId: user._id,
@@ -548,7 +542,8 @@ export const accept = internalMutation({
     }
     return {
       kind: 'ok' as const,
-      account: toAccountSummary(
+      account: await toAccountSummary(
+        ctx,
         environment,
         {
           ...account,

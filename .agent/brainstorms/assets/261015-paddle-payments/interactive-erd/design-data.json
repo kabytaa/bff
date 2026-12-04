@@ -1,0 +1,4998 @@
+{
+  "meta": {
+    "title": "From TableCards offer to usable account rights",
+    "status": "Current proposal — not approved schema or implementation",
+    "updated": "2026-12-03",
+    "baseline": "33f411732739574dfd809d1f1baafeeba947359e",
+    "disclaimer": "All records, IDs, provider references and zero-tax calculations are fictional teaching data, not a billing implementation or live campaign. Studio $19/month with five seats/100 projects/30 AI batches and Event Pass $5 are existing working promises. Extra seats at $3 (illustrative bounds), a five-AI-batch pack at $4 with unspecified expiry, and promotion applicability are NOT selected commercial terms. No credentials or real customer records are included.",
+    "inventory": {
+      "proposed": 9,
+      "modified": 9,
+      "reused": 3,
+      "business": 1
+    },
+    "collectionNames": "Shared configuration collections use the Configs suffix and target-specific ConfigId references; account-owned records retain the account prefix. Current database names and multi-source migrations are separately documented; no actual schema or provider data was changed.",
+    "fixtureContract": {
+      "version": 6,
+      "policyVersionWarning": "Selected Oct26 teaching model: benefits/counters merged; typed benefit transactions include credit holds and immutable effects; bot execution belongs to the planned outgoing conversation message; checkout on orders, no operator audit, separate redemptions and native anchored changes. Exact schema and implementation remain unapproved.",
+      "completePaidSnapshot": true,
+      "scenarioSource": "sampleRecords",
+      "commercialTermsAccepted": false,
+      "projectionModule": "scenario.mjs",
+      "freeFallback": "suppressed_by_paid_base_not_added",
+      "promoTimeMeaning": "configurable_original_clock_provider_cutoff_mapping_pending",
+      "dataTypes": "Illustrative JSON timestamps are ISO strings, not changes to current Convex validators.",
+      "privacy": "Contact and secret identity fields omitted from teaching excerpts.",
+      "note": "Collection excerpts intentionally omit secrets/contact fields; they are not complete current production validators.",
+      "principals": "Customer acceptance references a shown Business user. Operator approval is a typed platform principal label, not a fake customer membership or a new identity table.",
+      "snapshotMode": "initial_and_native_change_teaching_snapshots"
+    }
+  },
+  "tables": [
+    {
+      "id": "businessEnvironmentConfigs",
+      "label": "Business environment",
+      "collection": "businessEnvironmentConfigs",
+      "group": "identity",
+      "storage": "modified",
+      "meaning": "One Business in one trusted deployment environment; owns configuration, not every catalog item in one array.",
+      "fields": [
+        {
+          "name": "businessKey",
+          "type": "string",
+          "meaning": "Exact path in the selected business environment record."
+        },
+        {
+          "name": "environment",
+          "type": "string",
+          "meaning": "Exact path in the selected business environment record."
+        },
+        {
+          "name": "billing.configurationRevision",
+          "type": "integer",
+          "meaning": "Exact path in the selected business environment record."
+        },
+        {
+          "name": "billing.capabilityDefinitions[]",
+          "type": "array",
+          "meaning": "Exact path in the selected business environment record."
+        },
+        {
+          "name": "billing.defaults",
+          "type": "object",
+          "meaning": "Exact path in the selected business environment record."
+        },
+        {
+          "name": "billing.activationRule",
+          "type": "object",
+          "meaning": "Exact path in the selected business environment record."
+        }
+      ],
+      "notes": [
+        "Configuration is proposed. Deployed catalog still lives in code.",
+        "Credentials stay outside database teaching artifacts and Git."
+      ]
+    },
+    {
+      "id": "businessUsers",
+      "label": "Business user",
+      "collection": "businessUsers",
+      "group": "identity",
+      "storage": "modified",
+      "meaning": "One authenticated person in one Business environment; not the commercial account.",
+      "fields": [
+        {
+          "name": "businessEnvironmentConfigId",
+          "type": "string",
+          "meaning": "Exact path in the selected business user record."
+        },
+        {
+          "name": "publicId",
+          "type": "string",
+          "meaning": "Exact path in the selected business user record."
+        },
+        {
+          "name": "isTestUser",
+          "type": "boolean",
+          "meaning": "Exact path in the selected business user record."
+        },
+        {
+          "name": "restriction",
+          "type": "null",
+          "meaning": "Exact path in the selected business user record."
+        }
+      ],
+      "notes": [
+        "Owner/Admin/Member authority comes from membership, not purchased capabilities.",
+        "No actual email/name is needed for this example."
+      ]
+    },
+    {
+      "id": "accounts",
+      "label": "Account / workspace",
+      "collection": "accounts",
+      "group": "identity",
+      "storage": "modified",
+      "meaning": "One commercial workspace that owns purchases, rights, seats and balances.",
+      "fields": [
+        {
+          "name": "businessEnvironmentConfigId",
+          "type": "string",
+          "meaning": "Exact path in the selected account / workspace record."
+        },
+        {
+          "name": "ownerUserId",
+          "type": "string",
+          "meaning": "Exact path in the selected account / workspace record."
+        },
+        {
+          "name": "billing.effectiveSubscriptionId",
+          "type": "string",
+          "meaning": "Exact path in the selected account / workspace record."
+        },
+        {
+          "name": "billing.firstPaidHistory",
+          "type": "object",
+          "meaning": "Exact path in the selected account / workspace record."
+        },
+        {
+          "name": "restriction",
+          "type": "null",
+          "meaning": "Exact path in the selected account / workspace record."
+        }
+      ],
+      "notes": [
+        "One effective recurring plan now, independent one-time purchases allowed.",
+        "No separate paid tiers or personal credit balances for members.",
+        "Over-seat ordinary use is restricted for everyone, including the owner; narrow existing-power Owner/Admin recovery remains. Preserve members/data and restore normal use once the account fits."
+      ]
+    },
+    {
+      "id": "accountMemberships",
+      "label": "Account membership",
+      "collection": "accountMemberships",
+      "group": "identity",
+      "storage": "reused",
+      "meaning": "One person's role/access relationship to one account.",
+      "fields": [
+        {
+          "name": "businessEnvironmentConfigId",
+          "type": "string",
+          "meaning": "Exact path in the selected account membership record."
+        },
+        {
+          "name": "accountId",
+          "type": "string",
+          "meaning": "Exact path in the selected account membership record."
+        },
+        {
+          "name": "userId",
+          "type": "string",
+          "meaning": "Exact path in the selected account membership record."
+        },
+        {
+          "name": "role",
+          "type": "string",
+          "meaning": "Exact path in the selected account membership record."
+        },
+        {
+          "name": "publicId",
+          "type": "string",
+          "meaning": "Exact path in the selected account membership record."
+        }
+      ],
+      "notes": [
+        "A member role is not an account benefit.",
+        "Over-seat accounts keep members and data. Ordinary use is restricted for everyone; narrow Owner/Admin recovery stays available within existing powers. No arbitrary first-N members or automatic removal."
+      ]
+    },
+    {
+      "id": "accountInvitations",
+      "label": "Account invitation",
+      "collection": "accountInvitations",
+      "group": "identity",
+      "storage": "reused",
+      "meaning": "One recipient-bound invitation; pending invitations reserve capacity.",
+      "fields": [
+        {
+          "name": "businessEnvironmentConfigId",
+          "type": "string",
+          "meaning": "Exact path in the selected seat invitation record."
+        },
+        {
+          "name": "accountId",
+          "type": "string",
+          "meaning": "Exact path in the selected seat invitation record."
+        },
+        {
+          "name": "inviterUserId",
+          "type": "string",
+          "meaning": "Exact path in the selected seat invitation record."
+        },
+        {
+          "name": "state",
+          "type": "string",
+          "meaning": "Exact path in the selected seat invitation record."
+        },
+        {
+          "name": "expiresAt",
+          "type": "ISO timestamp string",
+          "meaning": "Exact path in the selected seat invitation record."
+        },
+        {
+          "name": "acceptedMembershipId",
+          "type": "null",
+          "meaning": "Exact path in the selected seat invitation record."
+        }
+      ],
+      "notes": [
+        "BFF checks available seat capacity atomically; no automatic member deletion.",
+        "No invitation token or recipient address is included here."
+      ]
+    },
+    {
+      "id": "offerConfigs",
+      "label": "Offer revision",
+      "collection": "offerConfigs",
+      "group": "offers",
+      "storage": "proposed",
+      "meaning": "One immutable revision of what may be bought and configured; a plan is one recurring offer, not another table.",
+      "fields": [
+        {
+          "name": "offerKey",
+          "type": "string",
+          "meaning": "Exact path in the selected offer revision record."
+        },
+        {
+          "name": "revision",
+          "type": "integer",
+          "meaning": "Exact path in the selected offer revision record."
+        },
+        {
+          "name": "billing",
+          "type": "object",
+          "meaning": "Exact path in the selected offer revision record."
+        },
+        {
+          "name": "items[]",
+          "type": "array",
+          "meaning": "Exact path in the selected offer revision record."
+        },
+        {
+          "name": "items[].benefits[]",
+          "type": "array",
+          "meaning": "Exact path in the selected offer revision record."
+        },
+        {
+          "name": "usagePolicy",
+          "type": "object",
+          "meaning": "Configured rules, not an eligibility result."
+        },
+        {
+          "name": "exclusiveGroupKey",
+          "type": "string | null",
+          "meaning": "Exact path in the selected offer revision record."
+        },
+        {
+          "name": "publication",
+          "type": "object",
+          "meaning": "Exact path in the selected offer revision record."
+        }
+      ],
+      "notes": [
+        "Existing Studio price is $19 and five seats. Adjustable seats are test scope; $3 rate/bounds shown here are invented.",
+        "Offer item quantities are independent; do not multiply every capability by the extra-seat quantity."
+      ]
+    },
+    {
+      "id": "discountConfigs",
+      "label": "Discount revision",
+      "collection": "discountConfigs",
+      "group": "offers",
+      "storage": "proposed",
+      "meaning": "One immutable price-reduction rule, separate from the package and permission to buy it.",
+      "fields": [
+        {
+          "name": "discountKey",
+          "type": "string",
+          "meaning": "Exact path in the selected discount revision record."
+        },
+        {
+          "name": "revision",
+          "type": "integer",
+          "meaning": "Exact path in the selected discount revision record."
+        },
+        {
+          "name": "reduction",
+          "type": "object",
+          "meaning": "Exact path in the selected discount revision record."
+        },
+        {
+          "name": "targets[]",
+          "type": "array",
+          "meaning": "Exact path in the selected discount revision record."
+        },
+        {
+          "name": "usagePolicy",
+          "type": "object",
+          "meaning": "Configured rules, not an eligibility result."
+        },
+        {
+          "name": "usagePolicy.claimWindow",
+          "type": "object",
+          "meaning": "Exact path in the selected discount revision record."
+        },
+        {
+          "name": "usagePolicy.appliedDuration",
+          "type": "object",
+          "meaning": "Exact path in the selected discount revision record."
+        }
+      ],
+      "notes": [
+        "50% / three months is selected direction. Actual eligible plans/code are unselected; this personal-permission fixture uses no code.",
+        "Claim deadline is not the end of an accepted subscription discount.",
+        "At most one accepted promotion per order/quote; no stacking. A provider collection can settle several already-discounted orders without applying the discount again."
+      ]
+    },
+    {
+      "id": "accountCommercialAuthorizations",
+      "label": "Account offer/discount permission",
+      "collection": "accountCommercialAuthorizations",
+      "group": "offers",
+      "storage": "proposed",
+      "meaning": "Recommended additional row for one account's permission/issuance to buy a reusable private offer or redeem a discount.",
+      "fields": [
+        {
+          "name": "accountId",
+          "type": "string",
+          "meaning": "Exact path in the selected account offer permission record."
+        },
+        {
+          "name": "target",
+          "type": "object",
+          "meaning": "Exact path in the selected account offer permission record."
+        },
+        {
+          "name": "sourceOperationId",
+          "type": "null | string",
+          "meaning": "Human-exception source only; automated issuance instead references activated rule authority."
+        },
+        {
+          "name": "state",
+          "type": "string",
+          "meaning": "Exact path in the selected account offer permission record."
+        },
+        {
+          "name": "firstSentAt",
+          "type": "ISO timestamp string",
+          "meaning": "Exact path in the selected account offer permission record."
+        },
+        {
+          "name": "claimExpiresAt",
+          "type": "ISO timestamp string",
+          "meaning": "Exact path in the selected account offer permission record."
+        },
+        {
+          "name": "usagePolicySnapshot",
+          "type": "object",
+          "meaning": "Exact path in the selected account offer permission record."
+        },
+        {
+          "name": "advertisedTermsSnapshot",
+          "type": "object",
+          "meaning": "Exact path in the selected account offer permission record."
+        },
+        {
+          "name": "eligibilityEvaluation",
+          "type": "object",
+          "meaning": "Historical result, separate from configured predicates."
+        },
+        {
+          "name": "issuanceAuthority",
+          "type": "object",
+          "meaning": "Scoped human exception OR activated-rule revision; no invented approval."
+        }
+      ],
+      "notes": [
+        "Separate recipient permission is a proposed responsibility, not a fixed table count or approved physical schema. Reusable private offers are not copied per recipient.",
+        "Permission does not grant paid seats/credits. Public purchases need no personal permission.",
+        "No reminder, resend or login resets the original deadline."
+      ]
+    },
+    {
+      "id": "accountOrders",
+      "label": "Order",
+      "collection": "accountOrders",
+      "group": "orders",
+      "storage": "proposed",
+      "meaning": "One frozen accepted initial purchase, change or renewal. Holds bounded current checkout and attributed domain fulfillment evidence. A change target is not another full benefit allocation.",
+      "fields": [
+        {
+          "name": "accountId",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "subscriptionId",
+          "type": "string | null",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "kind",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "state",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "lines[]",
+          "type": "array",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "lines[].items[]",
+          "type": "array",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "promotion",
+          "type": "object | null",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "quotedTotals",
+          "type": "object",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "policySnapshot",
+          "type": "object",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "eligibilityEvaluation",
+          "type": "object",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "fundingResult",
+          "type": "object",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "coverage",
+          "type": "object",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "checkout",
+          "type": "object",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "application",
+          "type": "object",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "change",
+          "type": "optional object",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "lines[].items[].scope",
+          "type": "array",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        }
+      ],
+      "notes": [
+        "Illustrative total: $19 + 2×$3 = $25; 50% gives $12.50 before tax. Extra-seat terms and applicability of promo to this configuration are not accepted.",
+        "Order snapshots freeze accepted revisions; later catalog edits do not rewrite them."
+      ]
+    },
+    {
+      "id": "accountPayments",
+      "label": "Provider payment transaction",
+      "collection": "accountPayments",
+      "group": "payments",
+      "storage": "proposed",
+      "meaning": "One provider collection transaction, potentially settling several accepted orders. Owns collection intent, verified amounts and material refund/adjustment outcomes; not support workflow history.",
+      "fields": [
+        {
+          "name": "provider",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "providerTransactionId",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "state",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "amounts",
+          "type": "object",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "orderAllocations[]",
+          "type": "array",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "collectionIntent",
+          "type": "object",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "adjustments[]",
+          "type": "array",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        }
+      ],
+      "notes": [
+        "Deferred orders can share a provider transaction. Preserve each order’s accepted savings and verify their attribution to the original billing period when a cap applies.",
+        "Bounded illustrative adjustments show domain ownership, not approval of an unlimited embedded history. Exact history/index/recovery structure remains engineering work."
+      ]
+    },
+    {
+      "id": "accountSubscriptions",
+      "label": "Subscription",
+      "collection": "accountSubscriptions",
+      "group": "orders",
+      "storage": "proposed",
+      "meaning": "One ongoing provider subscription and its current/accepted future configuration; only one base plan is locally effective.",
+      "fields": [
+        {
+          "name": "accountId",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "providerSubscriptionId",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "currentOrderId",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "status",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "configurationRevision",
+          "type": "integer",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "currentConfiguration",
+          "type": "object",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "currentBillingInterval",
+          "type": "object",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "scheduledChange",
+          "type": "optional object | null",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "promotionRedemptionId",
+          "type": "string | null",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        }
+      ],
+      "notes": [
+        "Ordinary same-interval changes update this subscription in place and keep the billing anchor; paid replacement is historical evidence only.",
+        "Deferred billing can mutate provider items immediately; local paid rights and future target are separate."
+      ]
+    },
+    {
+      "id": "accountDiscountRedemptions",
+      "label": "Discount redemption",
+      "collection": "accountDiscountRedemptions",
+      "group": "offers",
+      "storage": "proposed",
+      "meaning": "One account/order's reserved then applied discount use, not another use on every renewal.",
+      "fields": [
+        {
+          "name": "accountId",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "discountConfigId",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "orderId",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "authorizationId",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "state",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "effectKey",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "originalAppliedAt",
+          "type": "ISO timestamp string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "originalEndAt",
+          "type": "null",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "acceptedDuration",
+          "type": "object",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "providerEffectiveEndAt",
+          "type": "null",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        }
+      ],
+      "notes": [
+        "Accepted: keep this claim separate. Later eligible orders reference the original redemption, not a growing list on this record and not a new claim.",
+        "Duration is configurable and never restarts on changes. Exact provider cutoff mapping remains technical work."
+      ]
+    },
+    {
+      "id": "accountBenefits",
+      "label": "Account benefit",
+      "collection": "accountBenefits",
+      "group": "benefits",
+      "storage": "modified",
+      "meaning": "One source-backed capability allocation per account/context/occurrence/scope. Only consumables hold bounded counters; available is calculated. Not a whole subscription copied again.",
+      "fields": [
+        {
+          "name": "accountId",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "contextKey",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "capabilityKey",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "behavior",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "amount",
+          "type": "integer",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "sourceOrderId",
+          "type": "string | null",
+          "meaning": "Accepted source order when purchased; default/Free benefits do not invent one."
+        },
+        {
+          "name": "sourceItemId",
+          "type": "string | null",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "sourceBenefitKey",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "occurrenceKey",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "scope",
+          "type": "object",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "validFrom",
+          "type": "ISO timestamp string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "validUntil",
+          "type": "ISO timestamp string | null",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "allocatedAt",
+          "type": "optional ISO timestamp string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "state",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "unitState",
+          "type": "optional object",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "effectiveTermination",
+          "type": "optional null | object",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "fulfillmentKey",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        }
+      ],
+      "notes": [
+        "Accepted merge of source benefits and unit balances. Actual grant/bucket/reservation migration is not a simple table rename.",
+        "Preserve original validity and allocation time, Free lifetime consumption, and separately purchased packs.",
+        "Capacity cutover representation shown in the last step is a design recommendation, not an approved schema."
+      ]
+    },
+    {
+      "id": "accountBenefitSummary",
+      "label": "Account benefit summary",
+      "collection": "accountBenefitSummary",
+      "group": "benefits",
+      "storage": "modified",
+      "meaning": "Stored, rebuildable current capacity/permission totals by account/context/scope. Original benefits remain authoritative; summary is never authority to spend units.",
+      "fields": [
+        {
+          "name": "accountId",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "contextKey",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "scope",
+          "type": "object",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "amounts",
+          "type": "object",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "sourceBenefitIds[]",
+          "type": "array",
+          "meaning": "References the actual merged source benefit identity, accepted order or pinned allocation; no separate balance identity."
+        },
+        {
+          "name": "revision",
+          "type": "integer",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "computedAt",
+          "type": "ISO timestamp string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "nextBoundaryAt",
+          "type": "ISO timestamp string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "rebuildable",
+          "type": "boolean",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "restriction",
+          "type": "object | null",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        }
+      ],
+      "notes": [
+        "Not a direct rename of the current authoritative grant-template table. Migrate truthful source benefits first, then rebuild this summary.",
+        "Invalidate on changes and at the next validity boundary. Exact refresh/index shape is engineering work."
+      ]
+    },
+    {
+      "id": "accountBenefitTransactions",
+      "label": "Account benefit transaction",
+      "collection": "accountBenefitTransactions",
+      "group": "benefits",
+      "storage": "modified",
+      "meaning": "One typed row in the account benefit transaction collection: a mutable work reservation header OR an immutable source-specific accounting effect. Hold state and effect history coexist; consumable counters stay on accountBenefits.",
+      "fields": [
+        {
+          "name": "recordType",
+          "type": "reservation | effect",
+          "meaning": "Discriminates a mutable hold header from an immutable accounting effect; these are row types, not separate tables."
+        },
+        {
+          "name": "businessEnvironmentConfigId",
+          "type": "string · reservation only",
+          "meaning": "Trusted Business environment of the hold, retained from current reservation ownership."
+        },
+        {
+          "name": "accountId",
+          "type": "string · reservation only",
+          "meaning": "Account that owns the reserved product work."
+        },
+        {
+          "name": "userId",
+          "type": "string · reservation only",
+          "meaning": "Initiating Business user; a shared account does not permit another user to take over this hold."
+        },
+        {
+          "name": "publicId",
+          "type": "string · reservation only",
+          "meaning": "Stable public hold identity for work completion or retry; not a provider payment ID."
+        },
+        {
+          "name": "contextKey",
+          "type": "string · reservation only",
+          "meaning": "Pinned funding context, never inferred again from a changed plan."
+        },
+        {
+          "name": "unitType",
+          "type": "string · reservation only",
+          "meaning": "Registered consumable capability being held."
+        },
+        {
+          "name": "scope",
+          "type": "object · reservation only",
+          "meaning": "Exact account or registered-resource scope shared by every allocated source."
+        },
+        {
+          "name": "quantity",
+          "type": "positive integer",
+          "meaning": "Total work quantity on a reservation; one source-specific amount on an effect."
+        },
+        {
+          "name": "workKey",
+          "type": "string · reservation only",
+          "meaning": "Input-bound idempotency key within environment/account. Reusing it with changed user, context, capability, scope or quantity is rejected."
+        },
+        {
+          "name": "allocations[]",
+          "type": "array · reservation only",
+          "meaning": "Pinned source benefit IDs and quantities; one work item may use more than one source."
+        },
+        {
+          "name": "state",
+          "type": "reserved | committed | released | expired · reservation only",
+          "meaning": "Current work-hold lifecycle. Expired hold means TTL release, not expiry of the source credits."
+        },
+        {
+          "name": "createdAt",
+          "type": "ISO timestamp · reservation only",
+          "meaning": "When this hold was created; illustrative date representation, not a changed runtime validator."
+        },
+        {
+          "name": "updatedAt",
+          "type": "ISO timestamp · reservation only",
+          "meaning": "Last hold lifecycle transition."
+        },
+        {
+          "name": "expiresAt",
+          "type": "ISO timestamp · reservation only",
+          "meaning": "Hold lease deadline, separate from accountBenefits.validUntil. Example TTL is illustrative, not a production default."
+        },
+        {
+          "name": "benefitId",
+          "type": "string · effect only",
+          "meaning": "Authoritative consumable source allocation for this immutable effect."
+        },
+        {
+          "name": "reservationId",
+          "type": "null | string · effect only",
+          "meaning": "Optional self-reference to a recordType:reservation row in this same collection; never to another effect."
+        },
+        {
+          "name": "kind",
+          "type": "allocate | reserve | commit | release | expire · effect only",
+          "meaning": "Illustrated source effects. Hold TTL uses release, not source expiry. Correction effects remain part of the accepted responsibility; their exact shape is engineering work."
+        },
+        {
+          "name": "effectKey",
+          "type": "string · effect only",
+          "meaning": "Stable once-only effect identity; counter change and effect insertion must be atomic."
+        },
+        {
+          "name": "occurredAt",
+          "type": "ISO timestamp · effect only",
+          "meaning": "When this source accounting effect happened."
+        }
+      ],
+      "notes": [
+        "One collection, two explicit row types. Reservation headers change state; effect rows remain immutable and are never counted as headers.",
+        "A reservation may pin several eligible source benefits. Every source matches the account, context, capability and exact scope; public ID, initiating user and input-bound retry key survive the merge.",
+        "Commit converts reserved to consumed, not a second debit. Hold TTL releases only once; releasing after source-credit expiry does not make those credits spendable again.",
+        "Expiry/failure recovery and once-only effects still require an atomic implementation. These examples and pure reducers are not production concurrency proof.",
+        "Existing reservation responsibilities migrate here; missing historical effects must not be fabricated from a terminal status."
+      ]
+    },
+    {
+      "id": "tablecardsProjects",
+      "label": "TableCards project / event",
+      "collection": "projects",
+      "group": "business",
+      "storage": "business",
+      "meaning": "One saved project/event in the Business-owned database; BFF stores only a registered opaque resource reference when needed.",
+      "fields": [
+        {
+          "name": "accountId",
+          "type": "string"
+        },
+        {
+          "name": "publicId",
+          "type": "string"
+        },
+        {
+          "name": "createdByUserId",
+          "type": "string"
+        },
+        {
+          "name": "title",
+          "type": "string"
+        },
+        {
+          "name": "state",
+          "type": "string"
+        },
+        {
+          "name": "guestCount",
+          "type": "integer"
+        },
+        {
+          "name": "designKind",
+          "type": "string"
+        },
+        {
+          "name": "designReference",
+          "type": "string"
+        },
+        {
+          "name": "revision",
+          "type": "integer"
+        }
+      ],
+      "notes": [
+        "Business accountId is the BFF public workspace identifier, not a shared Convex document ID.",
+        "Premium permission is a BFF benefit check, not a project.designKind enum. Existing design kinds are predefined/uploaded/ai."
+      ]
+    },
+    {
+      "id": "accountOperations",
+      "label": "Account operator operation",
+      "collection": "accountOperations",
+      "group": "support",
+      "storage": "proposed",
+      "meaning": "One preserved operator/bot action proposal with exact arguments, approval or rejection and reported domain outcome. Not the payment retry engine or a required parent for every purchase.",
+      "fields": [
+        {
+          "name": "accountId",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "action",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "arguments",
+          "type": "object",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "origin",
+          "type": "object",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "decision",
+          "type": "object",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "outcome",
+          "type": "object",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "conversationId",
+          "type": "string | null",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "triggeringMessageId",
+          "type": "string | null",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "sourceMessageId",
+          "type": "null | string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "idempotencyKey",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "revisesOperationId",
+          "type": "optional null | string",
+          "meaning": "A new proposal preserves the previous proposal instead of overwriting original amount or origin."
+        }
+      ],
+      "notes": [
+        "Origin, decision and outcome are independent facts. A rejected AI proposal was never executed.",
+        "Optional conversation and triggering/source message references preserve context. Revised amounts create linked preserved proposals, not overwritten originals.",
+        "No separate operator audit collection selected. Execution and material evidence belong to the relevant domain."
+      ]
+    },
+    {
+      "id": "paymentProviderEvents",
+      "label": "Payment-provider event",
+      "collection": "paymentProviderEvents",
+      "group": "payments",
+      "storage": "proposed",
+      "meaning": "One verified observed provider event, possibly unmatched; not a grant or independent payment.",
+      "fields": [
+        {
+          "name": "connection",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "mode",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "trafficSource",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "eventId",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "type",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "paymentId",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "providerEntityRefs",
+          "type": "object",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "resolvedAccountId",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        },
+        {
+          "name": "processingState",
+          "type": "string",
+          "meaning": "Illustrative proposed field; exact validators and indexes still require design review."
+        }
+      ],
+      "notes": [
+        "Authentic signed simulation still is simulation; never treat it as collection.",
+        "Webhook and lookup normalize into shared logic. Replay/event ordering must not duplicate grants."
+      ]
+    },
+    {
+      "id": "conversations",
+      "label": "Conversation / whole thread",
+      "collection": "conversations",
+      "group": "support",
+      "storage": "modified",
+      "meaning": "One whole support ticket OR helper-bot chat. Individual incoming, internal and planned outgoing messages are separate conversationMessages rows; current draft and active execution pointers name message rows.",
+      "fields": [
+        {
+          "name": "businessEnvironmentConfigId",
+          "type": "string",
+          "meaning": "Exact path in the selected support case record."
+        },
+        {
+          "name": "accountId",
+          "type": "string",
+          "meaning": "Exact path in the selected support case record."
+        },
+        {
+          "name": "userId",
+          "type": "string",
+          "meaning": "Exact path in the selected support case record."
+        },
+        {
+          "name": "kind",
+          "type": "string",
+          "meaning": "Exact path in the selected support case record."
+        },
+        {
+          "name": "status",
+          "type": "optional string",
+          "meaning": "Exact path in the selected support case record."
+        },
+        {
+          "name": "latestCustomerMessageId",
+          "type": "string",
+          "meaning": "Latest customer input used to reject stale generated results and Send approvals."
+        },
+        {
+          "name": "currentDraftMessageId",
+          "type": "string | null",
+          "meaning": "Pointer to the retained editable outgoing message, including its pending identity and editor. A new customer input invalidates approval without erasing operator work."
+        },
+        {
+          "name": "activeOutgoingMessageId",
+          "type": "string | null",
+          "meaning": "Pointer to the planned outgoing message currently generating or eligible for an explicit same-row retry after failure; completion must still match input, draft and configuration revisions."
+        }
+      ],
+      "notes": [
+        "A support request does not authorize charges or make the bot an autonomous financial operator.",
+        "No fake support conversation is needed for a system billing notice or marketing issuance."
+      ]
+    },
+    {
+      "id": "emailDeliveries",
+      "label": "Email send intent / delivery",
+      "collection": "emailDeliveries",
+      "group": "email",
+      "storage": "modified",
+      "meaning": "One bounded outbound message intent with frozen safe content, authority and delivery state.",
+      "fields": [
+        {
+          "name": "context",
+          "type": "object",
+          "meaning": "Exact path in the selected email send intent / delivery record."
+        },
+        {
+          "name": "authorizationId",
+          "type": "string",
+          "meaning": "Exact path in the selected email send intent / delivery record."
+        },
+        {
+          "name": "operationId",
+          "type": "null | string",
+          "meaning": "Exact path in the selected email send intent / delivery record."
+        },
+        {
+          "name": "messageId",
+          "type": "null | string",
+          "meaning": "Optional exact outgoing conversation message for a support reply; promotional or system email needs no fabricated conversation message."
+        },
+        {
+          "name": "messageKind",
+          "type": "string",
+          "meaning": "Exact path in the selected email send intent / delivery record."
+        },
+        {
+          "name": "authority",
+          "type": "object",
+          "meaning": "Exact path in the selected email send intent / delivery record."
+        },
+        {
+          "name": "state",
+          "type": "string",
+          "meaning": "Exact path in the selected email send intent / delivery record."
+        },
+        {
+          "name": "claimExpiresAt",
+          "type": "ISO timestamp string",
+          "meaning": "Exact path in the selected email send intent / delivery record."
+        },
+        {
+          "name": "frozenContent",
+          "type": "object",
+          "meaning": "Exact path in the selected email send intent / delivery record."
+        },
+        {
+          "name": "reminder",
+          "type": "object",
+          "meaning": "Exact path in the selected email send intent / delivery record."
+        }
+      ],
+      "notes": [
+        "Email can show several predefined subscription choices. Promotion permits at most one reminder24–48hours before deadline; exact lead time unselected.",
+        "Suppress after paying/redeeming/opt-out/expiry or missing lawful permission. No login/resent deadline restart.",
+        "Actual recipient/contact content deliberately omitted."
+      ]
+    },
+    {
+      "id": "emailWebhookReceipts",
+      "label": "Email provider receipt",
+      "collection": "emailWebhookReceipts",
+      "group": "email",
+      "storage": "reused",
+      "meaning": "One independently verified mail-provider event correlated to a delivery; existing optional references are reused.",
+      "fields": [
+        {
+          "name": "eventId",
+          "type": "string",
+          "meaning": "Exact path in the selected email provider receipt record."
+        },
+        {
+          "name": "deliveryId",
+          "type": "string",
+          "meaning": "Exact path in the selected email provider receipt record."
+        },
+        {
+          "name": "eventType",
+          "type": "string",
+          "meaning": "Exact path in the selected email provider receipt record."
+        },
+        {
+          "name": "receivedAt",
+          "type": "ISO timestamp string",
+          "meaning": "Exact path in the selected email provider receipt record."
+        },
+        {
+          "name": "trafficSource",
+          "type": "string",
+          "meaning": "Exact path in the selected email provider receipt record."
+        }
+      ],
+      "notes": [
+        "Mail receipt says nothing about Paddle payment or subscription entitlement.",
+        "No untrusted inbound email may authorize the financial action."
+      ]
+    },
+    {
+      "id": "conversationMessages",
+      "collection": "conversationMessages",
+      "label": "Conversation message",
+      "meaning": "One incoming, internal or planned outgoing message in a whole conversation. The outgoing row exists while preparing without text, then retains draft, failure, no-reply, stale or sent outcome and embedded bounded bot attempts. One message can source several independent operator proposals.",
+      "storage": "modified",
+      "group": "support",
+      "fields": [
+        {
+          "name": "businessEnvironmentConfigId",
+          "type": "string"
+        },
+        {
+          "name": "conversationId",
+          "type": "string"
+        },
+        {
+          "name": "publicId",
+          "type": "string"
+        },
+        {
+          "name": "kind",
+          "type": "string"
+        },
+        {
+          "name": "visibility",
+          "type": "string"
+        },
+        {
+          "name": "actor",
+          "type": "object"
+        },
+        {
+          "name": "text",
+          "type": "string | null"
+        },
+        {
+          "name": "createdAt",
+          "type": "integer"
+        },
+        {
+          "name": "messageState",
+          "type": "string",
+          "meaning": "preparing, draft, failed, no_reply_needed, stale or sent for outgoing rows; recorded for incoming/internal rows. Draft is not Send."
+        },
+        {
+          "name": "deliveryState",
+          "type": "string | null",
+          "meaning": "Bounded readback of related emailDeliveries dispatch status, not an editable sending authority. not_started means no delivery was begun."
+        },
+        {
+          "name": "triggeringMessageId",
+          "type": "string | null",
+          "meaning": "Exact customer input that caused this outgoing message; a retry keeps the same input and message identity."
+        },
+        {
+          "name": "execution",
+          "type": "object | null",
+          "meaning": "Bot key/version, configuration and skill versions, model, bounded attempts, tool/error evidence, captured draft pending token and generation timestamps live on the outgoing row."
+        },
+        {
+          "name": "draft",
+          "type": "object | null",
+          "meaning": "Retained pendingId, fingerprint, editor, review readiness and frozen envelope belong to the outgoing draft; the thread points here. Readiness is not approval to Send."
+        }
+      ],
+      "notes": [
+        "Current runtime still separates message rows from bot execution rows; future migration must preserve all row kinds and exact result identity. Teaching records omit private contact data.",
+        "Support draft requires the operator's exact Send; approving a refund operation neither sends a reply nor executes a second payment instruction.",
+        "Visibility marks intended audience, not a public API serializer. Customer-facing views whitelist display-safe fields; never expose the embedded execution, attempts, tool results, error, draft envelope or approval state."
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "businessEnvironmentConfigs",
+      "to": "accounts",
+      "fromCardinality": "1",
+      "toCardinality": "0..N",
+      "via": "accounts.businessEnvironmentConfigId",
+      "label": "contains accounts",
+      "kind": "reference",
+      "viaTable": "accounts",
+      "viaPath": "businessEnvironmentConfigId",
+      "targetTable": "businessEnvironmentConfigs",
+      "targetField": "id"
+    },
+    {
+      "from": "businessEnvironmentConfigs",
+      "to": "businessUsers",
+      "fromCardinality": "1",
+      "toCardinality": "0..N",
+      "via": "businessUsers.businessEnvironmentConfigId",
+      "label": "contains Business users",
+      "kind": "reference",
+      "viaTable": "businessUsers",
+      "viaPath": "businessEnvironmentConfigId",
+      "targetTable": "businessEnvironmentConfigs",
+      "targetField": "id"
+    },
+    {
+      "from": "businessUsers",
+      "to": "accounts",
+      "fromCardinality": "1",
+      "toCardinality": "0..N",
+      "via": "accounts.ownerUserId",
+      "label": "owns",
+      "kind": "reference",
+      "viaTable": "accounts",
+      "viaPath": "ownerUserId",
+      "targetTable": "businessUsers",
+      "targetField": "id"
+    },
+    {
+      "from": "accounts",
+      "to": "accountMemberships",
+      "fromCardinality": "1",
+      "toCardinality": "1..N",
+      "via": "accountMemberships.accountId",
+      "label": "has members",
+      "kind": "reference",
+      "viaTable": "accountMemberships",
+      "viaPath": "accountId",
+      "targetTable": "accounts",
+      "targetField": "id"
+    },
+    {
+      "from": "businessUsers",
+      "to": "accountMemberships",
+      "fromCardinality": "1",
+      "toCardinality": "0..N",
+      "via": "accountMemberships.userId",
+      "label": "joins accounts through",
+      "kind": "reference",
+      "viaTable": "accountMemberships",
+      "viaPath": "userId",
+      "targetTable": "businessUsers",
+      "targetField": "id"
+    },
+    {
+      "from": "accounts",
+      "to": "accountInvitations",
+      "fromCardinality": "1",
+      "toCardinality": "0..N",
+      "via": "accountInvitations.accountId",
+      "label": "reserves seats for invitations",
+      "kind": "reference",
+      "viaTable": "accountInvitations",
+      "viaPath": "accountId",
+      "targetTable": "accounts",
+      "targetField": "id"
+    },
+    {
+      "from": "businessUsers",
+      "to": "accountInvitations",
+      "fromCardinality": "1",
+      "toCardinality": "0..N",
+      "via": "accountInvitations.inviterUserId",
+      "label": "sends permitted invitation",
+      "kind": "reference",
+      "viaTable": "accountInvitations",
+      "viaPath": "inviterUserId",
+      "targetTable": "businessUsers",
+      "targetField": "id"
+    },
+    {
+      "from": "accountInvitations",
+      "to": "accountMemberships",
+      "fromCardinality": "0..1",
+      "toCardinality": "0..1",
+      "via": "accountInvitations.acceptedMembershipId",
+      "label": "may become membership",
+      "kind": "reference",
+      "viaTable": "accountInvitations",
+      "viaPath": "acceptedMembershipId",
+      "targetTable": "accountMemberships",
+      "targetField": "id"
+    },
+    {
+      "from": "businessEnvironmentConfigs",
+      "to": "offerConfigs",
+      "fromCardinality": "1",
+      "toCardinality": "0..N",
+      "via": "offerConfigs.businessEnvironmentConfigId",
+      "label": "publishes catalog revisions",
+      "kind": "reference",
+      "viaTable": "offerConfigs",
+      "viaPath": "businessEnvironmentConfigId",
+      "targetTable": "businessEnvironmentConfigs",
+      "targetField": "id"
+    },
+    {
+      "from": "businessEnvironmentConfigs",
+      "to": "discountConfigs",
+      "fromCardinality": "1",
+      "toCardinality": "0..N",
+      "via": "discountConfigs.businessEnvironmentConfigId",
+      "label": "publishes discount rules",
+      "kind": "reference",
+      "viaTable": "discountConfigs",
+      "viaPath": "businessEnvironmentConfigId",
+      "targetTable": "businessEnvironmentConfigs",
+      "targetField": "id"
+    },
+    {
+      "from": "accounts",
+      "to": "accountCommercialAuthorizations",
+      "fromCardinality": "1",
+      "toCardinality": "0..N",
+      "via": "accountCommercialAuthorizations.accountId",
+      "label": "receives personal permissions",
+      "kind": "reference",
+      "viaTable": "accountCommercialAuthorizations",
+      "viaPath": "accountId",
+      "targetTable": "accounts",
+      "targetField": "id"
+    },
+    {
+      "from": "offerConfigs",
+      "to": "accountCommercialAuthorizations",
+      "fromCardinality": "0..1",
+      "toCardinality": "0..N",
+      "via": "accountCommercialAuthorizations.target.offerConfigId",
+      "label": "reusable offer may be authorized",
+      "kind": "reference",
+      "viaTable": "accountCommercialAuthorizations",
+      "viaPath": "target.offerConfigId",
+      "targetTable": "offerConfigs",
+      "targetField": "id"
+    },
+    {
+      "from": "discountConfigs",
+      "to": "accountCommercialAuthorizations",
+      "fromCardinality": "0..1",
+      "toCardinality": "0..N",
+      "via": "accountCommercialAuthorizations.target.discountConfigId",
+      "label": "reusable discount may be authorized",
+      "kind": "reference",
+      "viaTable": "accountCommercialAuthorizations",
+      "viaPath": "target.discountConfigId",
+      "targetTable": "discountConfigs",
+      "targetField": "id"
+    },
+    {
+      "from": "accounts",
+      "to": "accountOrders",
+      "fromCardinality": "1",
+      "toCardinality": "0..N",
+      "via": "accountOrders.accountId",
+      "label": "places durable orders",
+      "kind": "reference",
+      "viaTable": "accountOrders",
+      "viaPath": "accountId",
+      "targetTable": "accounts",
+      "targetField": "id"
+    },
+    {
+      "from": "offerConfigs",
+      "to": "accountOrders",
+      "fromCardinality": "0..N",
+      "toCardinality": "0..N",
+      "via": "accountOrders.lines[].offerConfigId",
+      "label": "selected and snapshotted in order lines",
+      "kind": "embedded",
+      "viaTable": "accountOrders",
+      "viaPath": "lines[].offerConfigId",
+      "targetTable": "offerConfigs",
+      "targetField": "id"
+    },
+    {
+      "from": "discountConfigs",
+      "to": "accountOrders",
+      "fromCardinality": "0..1",
+      "toCardinality": "0..N",
+      "via": "accountOrders.promotion.discountConfigId",
+      "label": "at most one accepted promotion/order",
+      "kind": "embedded",
+      "viaTable": "accountOrders",
+      "viaPath": "promotion.discountConfigId",
+      "targetTable": "discountConfigs",
+      "targetField": "id"
+    },
+    {
+      "from": "discountConfigs",
+      "to": "offerConfigs",
+      "fromCardinality": "0..N",
+      "toCardinality": "0..N",
+      "via": "discountConfigs.targets[]",
+      "label": "optional target offer keys",
+      "kind": "embedded",
+      "viaTable": "discountConfigs",
+      "viaPath": "targets[]",
+      "targetTable": "offerConfigs",
+      "targetField": "offerKey"
+    },
+    {
+      "from": "accounts",
+      "to": "accountSubscriptions",
+      "fromCardinality": "1",
+      "toCardinality": "0..N",
+      "via": "accountSubscriptions.accountId",
+      "label": "has subscription history; one effective plan",
+      "kind": "reference",
+      "viaTable": "accountSubscriptions",
+      "viaPath": "accountId",
+      "targetTable": "accounts",
+      "targetField": "id"
+    },
+    {
+      "from": "accountSubscriptions",
+      "to": "accountOrders",
+      "fromCardinality": "0..1",
+      "toCardinality": "0..N",
+      "via": "accountOrders.subscriptionId",
+      "label": "funded periods / accepted changes",
+      "kind": "reference",
+      "viaTable": "accountOrders",
+      "viaPath": "subscriptionId",
+      "targetTable": "accountSubscriptions",
+      "targetField": "id"
+    },
+    {
+      "from": "accountOrders",
+      "to": "accountPayments",
+      "fromCardinality": "1..N",
+      "toCardinality": "0..N",
+      "via": "accountPayments.orderAllocations[].orderId",
+      "label": "has provider transactions",
+      "kind": "reference",
+      "viaTable": "accountPayments",
+      "viaPath": "orderAllocations[].orderId",
+      "targetTable": "accountOrders",
+      "targetField": "id"
+    },
+    {
+      "from": "accounts",
+      "to": "accountDiscountRedemptions",
+      "fromCardinality": "1",
+      "toCardinality": "0..N",
+      "via": "accountDiscountRedemptions.accountId",
+      "label": "claims promotion uses",
+      "kind": "reference",
+      "viaTable": "accountDiscountRedemptions",
+      "viaPath": "accountId",
+      "targetTable": "accounts",
+      "targetField": "id"
+    },
+    {
+      "from": "discountConfigs",
+      "to": "accountDiscountRedemptions",
+      "fromCardinality": "1",
+      "toCardinality": "0..N",
+      "via": "accountDiscountRedemptions.discountConfigId",
+      "label": "tracks reserved/applied uses",
+      "kind": "reference",
+      "viaTable": "accountDiscountRedemptions",
+      "viaPath": "discountConfigId",
+      "targetTable": "discountConfigs",
+      "targetField": "id"
+    },
+    {
+      "from": "accountOrders",
+      "to": "accountDiscountRedemptions",
+      "fromCardinality": "1",
+      "toCardinality": "0..1",
+      "via": "accountDiscountRedemptions.orderId",
+      "label": "claims zero or one promotion",
+      "kind": "reference",
+      "viaTable": "accountDiscountRedemptions",
+      "viaPath": "orderId",
+      "targetTable": "accountOrders",
+      "targetField": "id"
+    },
+    {
+      "from": "accountCommercialAuthorizations",
+      "to": "accountDiscountRedemptions",
+      "fromCardinality": "0..1",
+      "toCardinality": "0..N",
+      "via": "accountDiscountRedemptions.authorizationId",
+      "label": "authorizes redemption",
+      "kind": "reference",
+      "viaTable": "accountDiscountRedemptions",
+      "viaPath": "authorizationId",
+      "targetTable": "accountCommercialAuthorizations",
+      "targetField": "id"
+    },
+    {
+      "from": "accounts",
+      "to": "accountBenefits",
+      "fromCardinality": "1",
+      "toCardinality": "0..N",
+      "via": "accountBenefits.accountId",
+      "label": "owns source rights",
+      "kind": "reference",
+      "viaTable": "accountBenefits",
+      "viaPath": "accountId",
+      "targetTable": "accounts",
+      "targetField": "id"
+    },
+    {
+      "from": "accountOrders",
+      "to": "accountBenefits",
+      "fromCardinality": "0..1",
+      "toCardinality": "0..N",
+      "via": "accountBenefits.sourceOrderId",
+      "label": "fulfills selected items once",
+      "kind": "reference",
+      "viaTable": "accountBenefits",
+      "viaPath": "sourceOrderId",
+      "targetTable": "accountOrders",
+      "targetField": "id"
+    },
+    {
+      "from": "accounts",
+      "to": "accountBenefitSummary",
+      "fromCardinality": "1",
+      "toCardinality": "0..N",
+      "via": "accountBenefitSummary.accountId",
+      "label": "projection identity includes account, context and exact scope/resource",
+      "kind": "reference",
+      "viaTable": "accountBenefitSummary",
+      "viaPath": "accountId",
+      "targetTable": "accounts",
+      "targetField": "id"
+    },
+    {
+      "from": "accountBenefits",
+      "to": "accountBenefitSummary",
+      "fromCardinality": "0..N",
+      "toCardinality": "0..1",
+      "via": "accountBenefitSummary.sourceBenefitIds[]",
+      "label": "projects current effective amounts",
+      "kind": "reference",
+      "viaTable": "accountBenefitSummary",
+      "viaPath": "sourceBenefitIds[]",
+      "targetTable": "accountBenefits",
+      "targetField": "id"
+    },
+    {
+      "from": "accounts",
+      "to": "accountBenefitTransactions",
+      "fromCardinality": "1",
+      "toCardinality": "0..N",
+      "via": "accountBenefitTransactions.accountId",
+      "label": "reserves work in pinned context",
+      "kind": "reference",
+      "viaTable": "accountBenefitTransactions",
+      "viaPath": "accountId",
+      "targetTable": "accounts",
+      "targetField": "id",
+      "viaRecordType": "reservation"
+    },
+    {
+      "from": "accountBenefits",
+      "to": "accountBenefitTransactions",
+      "fromCardinality": "1",
+      "toCardinality": "0..N",
+      "via": "accountBenefitTransactions.benefitId",
+      "label": "retains funding provenance",
+      "kind": "reference",
+      "viaTable": "accountBenefitTransactions",
+      "viaPath": "benefitId",
+      "targetTable": "accountBenefits",
+      "targetField": "id",
+      "viaRecordType": "effect"
+    },
+    {
+      "from": "accountBenefitTransactions",
+      "to": "accountBenefitTransactions",
+      "fromCardinality": "0..1",
+      "toCardinality": "0..N",
+      "via": "accountBenefitTransactions.reservationId",
+      "label": "Hold row → reserve / commit / release effects within this collection",
+      "kind": "reference",
+      "viaTable": "accountBenefitTransactions",
+      "viaPath": "reservationId",
+      "targetTable": "accountBenefitTransactions",
+      "targetField": "id",
+      "viaRecordType": "effect",
+      "targetRecordType": "reservation"
+    },
+    {
+      "from": "accounts",
+      "to": "tablecardsProjects",
+      "fromCardinality": "1",
+      "toCardinality": "0..N",
+      "via": "tablecardsProjects.accountId",
+      "label": "Business owns project contents/counts",
+      "kind": "cross-db",
+      "viaTable": "tablecardsProjects",
+      "viaPath": "accountId",
+      "targetTable": "accounts",
+      "targetField": "publicId"
+    },
+    {
+      "from": "accountBenefits",
+      "to": "tablecardsProjects",
+      "fromCardinality": "0..N",
+      "toCardinality": "0..1",
+      "via": "accountBenefits.scope.resourceRef.id",
+      "label": "Event Pass targets exact event only",
+      "kind": "cross-db",
+      "viaTable": "accountBenefits",
+      "viaPath": "scope.resourceRef.id",
+      "targetTable": "tablecardsProjects",
+      "targetField": "publicId"
+    },
+    {
+      "from": "accountBenefitSummary",
+      "to": "tablecardsProjects",
+      "fromCardinality": "0..N",
+      "toCardinality": "0..1",
+      "via": "accountBenefitSummary.scope.resourceRef.id",
+      "label": "resource projection applies to exact Business resource; global limit checked by Business",
+      "kind": "cross-db",
+      "viaTable": "accountBenefitSummary",
+      "viaPath": "scope.resourceRef.id",
+      "targetTable": "tablecardsProjects",
+      "targetField": "publicId"
+    },
+    {
+      "from": "accountPayments",
+      "to": "paymentProviderEvents",
+      "fromCardinality": "0..1",
+      "toCardinality": "0..N",
+      "via": "paymentProviderEvents.paymentId",
+      "label": "matches exact provider transaction",
+      "kind": "reference",
+      "viaTable": "paymentProviderEvents",
+      "viaPath": "paymentId",
+      "targetTable": "accountPayments",
+      "targetField": "id"
+    },
+    {
+      "from": "accounts",
+      "to": "conversations",
+      "fromCardinality": "0..1",
+      "toCardinality": "0..N",
+      "via": "conversations.accountId",
+      "label": "may have support cases",
+      "kind": "reference",
+      "viaTable": "conversations",
+      "viaPath": "accountId",
+      "targetTable": "accounts",
+      "targetField": "id"
+    },
+    {
+      "from": "accountCommercialAuthorizations",
+      "to": "emailDeliveries",
+      "fromCardinality": "0..1",
+      "toCardinality": "0..N",
+      "via": "emailDeliveries.authorizationId",
+      "label": "same personal issuance/deadline",
+      "kind": "reference",
+      "viaTable": "emailDeliveries",
+      "viaPath": "authorizationId",
+      "targetTable": "accountCommercialAuthorizations",
+      "targetField": "id"
+    },
+    {
+      "from": "conversations",
+      "to": "emailDeliveries",
+      "fromCardinality": "0..1",
+      "toCardinality": "0..N",
+      "via": "emailDeliveries.conversationId",
+      "label": "support reply only when applicable",
+      "kind": "reference",
+      "viaTable": "emailDeliveries",
+      "viaPath": "conversationId",
+      "targetTable": "conversations",
+      "targetField": "id"
+    },
+    {
+      "from": "emailDeliveries",
+      "to": "emailWebhookReceipts",
+      "fromCardinality": "0..1",
+      "toCardinality": "0..N",
+      "via": "emailWebhookReceipts.deliveryId",
+      "label": "mail status evidence, not payment proof",
+      "kind": "reference",
+      "viaTable": "emailWebhookReceipts",
+      "viaPath": "deliveryId",
+      "targetTable": "emailDeliveries",
+      "targetField": "id"
+    },
+    {
+      "from": "accountBenefits",
+      "to": "accountBenefitTransactions",
+      "via": "accountBenefitTransactions.allocations[].benefitId",
+      "label": "Holds pinned to actual consumable sources",
+      "fromCardinality": "1..N",
+      "toCardinality": "0..N",
+      "viaTable": "accountBenefitTransactions",
+      "viaPath": "allocations[].benefitId",
+      "targetTable": "accountBenefits",
+      "targetField": "id",
+      "kind": "reference",
+      "viaRecordType": "reservation"
+    },
+    {
+      "from": "conversations",
+      "to": "conversationMessages",
+      "via": "conversationMessages.conversationId",
+      "label": "Whole thread contains many separate messages",
+      "fromCardinality": "1",
+      "toCardinality": "0..N",
+      "viaTable": "conversationMessages",
+      "viaPath": "conversationId",
+      "targetTable": "conversations",
+      "targetField": "id",
+      "kind": "reference"
+    },
+    {
+      "from": "conversationMessages",
+      "to": "conversationMessages",
+      "via": "conversationMessages.triggeringMessageId",
+      "label": "Customer input triggers planned outgoing message",
+      "fromCardinality": "0..1",
+      "toCardinality": "0..N",
+      "viaTable": "conversationMessages",
+      "viaPath": "triggeringMessageId",
+      "targetTable": "conversationMessages",
+      "targetField": "id",
+      "kind": "reference"
+    },
+    {
+      "from": "conversationMessages",
+      "to": "conversations",
+      "via": "conversations.latestCustomerMessageId",
+      "label": "Latest input guards stale results and approval",
+      "fromCardinality": "0..1",
+      "toCardinality": "0..1",
+      "viaTable": "conversations",
+      "viaPath": "latestCustomerMessageId",
+      "targetTable": "conversationMessages",
+      "targetField": "id",
+      "kind": "reference"
+    },
+    {
+      "from": "conversationMessages",
+      "to": "conversations",
+      "via": "conversations.currentDraftMessageId",
+      "label": "Retained editable outgoing draft",
+      "fromCardinality": "0..1",
+      "toCardinality": "0..1",
+      "viaTable": "conversations",
+      "viaPath": "currentDraftMessageId",
+      "targetTable": "conversationMessages",
+      "targetField": "id",
+      "kind": "reference"
+    },
+    {
+      "from": "conversationMessages",
+      "to": "conversations",
+      "via": "conversations.activeOutgoingMessageId",
+      "label": "Optional in-progress generation pointer",
+      "fromCardinality": "0..1",
+      "toCardinality": "0..1",
+      "viaTable": "conversations",
+      "viaPath": "activeOutgoingMessageId",
+      "targetTable": "conversationMessages",
+      "targetField": "id",
+      "kind": "reference"
+    },
+    {
+      "from": "conversations",
+      "to": "accountOperations",
+      "via": "accountOperations.conversationId",
+      "label": "Optional whole-ticket context",
+      "fromCardinality": "0..1",
+      "toCardinality": "0..N",
+      "viaTable": "accountOperations",
+      "viaPath": "conversationId",
+      "targetTable": "conversations",
+      "targetField": "id",
+      "kind": "reference"
+    },
+    {
+      "from": "conversationMessages",
+      "to": "accountOperations",
+      "via": "accountOperations.triggeringMessageId",
+      "label": "Optional triggering message; many proposals",
+      "fromCardinality": "0..1",
+      "toCardinality": "0..N",
+      "viaTable": "accountOperations",
+      "viaPath": "triggeringMessageId",
+      "targetTable": "conversationMessages",
+      "targetField": "id",
+      "kind": "reference"
+    },
+    {
+      "from": "conversationMessages",
+      "to": "accountOperations",
+      "via": "accountOperations.sourceMessageId",
+      "label": "Optional exact originating or proposed message",
+      "fromCardinality": "0..1",
+      "toCardinality": "0..N",
+      "viaTable": "accountOperations",
+      "viaPath": "sourceMessageId",
+      "targetTable": "conversationMessages",
+      "targetField": "id",
+      "kind": "reference"
+    },
+    {
+      "from": "conversationMessages",
+      "to": "emailDeliveries",
+      "via": "emailDeliveries.messageId",
+      "label": "Optional exact outgoing reply delivery; Send authority stays with email",
+      "fromCardinality": "0..1",
+      "toCardinality": "0..N",
+      "viaTable": "emailDeliveries",
+      "viaPath": "messageId",
+      "targetTable": "conversationMessages",
+      "targetField": "id",
+      "kind": "reference"
+    },
+    {
+      "from": "accountOperations",
+      "to": "accountPayments",
+      "via": "accountOperations.arguments.paymentId",
+      "label": "Optional target; payments owns execution",
+      "fromCardinality": "0..N",
+      "toCardinality": "0..1",
+      "viaTable": "accountOperations",
+      "viaPath": "arguments.paymentId",
+      "targetTable": "accountPayments",
+      "targetField": "id",
+      "kind": "reference"
+    },
+    {
+      "from": "accountOperations",
+      "to": "accountCommercialAuthorizations",
+      "via": "accountCommercialAuthorizations.sourceOperationId",
+      "label": "Issued permission has scoped authority",
+      "fromCardinality": "0..1",
+      "toCardinality": "0..N",
+      "viaTable": "accountCommercialAuthorizations",
+      "viaPath": "sourceOperationId",
+      "targetTable": "accountOperations",
+      "targetField": "id",
+      "kind": "reference"
+    },
+    {
+      "from": "accountOperations",
+      "to": "emailDeliveries",
+      "via": "emailDeliveries.operationId",
+      "label": "Operator proposal references email outcome",
+      "fromCardinality": "0..1",
+      "toCardinality": "0..N",
+      "viaTable": "emailDeliveries",
+      "viaPath": "operationId",
+      "targetTable": "accountOperations",
+      "targetField": "id",
+      "kind": "reference"
+    },
+    {
+      "from": "accountDiscountRedemptions",
+      "to": "accountOrders",
+      "via": "accountOrders.promotion.redemptionId",
+      "viaTable": "accountOrders",
+      "viaPath": "promotion.redemptionId",
+      "targetTable": "accountDiscountRedemptions",
+      "targetField": "id",
+      "kind": "reference",
+      "fromCardinality": "0..1",
+      "toCardinality": "0..N",
+      "label": "Eligible continuation references original accepted claim"
+    },
+    {
+      "from": "accountDiscountRedemptions",
+      "to": "accountSubscriptions",
+      "via": "accountSubscriptions.promotionRedemptionId",
+      "viaTable": "accountSubscriptions",
+      "viaPath": "promotionRedemptionId",
+      "targetTable": "accountDiscountRedemptions",
+      "targetField": "id",
+      "kind": "reference",
+      "fromCardinality": "0..1",
+      "toCardinality": "0..N",
+      "label": "Eligible continuation references original accepted claim"
+    },
+    {
+      "from": "accountOperations",
+      "to": "accountOperations",
+      "via": "accountOperations.revisesOperationId",
+      "viaTable": "accountOperations",
+      "viaPath": "revisesOperationId",
+      "targetTable": "accountOperations",
+      "targetField": "id",
+      "kind": "reference",
+      "fromCardinality": "0..1",
+      "toCardinality": "0..N",
+      "label": "Revised proposal preserves original intent"
+    },
+    {
+      "from": "accountOperations",
+      "to": "accountPayments",
+      "via": "accountPayments.adjustments[].requestedByOperationId",
+      "viaTable": "accountPayments",
+      "viaPath": "adjustments[].requestedByOperationId",
+      "targetTable": "accountOperations",
+      "targetField": "id",
+      "kind": "reference",
+      "fromCardinality": "0..N",
+      "toCardinality": "0..1",
+      "label": "One payment may have several originating refund instructions; each adjustment has at most one"
+    },
+    {
+      "from": "businessUsers",
+      "to": "accountBenefitTransactions",
+      "fromCardinality": "1",
+      "toCardinality": "0..N",
+      "via": "accountBenefitTransactions.userId",
+      "label": "Initiating person owns the work hold",
+      "kind": "reference",
+      "viaTable": "accountBenefitTransactions",
+      "viaPath": "userId",
+      "targetTable": "businessUsers",
+      "targetField": "id",
+      "viaRecordType": "reservation"
+    },
+    {
+      "from": "businessEnvironmentConfigs",
+      "to": "accountBenefitTransactions",
+      "fromCardinality": "1",
+      "toCardinality": "0..N",
+      "via": "accountBenefitTransactions.businessEnvironmentConfigId",
+      "label": "Work hold is pinned to the trusted Business environment",
+      "kind": "reference",
+      "viaTable": "accountBenefitTransactions",
+      "viaPath": "businessEnvironmentConfigId",
+      "targetTable": "businessEnvironmentConfigs",
+      "targetField": "id",
+      "viaRecordType": "reservation"
+    }
+  ],
+  "flow": [
+    {
+      "id": "choose",
+      "title": "1. Choose supported offer items",
+      "description": "A trusted TableCards account selects Studio for {selectedSeats} seats. Base quantity stays one; only {extraSeats} extra seats multiply. All steps narrate complete paid snapshots, not live database progression.",
+      "tableIds": [
+        "accounts",
+        "offerConfigs"
+      ],
+      "short": "choose",
+      "callout": "Fictional configured price: $19 base plus {extraSeats} extra seats = {subtotal} before tax."
+    },
+    {
+      "id": "claim",
+      "title": "2. Check personal promo permission",
+      "description": "A never-paid account receives a predefined 50%-for-three-months subscription proposal. Email may contain several choices. Claim within the original ≤7-day window; one possible reminder24–48hours before expiry, never reset.",
+      "tableIds": [
+        "discountConfigs",
+        "accountCommercialAuthorizations",
+        "emailDeliveries"
+      ],
+      "short": "claim",
+      "callout": "First send Nov1 10:00 UTC → claim deadline Nov8 10:00 UTC. {claimOutcome}"
+    },
+    {
+      "id": "quote",
+      "title": "3. Freeze and accept the order",
+      "description": "Freeze the accepted selected quantities, prices, usage policies and consent. The order holds bounded current checkout details; verified transaction binding belongs to payment-domain records.",
+      "tableIds": [
+        "accountOrders",
+        "accountDiscountRedemptions"
+      ],
+      "short": "quote",
+      "callout": "Frozen selected configuration: {subtotal} subtotal, {discount} discount, {total} payable before tax. Rates and promotion applicability are teaching fixtures."
+    },
+    {
+      "id": "verify",
+      "title": "4. Verify paid facts, not browser success",
+      "description": "Paddle webhook or recovery lookup hands verified facts to the same internal logic. Compare actual items/quantities/promo/currency/totals to accepted order. Browser custom_data can be overwritten; authentic signed simulation is not payment.",
+      "tableIds": [
+        "accountPayments",
+        "paymentProviderEvents"
+      ],
+      "short": "verify",
+      "callout": "Collected exact transaction matches the immutable local order. Unknown or mismatch stays pending/review; no duplicate charge/grant."
+    },
+    {
+      "id": "fulfill",
+      "title": "5. Grant each numeric benefit once",
+      "description": "Account benefits retain source, occurrence, exact scope, validity and optional consumable counters. Sum applicable capacity sources; Free is fallback, not extra paid capacity.",
+      "tableIds": [
+        "accountSubscriptions",
+        "accountBenefits",
+        "accountBenefitSummary"
+      ],
+      "short": "fulfill",
+      "callout": "Effective account capacity: {targetSeats} seats, 100 projects, premium designs enabled. Read registered keys, not offer IDs."
+    },
+    {
+      "id": "spend",
+      "title": "6. Reserve and spend source benefits",
+      "description": "Consumable benefits hold current counters. The single benefit-transaction collection holds work reservations and immutable source accounting effects as different row types; no separate reservation table.",
+      "tableIds": [
+        "accountBenefits",
+        "accountBenefitTransactions"
+      ],
+      "short": "spend",
+      "callout": "Initial monthly source: 30−3 consumed−1 reserved =26 available, plus a separate5-batch purchased pack. Current account-scope availability: {aiAvailable}. Resource-only Event Pass units are separate."
+    },
+    {
+      "id": "enforce",
+      "title": "7. Let the owner of each action enforce it",
+      "description": "BFF checks seat/membership/invitation capacity. TableCards checks project occupancy and premium-design actions. Event Pass permissions refer to one exact event in the separate Business DB.",
+      "tableIds": [
+        "accountMemberships",
+        "accountInvitations",
+        "accountBenefitSummary",
+        "tablecardsProjects"
+      ],
+      "short": "enforce",
+      "callout": "Four active members plus one pending invitation occupy five seats, fitting every initial teaching selection from five through twelve."
+    },
+    {
+      "id": "change",
+      "short": "change",
+      "title": "8. Change seats, keep the billing date",
+      "description": "Add one seat through a native same-subscription update. The new change order holds the complete target and only the prorated charge. Cut over the relevant capacity source; keep current AI counters, reservations and original period end. No cash refund or fresh AI allowance for a seat-only edit.",
+      "tableIds": [
+        "accountOrders",
+        "accountPayments",
+        "accountSubscriptions",
+        "accountBenefits"
+      ],
+      "callout": "{selectedSeats} seats become {targetSeats}; the renewal stays December 3. {promoContinuation}"
+    }
+  ],
+  "sampleRecords": {
+    "businessEnvironmentConfigs": [
+      {
+        "id": "environment_tablecards",
+        "businessKey": "tablecards",
+        "environment": "example",
+        "billing": {
+          "configurationRevision": 1,
+          "capabilityDefinitions": [
+            {
+              "key": "seats",
+              "behavior": "capacity",
+              "enforcedBy": "bff",
+              "aggregation": "sum"
+            },
+            {
+              "key": "active_projects",
+              "behavior": "capacity",
+              "enforcedBy": "tablecards",
+              "aggregation": "sum"
+            },
+            {
+              "key": "premium_designs",
+              "behavior": "permission",
+              "enforcedBy": "tablecards",
+              "aggregation": "sum"
+            },
+            {
+              "key": "custom_uploads",
+              "behavior": "permission",
+              "enforcedBy": "tablecards",
+              "aggregation": "sum"
+            },
+            {
+              "key": "reusable_presets",
+              "behavior": "permission",
+              "enforcedBy": "tablecards",
+              "aggregation": "sum"
+            },
+            {
+              "key": "name_styling",
+              "behavior": "permission",
+              "enforcedBy": "tablecards",
+              "aggregation": "sum"
+            },
+            {
+              "key": "cards_per_project",
+              "behavior": "capacity",
+              "enforcedBy": "tablecards",
+              "aggregation": "sum"
+            },
+            {
+              "key": "event_access",
+              "behavior": "permission",
+              "enforcedBy": "tablecards",
+              "aggregation": "sum"
+            },
+            {
+              "key": "ai_batches",
+              "behavior": "consumable",
+              "enforcedBy": "bff",
+              "aggregation": "sum"
+            }
+          ],
+          "defaults": {
+            "mode": "fallback_only",
+            "paidBaseSuppressesFree": true,
+            "freeWelcomeLifetimeAllowance": 1
+          },
+          "activationRule": {
+            "kind": "never_paid_after_account_age",
+            "enabled": true,
+            "delayDays": 7,
+            "discountConfigId": "discount_intro_r1",
+            "reminder": {
+              "maximumCount": 1,
+              "leadHours": null,
+              "proposedLeadHours": [
+                24,
+                48
+              ]
+            },
+            "marketingPermissionRequired": true,
+            "teachingOnly": "Fictional activation/delay for showing automated authority; real campaign remains unconfigured and disabled.",
+            "key": "never_paid_intro",
+            "revision": 1
+          }
+        }
+      }
+    ],
+    "businessUsers": [
+      {
+        "id": "user_owner",
+        "businessEnvironmentConfigId": "environment_tablecards",
+        "publicId": "person_owner",
+        "isTestUser": false,
+        "restriction": null
+      },
+      {
+        "id": "user_member_1",
+        "businessEnvironmentConfigId": "environment_tablecards",
+        "publicId": "person_member_1",
+        "isTestUser": false,
+        "restriction": null
+      },
+      {
+        "id": "user_member_2",
+        "businessEnvironmentConfigId": "environment_tablecards",
+        "publicId": "person_member_2",
+        "isTestUser": false,
+        "restriction": null
+      },
+      {
+        "id": "user_member_3",
+        "businessEnvironmentConfigId": "environment_tablecards",
+        "publicId": "person_member_3",
+        "isTestUser": false,
+        "restriction": null
+      }
+    ],
+    "accounts": [
+      {
+        "id": "account_demo",
+        "businessEnvironmentConfigId": "environment_tablecards",
+        "ownerUserId": "user_owner",
+        "publicId": "workspace_example",
+        "billing": {
+          "effectiveSubscriptionId": "subscription_studio",
+          "firstPaidHistory": {
+            "firstPaidAt": "2026-11-03T10:00:00Z",
+            "firstPaidOrderId": "order_studio"
+          }
+        },
+        "restriction": null
+      }
+    ],
+    "accountMemberships": [
+      {
+        "id": "membership_owner",
+        "businessEnvironmentConfigId": "environment_tablecards",
+        "accountId": "account_demo",
+        "userId": "user_owner",
+        "role": "owner",
+        "publicId": "member_public_0",
+        "createdAt": "2026-10-20T10:00:00Z",
+        "updatedAt": "2026-11-03T10:00:00Z"
+      },
+      {
+        "id": "membership_1",
+        "businessEnvironmentConfigId": "environment_tablecards",
+        "accountId": "account_demo",
+        "userId": "user_member_1",
+        "role": "member",
+        "publicId": "member_public_1",
+        "createdAt": "2026-10-20T10:00:00Z",
+        "updatedAt": "2026-11-03T10:00:00Z"
+      },
+      {
+        "id": "membership_2",
+        "businessEnvironmentConfigId": "environment_tablecards",
+        "accountId": "account_demo",
+        "userId": "user_member_2",
+        "role": "member",
+        "publicId": "member_public_2",
+        "createdAt": "2026-10-20T10:00:00Z",
+        "updatedAt": "2026-11-03T10:00:00Z"
+      },
+      {
+        "id": "membership_3",
+        "businessEnvironmentConfigId": "environment_tablecards",
+        "accountId": "account_demo",
+        "userId": "user_member_3",
+        "role": "member",
+        "publicId": "member_public_3",
+        "createdAt": "2026-10-20T10:00:00Z",
+        "updatedAt": "2026-11-03T10:00:00Z"
+      }
+    ],
+    "accountInvitations": [
+      {
+        "id": "invitation_pending",
+        "businessEnvironmentConfigId": "environment_tablecards",
+        "accountId": "account_demo",
+        "inviterUserId": "user_owner",
+        "publicId": "invitation_public",
+        "state": "pending",
+        "expiresAt": "2026-11-06T10:00:00Z",
+        "acceptedMembershipId": null,
+        "acceptedUserId": null,
+        "createdAt": "2026-11-03T10:00:00Z",
+        "updatedAt": "2026-11-03T10:00:00Z"
+      }
+    ],
+    "offerConfigs": [
+      {
+        "id": "offer_studio_r1",
+        "businessEnvironmentConfigId": "environment_tablecards",
+        "offerKey": "studio",
+        "revision": 1,
+        "name": "Studio",
+        "billing": {
+          "kind": "recurring",
+          "interval": {
+            "unit": "month",
+            "count": 1
+          }
+        },
+        "items": [
+          {
+            "itemKey": "base",
+            "label": "Studio base",
+            "selection": {
+              "kind": "fixed",
+              "quantity": 1
+            },
+            "pricing": {
+              "currency": "USD",
+              "unitPriceMinor": 1900
+            },
+            "benefits": [
+              {
+                "benefitKey": "base_seats",
+                "capabilityKey": "seats",
+                "amount": 5,
+                "behavior": "capacity"
+              },
+              {
+                "benefitKey": "base_projects",
+                "capabilityKey": "active_projects",
+                "amount": 100,
+                "behavior": "capacity"
+              },
+              {
+                "benefitKey": "base_premium",
+                "capabilityKey": "premium_designs",
+                "amount": 1,
+                "behavior": "permission"
+              },
+              {
+                "benefitKey": "base_uploads",
+                "capabilityKey": "custom_uploads",
+                "amount": 1,
+                "behavior": "permission"
+              },
+              {
+                "benefitKey": "base_presets",
+                "capabilityKey": "reusable_presets",
+                "amount": 1,
+                "behavior": "permission"
+              },
+              {
+                "benefitKey": "base_styling",
+                "capabilityKey": "name_styling",
+                "amount": 1,
+                "behavior": "permission"
+              },
+              {
+                "benefitKey": "base_cards",
+                "capabilityKey": "cards_per_project",
+                "amount": 500,
+                "behavior": "capacity"
+              },
+              {
+                "benefitKey": "base_ai",
+                "capabilityKey": "ai_batches",
+                "amount": 30,
+                "behavior": "consumable"
+              }
+            ]
+          },
+          {
+            "itemKey": "extra_seats",
+            "label": "Extra seats",
+            "selection": {
+              "kind": "selectable",
+              "minimum": 0,
+              "maximum": 8,
+              "boundsAreFictional": true,
+              "teachingBoundsNote": "Initial slider 5–12 total seats; native-change illustration adds one, up to 13. Not selected commercial bounds."
+            },
+            "pricing": {
+              "currency": "USD",
+              "unitPriceMinor": 300
+            },
+            "benefits": [
+              {
+                "benefitKey": "extra_seats",
+                "capabilityKey": "seats",
+                "amount": 1,
+                "behavior": "capacity"
+              }
+            ]
+          }
+        ],
+        "usagePolicy": {
+          "audience": {
+            "kind": "public"
+          },
+          "claimWindow": {
+            "kind": "unbounded"
+          },
+          "usageLimits": {
+            "perAccount": null
+          },
+          "discounts": {
+            "allowed": true,
+            "maximumSaving": null
+          }
+        },
+        "exclusiveGroupKey": "base_plan",
+        "publication": {
+          "state": "teaching_fixture_only",
+          "commercialTermsAccepted": false
+        }
+      },
+      {
+        "id": "offer_event_r1",
+        "businessEnvironmentConfigId": "environment_tablecards",
+        "offerKey": "event_pass",
+        "revision": 1,
+        "name": "Event Pass",
+        "billing": {
+          "kind": "one_time",
+          "interval": null
+        },
+        "items": [
+          {
+            "itemKey": "event_pass",
+            "label": "One event for 90 days",
+            "selection": {
+              "kind": "fixed",
+              "quantity": 1
+            },
+            "pricing": {
+              "currency": "USD",
+              "unitPriceMinor": 500
+            },
+            "benefits": [
+              {
+                "benefitKey": "event_access",
+                "capabilityKey": "event_access",
+                "amount": 1,
+                "behavior": "permission"
+              },
+              {
+                "benefitKey": "event_cards",
+                "capabilityKey": "cards_per_project",
+                "amount": 500,
+                "behavior": "capacity"
+              },
+              {
+                "benefitKey": "event_premium",
+                "capabilityKey": "premium_designs",
+                "amount": 1,
+                "behavior": "permission"
+              },
+              {
+                "benefitKey": "event_uploads",
+                "capabilityKey": "custom_uploads",
+                "amount": 1,
+                "behavior": "permission"
+              },
+              {
+                "benefitKey": "event_styling",
+                "capabilityKey": "name_styling",
+                "amount": 1,
+                "behavior": "permission"
+              },
+              {
+                "benefitKey": "event_ai",
+                "capabilityKey": "ai_batches",
+                "amount": 2,
+                "behavior": "consumable"
+              }
+            ]
+          }
+        ],
+        "usagePolicy": {
+          "audience": {
+            "kind": "public"
+          },
+          "claimWindow": {
+            "kind": "unbounded"
+          },
+          "usageLimits": {
+            "perAccount": null
+          },
+          "discounts": {
+            "allowed": true,
+            "maximumSaving": null
+          },
+          "validity": {
+            "kind": "relative",
+            "amount": 90,
+            "unit": "day",
+            "anchor": "unselected",
+            "illustrationAnchor": "payment_confirmed",
+            "anchorIsTeachingOnly": true
+          }
+        },
+        "exclusiveGroupKey": null,
+        "publication": {
+          "state": "existing_working_price_and_duration",
+          "commercialTermsAccepted": false,
+          "unselected": [
+            "validityStartAnchor"
+          ]
+        }
+      },
+      {
+        "id": "offer_pack_r1",
+        "businessEnvironmentConfigId": "environment_tablecards",
+        "offerKey": "ai_pack_fixture",
+        "revision": 1,
+        "name": "Fictional five-batch pack",
+        "billing": {
+          "kind": "one_time",
+          "interval": null
+        },
+        "items": [
+          {
+            "itemKey": "five_batches",
+            "label": "Five additional AI batches",
+            "selection": {
+              "kind": "fixed",
+              "quantity": 1
+            },
+            "pricing": {
+              "currency": "USD",
+              "unitPriceMinor": 400
+            },
+            "benefits": [
+              {
+                "benefitKey": "pack_ai",
+                "capabilityKey": "ai_batches",
+                "amount": 5,
+                "behavior": "consumable"
+              }
+            ]
+          }
+        ],
+        "usagePolicy": {
+          "audience": {
+            "kind": "public"
+          },
+          "claimWindow": {
+            "kind": "unbounded"
+          },
+          "usageLimits": {
+            "perAccount": null
+          },
+          "discounts": {
+            "allowed": true,
+            "maximumSaving": null
+          },
+          "unitExpiry": {
+            "kind": "unselected"
+          }
+        },
+        "exclusiveGroupKey": null,
+        "publication": {
+          "state": "teaching_fixture_only",
+          "commercialTermsAccepted": false
+        }
+      }
+    ],
+    "discountConfigs": [
+      {
+        "id": "discount_intro_r1",
+        "businessEnvironmentConfigId": "environment_tablecards",
+        "discountKey": "personal_intro",
+        "revision": 1,
+        "name": "50% introductory subscription discount",
+        "reduction": {
+          "kind": "percentage",
+          "basisPoints": 5000
+        },
+        "targets": [
+          "studio"
+        ],
+        "usagePolicy": {
+          "audience": {
+            "kind": "account_permission"
+          },
+          "population": {
+            "kind": "never_paid"
+          },
+          "claimWindow": {
+            "kind": "relative",
+            "anchor": "first_successful_send_or_earlier_presentation",
+            "maximumDays": 7,
+            "resetOnReminder": false
+          },
+          "appliedDuration": {
+            "kind": "relative",
+            "amount": 3,
+            "unit": "month",
+            "semantics": "configurable_original_clock_provider_cutoff_mapping_pending",
+            "exactEndAt": null
+          },
+          "usageLimits": {
+            "perAccount": 1
+          },
+          "maximumSaving": null
+        },
+        "code": null,
+        "publication": {
+          "state": "teaching_fixture_not_activated"
+        }
+      }
+    ],
+    "accountCommercialAuthorizations": [
+      {
+        "id": "permission_intro",
+        "accountId": "account_demo",
+        "target": {
+          "kind": "discount_revision",
+          "discountConfigId": "discount_intro_r1",
+          "offerConfigId": null
+        },
+        "sourceOperationId": null,
+        "state": "redeemed",
+        "firstSentAt": "2026-11-01T10:00:00Z",
+        "claimExpiresAt": "2026-11-08T10:00:00Z",
+        "redeemedOrderId": "order_studio",
+        "usagePolicySnapshot": {
+          "audience": {
+            "kind": "account_permission"
+          },
+          "population": {
+            "kind": "never_paid"
+          },
+          "claimWindow": {
+            "kind": "relative",
+            "anchor": "first_successful_send_or_earlier_presentation",
+            "maximumDays": 7,
+            "resetOnReminder": false
+          },
+          "appliedDuration": {
+            "kind": "relative",
+            "amount": 3,
+            "unit": "month",
+            "semantics": "configurable_original_clock_provider_cutoff_mapping_pending",
+            "exactEndAt": null
+          },
+          "usageLimits": {
+            "perAccount": 1
+          },
+          "maximumSaving": null
+        },
+        "advertisedTermsSnapshot": {
+          "discountConfigId": "discount_intro_r1",
+          "reduction": {
+            "kind": "percentage",
+            "basisPoints": 5000
+          }
+        },
+        "eligibilityEvaluation": {
+          "evaluatedAt": "2026-11-01T10:00:00Z",
+          "population": "never_paid",
+          "result": "passed",
+          "firstPaidAtObserved": null
+        },
+        "issuanceAuthority": {
+          "kind": "activated_marketing_rule",
+          "ruleKey": "never_paid_intro",
+          "revision": 1,
+          "evaluationKey": "fixture:never-paid:account_demo"
+        }
+      },
+      {
+        "id": "permission_exception",
+        "accountId": "account_demo",
+        "target": {
+          "kind": "discount_revision",
+          "discountConfigId": "discount_intro_r1",
+          "offerConfigId": null
+        },
+        "sourceOperationId": "operation_issue",
+        "state": "issued_unclaimed",
+        "firstSentAt": "2026-11-01T10:00:00Z",
+        "claimExpiresAt": "2026-11-08T10:00:00Z",
+        "redeemedOrderId": null,
+        "usagePolicySnapshot": {
+          "audience": {
+            "kind": "account_permission"
+          },
+          "population": {
+            "kind": "never_paid"
+          },
+          "claimWindow": {
+            "kind": "relative",
+            "anchor": "first_successful_send_or_earlier_presentation",
+            "maximumDays": 7,
+            "resetOnReminder": false
+          },
+          "appliedDuration": {
+            "kind": "relative",
+            "amount": 3,
+            "unit": "month",
+            "semantics": "configurable_original_clock_provider_cutoff_mapping_pending",
+            "exactEndAt": null
+          },
+          "usageLimits": {
+            "perAccount": 1
+          },
+          "maximumSaving": null
+        },
+        "advertisedTermsSnapshot": {
+          "discountConfigId": "discount_intro_r1",
+          "reduction": {
+            "kind": "percentage",
+            "basisPoints": 5000
+          }
+        },
+        "eligibilityEvaluation": {
+          "evaluatedAt": "2026-11-01T10:00:00Z",
+          "population": "never_paid",
+          "result": "passed",
+          "firstPaidAtObserved": null
+        },
+        "issuanceAuthority": {
+          "kind": "scoped_human_approval",
+          "operationId": "operation_issue"
+        }
+      }
+    ],
+    "accountOrders": [
+      {
+        "id": "order_studio",
+        "accountId": "account_demo",
+        "subscriptionId": "subscription_studio",
+        "kind": "initial_subscription",
+        "state": "funded",
+        "lines": [
+          {
+            "lineId": "line_studio",
+            "offerConfigId": "offer_studio_r1",
+            "offerKey": "studio",
+            "offerRevision": 1,
+            "name": "Studio",
+            "billing": {
+              "kind": "recurring",
+              "interval": {
+                "unit": "month",
+                "count": 1
+              }
+            },
+            "items": [
+              {
+                "itemId": "line_studio_base",
+                "itemKey": "base",
+                "label": "Studio base",
+                "quantity": 1,
+                "unitPriceMinor": 1900,
+                "currency": "USD",
+                "subtotalMinor": 1900,
+                "resolvedBenefits": [
+                  {
+                    "benefitKey": "base_seats",
+                    "capabilityKey": "seats",
+                    "amount": 5,
+                    "behavior": "capacity"
+                  },
+                  {
+                    "benefitKey": "base_projects",
+                    "capabilityKey": "active_projects",
+                    "amount": 100,
+                    "behavior": "capacity"
+                  },
+                  {
+                    "benefitKey": "base_premium",
+                    "capabilityKey": "premium_designs",
+                    "amount": 1,
+                    "behavior": "permission"
+                  },
+                  {
+                    "benefitKey": "base_uploads",
+                    "capabilityKey": "custom_uploads",
+                    "amount": 1,
+                    "behavior": "permission"
+                  },
+                  {
+                    "benefitKey": "base_presets",
+                    "capabilityKey": "reusable_presets",
+                    "amount": 1,
+                    "behavior": "permission"
+                  },
+                  {
+                    "benefitKey": "base_styling",
+                    "capabilityKey": "name_styling",
+                    "amount": 1,
+                    "behavior": "permission"
+                  },
+                  {
+                    "benefitKey": "base_cards",
+                    "capabilityKey": "cards_per_project",
+                    "amount": 500,
+                    "behavior": "capacity"
+                  },
+                  {
+                    "benefitKey": "base_ai",
+                    "capabilityKey": "ai_batches",
+                    "amount": 30,
+                    "behavior": "consumable"
+                  }
+                ],
+                "scope": {
+                  "kind": "account",
+                  "resourceRef": null
+                }
+              },
+              {
+                "itemId": "line_studio_extra_seats",
+                "itemKey": "extra_seats",
+                "label": "Extra seats",
+                "quantity": 2,
+                "unitPriceMinor": 300,
+                "currency": "USD",
+                "subtotalMinor": 600,
+                "resolvedBenefits": [
+                  {
+                    "benefitKey": "extra_seats",
+                    "capabilityKey": "seats",
+                    "amount": 2,
+                    "behavior": "capacity"
+                  }
+                ],
+                "scope": {
+                  "kind": "account",
+                  "resourceRef": null
+                }
+              }
+            ]
+          }
+        ],
+        "promotion": {
+          "redemptionId": "redemption_intro",
+          "discountConfigId": "discount_intro_r1",
+          "allocatedSavingMinor": 1250
+        },
+        "quotedTotals": {
+          "currency": "USD",
+          "subtotalMinor": 2500,
+          "discountMinor": 1250,
+          "totalBeforeTaxMinor": 1250,
+          "taxMinor": 0,
+          "totalMinor": 1250,
+          "taxTreatment": "fictional_zero_tax_not_a_tax_policy"
+        },
+        "policySnapshot": {
+          "offers": [
+            {
+              "offerConfigId": "offer_studio_r1",
+              "usagePolicy": {
+                "audience": {
+                  "kind": "public"
+                },
+                "claimWindow": {
+                  "kind": "unbounded"
+                },
+                "usageLimits": {
+                  "perAccount": null
+                },
+                "discounts": {
+                  "allowed": true,
+                  "maximumSaving": null
+                }
+              }
+            }
+          ],
+          "discount": {
+            "discountConfigId": "discount_intro_r1",
+            "usagePolicy": {
+              "audience": {
+                "kind": "account_permission"
+              },
+              "population": {
+                "kind": "never_paid"
+              },
+              "claimWindow": {
+                "kind": "relative",
+                "anchor": "first_successful_send_or_earlier_presentation",
+                "maximumDays": 7,
+                "resetOnReminder": false
+              },
+              "appliedDuration": {
+                "kind": "relative",
+                "amount": 3,
+                "unit": "month",
+                "semantics": "configurable_original_clock_provider_cutoff_mapping_pending",
+                "exactEndAt": null
+              },
+              "usageLimits": {
+                "perAccount": 1
+              },
+              "maximumSaving": null
+            }
+          }
+        },
+        "acceptedAt": "2026-11-03T10:00:00Z",
+        "acceptance": {
+          "actorUserId": "user_owner",
+          "kind": "explicit_quote_confirmation",
+          "termsRevision": "fixture_terms_v1"
+        },
+        "coverage": {
+          "startsAt": "2026-11-03T10:00:00Z",
+          "endsAt": "2026-12-03T10:00:00Z"
+        },
+        "fundingResult": {
+          "state": "confirmed",
+          "paymentId": "payment_studio",
+          "confirmedAt": "2026-11-03T10:00:00Z"
+        },
+        "eligibilityEvaluation": {
+          "evaluatedAt": "2026-11-03T10:00:00Z",
+          "result": "passed_before_first_paid",
+          "authorizationId": "permission_intro",
+          "originalNeverPaidEvaluationRetained": true
+        },
+        "checkout": {
+          "state": "completed",
+          "reference": "handoff:order_studio",
+          "quoteFingerprint": "fixture:order_studio",
+          "expiresAt": "2026-11-03T10:30:00Z"
+        },
+        "application": {
+          "state": "applied",
+          "effectKey": "effect:fulfill:order_studio",
+          "appliedAt": "2026-11-03T10:00:00Z",
+          "verifiedPaymentId": "payment_studio"
+        }
+      },
+      {
+        "id": "order_pack",
+        "accountId": "account_demo",
+        "subscriptionId": null,
+        "kind": "one_time",
+        "state": "funded",
+        "lines": [
+          {
+            "lineId": "line_pack",
+            "offerConfigId": "offer_pack_r1",
+            "offerKey": "ai_pack_fixture",
+            "offerRevision": 1,
+            "name": "Fictional five-batch pack",
+            "billing": {
+              "kind": "one_time",
+              "interval": null
+            },
+            "items": [
+              {
+                "itemId": "line_pack_five_batches",
+                "itemKey": "five_batches",
+                "label": "Five additional AI batches",
+                "quantity": 1,
+                "unitPriceMinor": 400,
+                "currency": "USD",
+                "subtotalMinor": 400,
+                "resolvedBenefits": [
+                  {
+                    "benefitKey": "pack_ai",
+                    "capabilityKey": "ai_batches",
+                    "amount": 5,
+                    "behavior": "consumable"
+                  }
+                ],
+                "scope": {
+                  "kind": "account",
+                  "resourceRef": null
+                }
+              }
+            ]
+          }
+        ],
+        "promotion": null,
+        "quotedTotals": {
+          "currency": "USD",
+          "subtotalMinor": 400,
+          "discountMinor": 0,
+          "totalBeforeTaxMinor": 400,
+          "taxMinor": 0,
+          "totalMinor": 400,
+          "taxTreatment": "fictional_zero_tax_not_a_tax_policy"
+        },
+        "policySnapshot": {
+          "offers": [
+            {
+              "offerConfigId": "offer_pack_r1",
+              "usagePolicy": {
+                "audience": {
+                  "kind": "public"
+                },
+                "claimWindow": {
+                  "kind": "unbounded"
+                },
+                "usageLimits": {
+                  "perAccount": null
+                },
+                "discounts": {
+                  "allowed": true,
+                  "maximumSaving": null
+                },
+                "unitExpiry": {
+                  "kind": "unselected"
+                }
+              }
+            }
+          ],
+          "discount": null
+        },
+        "acceptedAt": "2026-11-03T10:00:00Z",
+        "acceptance": {
+          "actorUserId": "user_owner",
+          "kind": "explicit_quote_confirmation",
+          "termsRevision": "fixture_terms_v1"
+        },
+        "coverage": {
+          "startsAt": "2026-11-03T10:00:00Z",
+          "endsAt": null
+        },
+        "fundingResult": {
+          "state": "confirmed",
+          "paymentId": "payment_pack",
+          "confirmedAt": "2026-11-03T10:00:00Z"
+        },
+        "eligibilityEvaluation": {
+          "evaluatedAt": "2026-11-03T10:00:00Z",
+          "result": "public_offer_policy_passed",
+          "authorizationId": null,
+          "originalNeverPaidEvaluationRetained": false
+        },
+        "checkout": {
+          "state": "completed",
+          "reference": "handoff:order_pack",
+          "quoteFingerprint": "fixture:order_pack",
+          "expiresAt": "2026-11-03T10:30:00Z"
+        },
+        "application": {
+          "state": "applied",
+          "effectKey": "effect:fulfill:order_pack",
+          "appliedAt": "2026-11-03T10:00:00Z",
+          "verifiedPaymentId": "payment_pack"
+        }
+      },
+      {
+        "id": "order_event",
+        "accountId": "account_demo",
+        "subscriptionId": null,
+        "kind": "one_time",
+        "state": "funded",
+        "lines": [
+          {
+            "lineId": "line_event",
+            "offerConfigId": "offer_event_r1",
+            "offerKey": "event_pass",
+            "offerRevision": 1,
+            "name": "Event Pass",
+            "billing": {
+              "kind": "one_time",
+              "interval": null
+            },
+            "items": [
+              {
+                "itemId": "line_event_event_pass",
+                "itemKey": "event_pass",
+                "label": "One event for 90 days",
+                "quantity": 1,
+                "unitPriceMinor": 500,
+                "currency": "USD",
+                "subtotalMinor": 500,
+                "resolvedBenefits": [
+                  {
+                    "benefitKey": "event_access",
+                    "capabilityKey": "event_access",
+                    "amount": 1,
+                    "behavior": "permission"
+                  },
+                  {
+                    "benefitKey": "event_cards",
+                    "capabilityKey": "cards_per_project",
+                    "amount": 500,
+                    "behavior": "capacity"
+                  },
+                  {
+                    "benefitKey": "event_premium",
+                    "capabilityKey": "premium_designs",
+                    "amount": 1,
+                    "behavior": "permission"
+                  },
+                  {
+                    "benefitKey": "event_uploads",
+                    "capabilityKey": "custom_uploads",
+                    "amount": 1,
+                    "behavior": "permission"
+                  },
+                  {
+                    "benefitKey": "event_styling",
+                    "capabilityKey": "name_styling",
+                    "amount": 1,
+                    "behavior": "permission"
+                  },
+                  {
+                    "benefitKey": "event_ai",
+                    "capabilityKey": "ai_batches",
+                    "amount": 2,
+                    "behavior": "consumable"
+                  }
+                ],
+                "scope": {
+                  "kind": "resource",
+                  "resourceRef": {
+                    "businessKey": "tablecards",
+                    "kind": "event",
+                    "id": "event_demo"
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "promotion": null,
+        "quotedTotals": {
+          "currency": "USD",
+          "subtotalMinor": 500,
+          "discountMinor": 0,
+          "totalBeforeTaxMinor": 500,
+          "taxMinor": 0,
+          "totalMinor": 500,
+          "taxTreatment": "fictional_zero_tax_not_a_tax_policy"
+        },
+        "policySnapshot": {
+          "offers": [
+            {
+              "offerConfigId": "offer_event_r1",
+              "usagePolicy": {
+                "audience": {
+                  "kind": "public"
+                },
+                "claimWindow": {
+                  "kind": "unbounded"
+                },
+                "usageLimits": {
+                  "perAccount": null
+                },
+                "discounts": {
+                  "allowed": true,
+                  "maximumSaving": null
+                },
+                "validity": {
+                  "kind": "relative",
+                  "amount": 90,
+                  "unit": "day",
+                  "anchor": "unselected",
+                  "illustrationAnchor": "payment_confirmed",
+                  "anchorIsTeachingOnly": true
+                }
+              }
+            }
+          ],
+          "discount": null
+        },
+        "acceptedAt": "2026-11-03T10:00:00Z",
+        "acceptance": {
+          "actorUserId": "user_owner",
+          "kind": "explicit_quote_confirmation",
+          "termsRevision": "fixture_terms_v1"
+        },
+        "coverage": {
+          "startsAt": "2026-11-03T10:00:00Z",
+          "endsAt": "2027-02-01T10:00:00Z",
+          "illustrationOnly": true,
+          "commercialStartAnchor": "unselected"
+        },
+        "fundingResult": {
+          "state": "confirmed",
+          "paymentId": "payment_event",
+          "confirmedAt": "2026-11-03T10:00:00Z"
+        },
+        "eligibilityEvaluation": {
+          "evaluatedAt": "2026-11-03T10:00:00Z",
+          "result": "public_offer_policy_passed",
+          "authorizationId": null,
+          "originalNeverPaidEvaluationRetained": false
+        },
+        "checkout": {
+          "state": "completed",
+          "reference": "handoff:order_event",
+          "quoteFingerprint": "fixture:order_event",
+          "expiresAt": "2026-11-03T10:30:00Z"
+        },
+        "application": {
+          "state": "applied",
+          "effectKey": "effect:fulfill:order_event",
+          "appliedAt": "2026-11-03T10:00:00Z",
+          "verifiedPaymentId": "payment_event"
+        }
+      }
+    ],
+    "accountPayments": [
+      {
+        "id": "payment_studio",
+        "provider": "paddle",
+        "providerTransactionId": "provider:transaction:order_studio",
+        "state": "completed",
+        "amounts": {
+          "currency": "USD",
+          "collectedMinor": 1250,
+          "taxMinor": 0
+        },
+        "collectedAt": "2026-11-03T10:00:00Z",
+        "adjustments": [],
+        "orderAllocations": [
+          {
+            "orderId": "order_studio",
+            "amountMinor": 1250
+          }
+        ],
+        "collectionIntent": {
+          "key": "collect:payment_studio",
+          "state": "completed",
+          "quoteFingerprint": "fixture:order_studio"
+        }
+      },
+      {
+        "id": "payment_pack",
+        "provider": "paddle",
+        "providerTransactionId": "provider:transaction:order_pack",
+        "state": "completed",
+        "amounts": {
+          "currency": "USD",
+          "collectedMinor": 400,
+          "taxMinor": 0
+        },
+        "collectedAt": "2026-11-03T10:00:00Z",
+        "adjustments": [
+          {
+            "adjustmentId": "adjustment_goodwill",
+            "providerAdjustmentId": "provider:adjustment:goodwill",
+            "kind": "refund",
+            "state": "approved",
+            "amountMinor": 40,
+            "currency": "USD",
+            "requestedByOperationId": "operation_refund_approved",
+            "requestKey": "refund:goodwill:pack",
+            "requestedAt": "2026-11-03T11:03:00Z",
+            "providerApprovedAt": "2026-11-03T11:04:00Z",
+            "verification": {
+              "source": "verified_provider_lookup",
+              "confirmedAt": "2026-11-03T11:04:00Z"
+            },
+            "recovery": {
+              "state": "resolved"
+            },
+            "productEffect": "none_partial_goodwill_refund"
+          }
+        ],
+        "orderAllocations": [
+          {
+            "orderId": "order_pack",
+            "amountMinor": 400
+          }
+        ],
+        "collectionIntent": {
+          "key": "collect:payment_pack",
+          "state": "completed",
+          "quoteFingerprint": "fixture:order_pack"
+        }
+      },
+      {
+        "id": "payment_event",
+        "provider": "paddle",
+        "providerTransactionId": "provider:transaction:order_event",
+        "state": "completed",
+        "amounts": {
+          "currency": "USD",
+          "collectedMinor": 500,
+          "taxMinor": 0
+        },
+        "collectedAt": "2026-11-03T10:00:00Z",
+        "adjustments": [],
+        "orderAllocations": [
+          {
+            "orderId": "order_event",
+            "amountMinor": 500
+          }
+        ],
+        "collectionIntent": {
+          "key": "collect:payment_event",
+          "state": "completed",
+          "quoteFingerprint": "fixture:order_event"
+        }
+      }
+    ],
+    "accountSubscriptions": [
+      {
+        "id": "subscription_studio",
+        "accountId": "account_demo",
+        "providerSubscriptionId": "provider:subscription:studio",
+        "status": "active",
+        "currentOrderId": "order_studio",
+        "currentBillingInterval": {
+          "startsAt": "2026-11-03T10:00:00Z",
+          "endsAt": "2026-12-03T10:00:00Z"
+        },
+        "effectiveFrom": "2026-11-03T10:00:00Z",
+        "effectiveUntil": null,
+        "scheduledChange": null,
+        "configurationRevision": 1,
+        "currentConfiguration": {
+          "offerConfigId": "offer_studio_r1",
+          "quantities": {
+            "base": 1,
+            "extra_seats": 2
+          },
+          "periodicAllowances": {
+            "ai_batches": 30
+          }
+        },
+        "promotionRedemptionId": "redemption_intro"
+      }
+    ],
+    "accountDiscountRedemptions": [
+      {
+        "id": "redemption_intro",
+        "accountId": "account_demo",
+        "discountConfigId": "discount_intro_r1",
+        "orderId": "order_studio",
+        "authorizationId": "permission_intro",
+        "state": "applied",
+        "effectKey": "effect:promo:intro:account",
+        "originalAppliedAt": "2026-11-03T10:00:00Z",
+        "originalEndAt": null,
+        "acceptedDuration": {
+          "kind": "relative",
+          "amount": 3,
+          "unit": "month",
+          "semantics": "configurable_original_clock_provider_cutoff_mapping_pending",
+          "exactEndAt": null
+        },
+        "providerEffectiveEndAt": null
+      }
+    ],
+    "tablecardsProjects": [
+      {
+        "id": "project_event",
+        "accountId": "workspace_example",
+        "state": "active",
+        "designKind": "predefined",
+        "publicId": "event_demo",
+        "guestCount": 240,
+        "createdByUserId": "person_owner",
+        "title": "Example event",
+        "designReference": "fixture_premium_design",
+        "revision": 1,
+        "createdAt": 1793700000000,
+        "updatedAt": 1793700000000
+      },
+      {
+        "id": "project_regular",
+        "accountId": "workspace_example",
+        "state": "active",
+        "designKind": "predefined",
+        "publicId": "regular_demo",
+        "guestCount": 120,
+        "createdByUserId": "person_owner",
+        "title": "Example project",
+        "designReference": "fixture_premium_design",
+        "revision": 1,
+        "createdAt": 1793700000000,
+        "updatedAt": 1793700000000
+      }
+    ],
+    "accountOperations": [
+      {
+        "id": "operation_issue",
+        "accountId": "account_demo",
+        "action": "issue_commercial_authorization",
+        "arguments": {
+          "discountConfigId": "discount_intro_r1",
+          "authorizationId": "permission_exception"
+        },
+        "origin": {
+          "kind": "human_operator"
+        },
+        "decision": {
+          "state": "approved",
+          "authority": {
+            "kind": "scoped_human_approval",
+            "principal": {
+              "kind": "platform_operator",
+              "label": "Fictional authorized operator; not the customer account Owner"
+            },
+            "approvedAt": "2026-11-01T09:59:00Z"
+          },
+          "decidedAt": "2026-11-01T09:59:00Z"
+        },
+        "outcome": {
+          "state": "succeeded",
+          "domain": "commercial_authorization",
+          "referenceId": "permission_exception",
+          "reportedAt": "2026-11-01T10:00:00Z"
+        },
+        "conversationId": null,
+        "triggeringMessageId": null,
+        "sourceMessageId": null,
+        "idempotencyKey": "intent:operation_issue"
+      },
+      {
+        "id": "operation_send",
+        "accountId": "account_demo",
+        "action": "send_email",
+        "arguments": {
+          "deliveryId": "email_private",
+          "authorizationId": "permission_exception"
+        },
+        "origin": {
+          "kind": "human_operator"
+        },
+        "decision": {
+          "state": "approved",
+          "authority": {
+            "kind": "scoped_human_approval",
+            "principal": {
+              "kind": "platform_operator",
+              "label": "Fictional authorized operator; not the customer account Owner"
+            },
+            "approvedAt": "2026-11-01T09:59:00Z"
+          },
+          "decidedAt": "2026-11-01T09:59:00Z"
+        },
+        "outcome": {
+          "state": "succeeded",
+          "domain": "email",
+          "referenceId": "email_private",
+          "reportedAt": "2026-11-01T10:00:00Z"
+        },
+        "conversationId": null,
+        "triggeringMessageId": null,
+        "sourceMessageId": null,
+        "idempotencyKey": "intent:operation_send"
+      },
+      {
+        "id": "operation_refund_rejected",
+        "accountId": "account_demo",
+        "action": "refund_payment",
+        "arguments": {
+          "paymentId": "payment_pack",
+          "amountMinor": 100,
+          "currency": "USD"
+        },
+        "origin": {
+          "kind": "bot",
+          "messageId": "message_planned_support"
+        },
+        "decision": {
+          "state": "rejected",
+          "principal": {
+            "kind": "platform_operator",
+            "label": "Fictional reviewer"
+          },
+          "reason": "Suggested amount exceeds the approved goodwill amount",
+          "decidedAt": "2026-11-03T11:02:00Z"
+        },
+        "outcome": {
+          "state": "not_started",
+          "domain": "payments",
+          "referenceId": null
+        },
+        "conversationId": "conversation_support",
+        "triggeringMessageId": "message_customer",
+        "sourceMessageId": "message_planned_support",
+        "idempotencyKey": "proposal:message_planned_support:refund",
+        "revisesOperationId": null
+      },
+      {
+        "id": "operation_refund_superseded",
+        "accountId": "account_demo",
+        "action": "refund_payment",
+        "arguments": {
+          "paymentId": "payment_pack",
+          "amountMinor": 60,
+          "currency": "USD"
+        },
+        "origin": {
+          "kind": "bot",
+          "messageId": "message_planned_support"
+        },
+        "decision": {
+          "state": "superseded",
+          "reason": "Operator chose a different amount",
+          "supersededByOperationId": "operation_refund_approved",
+          "decidedAt": "2026-11-03T11:03:00Z"
+        },
+        "outcome": {
+          "state": "not_started",
+          "domain": "payments",
+          "referenceId": null
+        },
+        "conversationId": "conversation_support",
+        "triggeringMessageId": "message_customer",
+        "sourceMessageId": "message_planned_support",
+        "idempotencyKey": "proposal:message_planned_support:refund:revision2",
+        "revisesOperationId": "operation_refund_rejected"
+      },
+      {
+        "id": "operation_refund_approved",
+        "accountId": "account_demo",
+        "action": "refund_payment",
+        "arguments": {
+          "paymentId": "payment_pack",
+          "amountMinor": 40,
+          "currency": "USD"
+        },
+        "origin": {
+          "kind": "human_operator"
+        },
+        "decision": {
+          "state": "approved",
+          "principal": {
+            "kind": "platform_operator",
+            "label": "Fictional reviewer"
+          },
+          "decidedAt": "2026-11-03T11:03:00Z"
+        },
+        "outcome": {
+          "state": "succeeded",
+          "domain": "payments",
+          "referenceId": "adjustment_goodwill",
+          "reportedAt": "2026-11-03T11:04:00Z"
+        },
+        "conversationId": "conversation_support",
+        "triggeringMessageId": "message_customer",
+        "sourceMessageId": null,
+        "idempotencyKey": "operator:refund:goodwill:pack",
+        "revisesOperationId": "operation_refund_superseded"
+      }
+    ],
+    "paymentProviderEvents": [
+      {
+        "id": "event_studio_paid",
+        "connection": "paddle_sandbox_fixture",
+        "mode": "sandbox",
+        "trafficSource": "platform",
+        "eventId": "provider:event:studio",
+        "type": "transaction.completed",
+        "paymentId": "payment_studio",
+        "providerEntityRefs": {
+          "transactionId": "provider:transaction:order_studio"
+        },
+        "resolvedAccountId": "account_demo",
+        "processingState": "processed"
+      }
+    ],
+    "conversations": [
+      {
+        "id": "conversation_support",
+        "businessEnvironmentConfigId": "environment_tablecards",
+        "publicId": "case_example",
+        "userId": "user_owner",
+        "accountId": "account_demo",
+        "kind": "support",
+        "status": "open",
+        "subject": "Example team configuration",
+        "botKey": "support",
+        "latestCustomerMessageId": "message_customer",
+        "currentDraftMessageId": "message_planned_support",
+        "activeOutgoingMessageId": null
+      },
+      {
+        "id": "conversation_helper",
+        "businessEnvironmentConfigId": "environment_tablecards",
+        "publicId": "chat_example",
+        "userId": "user_owner",
+        "accountId": "account_demo",
+        "kind": "helper",
+        "botKey": "helper",
+        "subject": "How to create a card",
+        "latestCustomerMessageId": "message_helper_failure_input",
+        "currentDraftMessageId": null,
+        "activeOutgoingMessageId": "message_helper_failed"
+      }
+    ],
+    "emailDeliveries": [
+      {
+        "id": "email_intro",
+        "businessEnvironmentConfigId": "environment_tablecards",
+        "context": {
+          "kind": "personal_promotion",
+          "accountId": "account_demo"
+        },
+        "authorizationId": "permission_intro",
+        "operationId": null,
+        "conversationId": null,
+        "messageId": null,
+        "messageKind": "initial_offer",
+        "authority": {
+          "kind": "activated_marketing_rule",
+          "ruleKey": "never_paid_intro",
+          "revision": 1,
+          "evaluationKey": "fixture:never-paid:account_demo"
+        },
+        "state": "provider_accepted_fixture",
+        "firstAcceptedAt": "2026-11-01T10:00:00Z",
+        "claimExpiresAt": "2026-11-08T10:00:00Z",
+        "frozenContent": {
+          "offerConfigIds": [
+            "offer_studio_r1"
+          ],
+          "discountConfigId": "discount_intro_r1",
+          "headline": "50% off for three months",
+          "claimDeadline": "2026-11-08T10:00:00Z"
+        },
+        "reminder": {
+          "maximumCount": 1,
+          "leadHours": null,
+          "state": "suppressed",
+          "suppressionReason": "already_redeemed"
+        },
+        "noActualEmailSent": true
+      },
+      {
+        "id": "email_private",
+        "businessEnvironmentConfigId": "environment_tablecards",
+        "context": {
+          "kind": "personal_promotion",
+          "accountId": "account_demo"
+        },
+        "authorizationId": "permission_exception",
+        "operationId": "operation_send",
+        "conversationId": "conversation_support",
+        "messageId": null,
+        "messageKind": "initial_offer",
+        "authority": {
+          "kind": "scoped_human_approval",
+          "operationId": "operation_send"
+        },
+        "state": "provider_accepted_fixture",
+        "firstAcceptedAt": "2026-11-01T10:00:00Z",
+        "claimExpiresAt": "2026-11-08T10:00:00Z",
+        "frozenContent": {
+          "offerConfigIds": [
+            "offer_studio_r1"
+          ],
+          "discountConfigId": "discount_intro_r1",
+          "headline": "50% off for three months",
+          "claimDeadline": "2026-11-08T10:00:00Z"
+        },
+        "reminder": {
+          "maximumCount": 1,
+          "leadHours": null,
+          "state": "not_scheduled",
+          "suppressionReason": null
+        },
+        "noActualEmailSent": true
+      }
+    ],
+    "emailWebhookReceipts": [
+      {
+        "id": "email_receipt_intro",
+        "eventId": "provider:email-event:example",
+        "deliveryId": "email_intro",
+        "eventType": "email.delivered",
+        "receivedAt": "2026-11-01T10:00:10Z",
+        "trafficSource": "fictional_fixture"
+      }
+    ],
+    "accountBenefits": [
+      {
+        "id": "grant_studio_seats",
+        "accountId": "account_demo",
+        "contextKey": "primary",
+        "capabilityKey": "seats",
+        "amount": 5,
+        "behavior": "capacity",
+        "sourceKind": "paid_order",
+        "sourceOrderId": "order_studio",
+        "sourceLineId": "line_studio",
+        "sourceItemId": "line_studio_base",
+        "sourceItemKey": "base",
+        "sourceBenefitKey": "base_seats",
+        "occurrenceKey": "studio_period_nov3",
+        "scope": {
+          "kind": "account",
+          "resourceRef": null
+        },
+        "state": "active",
+        "validFrom": "2026-11-03T10:00:00Z",
+        "validUntil": "2026-12-03T10:00:00Z",
+        "fulfillmentKey": "effect:order_studio:base_seats",
+        "effectiveTermination": null
+      },
+      {
+        "id": "grant_studio_projects",
+        "accountId": "account_demo",
+        "contextKey": "primary",
+        "capabilityKey": "active_projects",
+        "amount": 100,
+        "behavior": "capacity",
+        "sourceKind": "paid_order",
+        "sourceOrderId": "order_studio",
+        "sourceLineId": "line_studio",
+        "sourceItemId": "line_studio_base",
+        "sourceItemKey": "base",
+        "sourceBenefitKey": "base_projects",
+        "occurrenceKey": "studio_period_nov3",
+        "scope": {
+          "kind": "account",
+          "resourceRef": null
+        },
+        "state": "active",
+        "validFrom": "2026-11-03T10:00:00Z",
+        "validUntil": "2026-12-03T10:00:00Z",
+        "fulfillmentKey": "effect:order_studio:base_projects"
+      },
+      {
+        "id": "grant_studio_premium",
+        "accountId": "account_demo",
+        "contextKey": "primary",
+        "capabilityKey": "premium_designs",
+        "amount": 1,
+        "behavior": "permission",
+        "sourceKind": "paid_order",
+        "sourceOrderId": "order_studio",
+        "sourceLineId": "line_studio",
+        "sourceItemId": "line_studio_base",
+        "sourceItemKey": "base",
+        "sourceBenefitKey": "base_premium",
+        "occurrenceKey": "studio_period_nov3",
+        "scope": {
+          "kind": "account",
+          "resourceRef": null
+        },
+        "state": "active",
+        "validFrom": "2026-11-03T10:00:00Z",
+        "validUntil": "2026-12-03T10:00:00Z",
+        "fulfillmentKey": "effect:order_studio:base_premium"
+      },
+      {
+        "id": "grant_studio_uploads",
+        "accountId": "account_demo",
+        "contextKey": "primary",
+        "capabilityKey": "custom_uploads",
+        "amount": 1,
+        "behavior": "permission",
+        "sourceKind": "paid_order",
+        "sourceOrderId": "order_studio",
+        "sourceLineId": "line_studio",
+        "sourceItemId": "line_studio_base",
+        "sourceItemKey": "base",
+        "sourceBenefitKey": "base_uploads",
+        "occurrenceKey": "studio_period_nov3",
+        "scope": {
+          "kind": "account",
+          "resourceRef": null
+        },
+        "state": "active",
+        "validFrom": "2026-11-03T10:00:00Z",
+        "validUntil": "2026-12-03T10:00:00Z",
+        "fulfillmentKey": "effect:order_studio:base_uploads"
+      },
+      {
+        "id": "grant_studio_presets",
+        "accountId": "account_demo",
+        "contextKey": "primary",
+        "capabilityKey": "reusable_presets",
+        "amount": 1,
+        "behavior": "permission",
+        "sourceKind": "paid_order",
+        "sourceOrderId": "order_studio",
+        "sourceLineId": "line_studio",
+        "sourceItemId": "line_studio_base",
+        "sourceItemKey": "base",
+        "sourceBenefitKey": "base_presets",
+        "occurrenceKey": "studio_period_nov3",
+        "scope": {
+          "kind": "account",
+          "resourceRef": null
+        },
+        "state": "active",
+        "validFrom": "2026-11-03T10:00:00Z",
+        "validUntil": "2026-12-03T10:00:00Z",
+        "fulfillmentKey": "effect:order_studio:base_presets"
+      },
+      {
+        "id": "grant_studio_styling",
+        "accountId": "account_demo",
+        "contextKey": "primary",
+        "capabilityKey": "name_styling",
+        "amount": 1,
+        "behavior": "permission",
+        "sourceKind": "paid_order",
+        "sourceOrderId": "order_studio",
+        "sourceLineId": "line_studio",
+        "sourceItemId": "line_studio_base",
+        "sourceItemKey": "base",
+        "sourceBenefitKey": "base_styling",
+        "occurrenceKey": "studio_period_nov3",
+        "scope": {
+          "kind": "account",
+          "resourceRef": null
+        },
+        "state": "active",
+        "validFrom": "2026-11-03T10:00:00Z",
+        "validUntil": "2026-12-03T10:00:00Z",
+        "fulfillmentKey": "effect:order_studio:base_styling"
+      },
+      {
+        "id": "grant_studio_cards",
+        "accountId": "account_demo",
+        "contextKey": "primary",
+        "capabilityKey": "cards_per_project",
+        "amount": 500,
+        "behavior": "capacity",
+        "sourceKind": "paid_order",
+        "sourceOrderId": "order_studio",
+        "sourceLineId": "line_studio",
+        "sourceItemId": "line_studio_base",
+        "sourceItemKey": "base",
+        "sourceBenefitKey": "base_cards",
+        "occurrenceKey": "studio_period_nov3",
+        "scope": {
+          "kind": "account",
+          "resourceRef": null
+        },
+        "state": "active",
+        "validFrom": "2026-11-03T10:00:00Z",
+        "validUntil": "2026-12-03T10:00:00Z",
+        "fulfillmentKey": "effect:order_studio:base_cards"
+      },
+      {
+        "id": "grant_studio_ai",
+        "accountId": "account_demo",
+        "contextKey": "primary",
+        "capabilityKey": "ai_batches",
+        "amount": 30,
+        "behavior": "consumable",
+        "sourceKind": "paid_order",
+        "sourceOrderId": "order_studio",
+        "sourceLineId": "line_studio",
+        "sourceItemId": "line_studio_base",
+        "sourceItemKey": "base",
+        "sourceBenefitKey": "base_ai",
+        "occurrenceKey": "studio_period_nov3",
+        "scope": {
+          "kind": "account",
+          "resourceRef": null
+        },
+        "state": "active",
+        "validFrom": "2026-11-03T10:00:00Z",
+        "validUntil": "2026-12-03T10:00:00Z",
+        "fulfillmentKey": "effect:order_studio:base_ai",
+        "unitState": {
+          "consumed": 3,
+          "reserved": 1,
+          "expired": 0
+        },
+        "allocatedAt": "2026-11-03T10:00:00Z"
+      },
+      {
+        "id": "grant_studio_extra_seats",
+        "accountId": "account_demo",
+        "contextKey": "primary",
+        "capabilityKey": "seats",
+        "amount": 2,
+        "behavior": "capacity",
+        "sourceKind": "paid_order",
+        "sourceOrderId": "order_studio",
+        "sourceLineId": "line_studio",
+        "sourceItemId": "line_studio_extra_seats",
+        "sourceItemKey": "extra_seats",
+        "sourceBenefitKey": "extra_seats",
+        "occurrenceKey": "studio_period_nov3",
+        "scope": {
+          "kind": "account",
+          "resourceRef": null
+        },
+        "state": "active",
+        "validFrom": "2026-11-03T10:00:00Z",
+        "validUntil": "2026-12-03T10:00:00Z",
+        "fulfillmentKey": "effect:order_studio:extra_seats",
+        "effectiveTermination": null
+      },
+      {
+        "id": "grant_pack_ai",
+        "accountId": "account_demo",
+        "contextKey": "primary",
+        "capabilityKey": "ai_batches",
+        "amount": 5,
+        "behavior": "consumable",
+        "sourceKind": "paid_order",
+        "sourceOrderId": "order_pack",
+        "sourceLineId": "line_pack",
+        "sourceItemId": "line_pack_five_batches",
+        "sourceItemKey": "five_batches",
+        "sourceBenefitKey": "pack_ai",
+        "occurrenceKey": "order_pack",
+        "scope": {
+          "kind": "account",
+          "resourceRef": null
+        },
+        "state": "active",
+        "validFrom": "2026-11-03T10:00:00Z",
+        "validUntil": null,
+        "fulfillmentKey": "effect:order_pack:pack_ai",
+        "unitState": {
+          "consumed": 0,
+          "reserved": 0,
+          "expired": 0
+        },
+        "allocatedAt": "2026-11-03T10:00:00Z"
+      },
+      {
+        "id": "grant_event_event_access",
+        "accountId": "account_demo",
+        "contextKey": "primary",
+        "capabilityKey": "event_access",
+        "amount": 1,
+        "behavior": "permission",
+        "sourceKind": "paid_order",
+        "sourceOrderId": "order_event",
+        "sourceLineId": "line_event",
+        "sourceItemId": "line_event_event_pass",
+        "sourceItemKey": "event_pass",
+        "sourceBenefitKey": "event_access",
+        "occurrenceKey": "order_event",
+        "scope": {
+          "kind": "resource",
+          "resourceRef": {
+            "businessKey": "tablecards",
+            "kind": "event",
+            "id": "event_demo"
+          }
+        },
+        "state": "active",
+        "validFrom": "2026-11-03T10:00:00Z",
+        "validUntil": "2027-02-01T10:00:00Z",
+        "fulfillmentKey": "effect:order_event:event_access"
+      },
+      {
+        "id": "grant_event_event_cards",
+        "accountId": "account_demo",
+        "contextKey": "primary",
+        "capabilityKey": "cards_per_project",
+        "amount": 500,
+        "behavior": "capacity",
+        "sourceKind": "paid_order",
+        "sourceOrderId": "order_event",
+        "sourceLineId": "line_event",
+        "sourceItemId": "line_event_event_pass",
+        "sourceItemKey": "event_pass",
+        "sourceBenefitKey": "event_cards",
+        "occurrenceKey": "order_event",
+        "scope": {
+          "kind": "resource",
+          "resourceRef": {
+            "businessKey": "tablecards",
+            "kind": "event",
+            "id": "event_demo"
+          }
+        },
+        "state": "active",
+        "validFrom": "2026-11-03T10:00:00Z",
+        "validUntil": "2027-02-01T10:00:00Z",
+        "fulfillmentKey": "effect:order_event:event_cards"
+      },
+      {
+        "id": "grant_event_event_premium",
+        "accountId": "account_demo",
+        "contextKey": "primary",
+        "capabilityKey": "premium_designs",
+        "amount": 1,
+        "behavior": "permission",
+        "sourceKind": "paid_order",
+        "sourceOrderId": "order_event",
+        "sourceLineId": "line_event",
+        "sourceItemId": "line_event_event_pass",
+        "sourceItemKey": "event_pass",
+        "sourceBenefitKey": "event_premium",
+        "occurrenceKey": "order_event",
+        "scope": {
+          "kind": "resource",
+          "resourceRef": {
+            "businessKey": "tablecards",
+            "kind": "event",
+            "id": "event_demo"
+          }
+        },
+        "state": "active",
+        "validFrom": "2026-11-03T10:00:00Z",
+        "validUntil": "2027-02-01T10:00:00Z",
+        "fulfillmentKey": "effect:order_event:event_premium"
+      },
+      {
+        "id": "grant_event_event_uploads",
+        "accountId": "account_demo",
+        "contextKey": "primary",
+        "capabilityKey": "custom_uploads",
+        "amount": 1,
+        "behavior": "permission",
+        "sourceKind": "paid_order",
+        "sourceOrderId": "order_event",
+        "sourceLineId": "line_event",
+        "sourceItemId": "line_event_event_pass",
+        "sourceItemKey": "event_pass",
+        "sourceBenefitKey": "event_uploads",
+        "occurrenceKey": "order_event",
+        "scope": {
+          "kind": "resource",
+          "resourceRef": {
+            "businessKey": "tablecards",
+            "kind": "event",
+            "id": "event_demo"
+          }
+        },
+        "state": "active",
+        "validFrom": "2026-11-03T10:00:00Z",
+        "validUntil": "2027-02-01T10:00:00Z",
+        "fulfillmentKey": "effect:order_event:event_uploads"
+      },
+      {
+        "id": "grant_event_event_styling",
+        "accountId": "account_demo",
+        "contextKey": "primary",
+        "capabilityKey": "name_styling",
+        "amount": 1,
+        "behavior": "permission",
+        "sourceKind": "paid_order",
+        "sourceOrderId": "order_event",
+        "sourceLineId": "line_event",
+        "sourceItemId": "line_event_event_pass",
+        "sourceItemKey": "event_pass",
+        "sourceBenefitKey": "event_styling",
+        "occurrenceKey": "order_event",
+        "scope": {
+          "kind": "resource",
+          "resourceRef": {
+            "businessKey": "tablecards",
+            "kind": "event",
+            "id": "event_demo"
+          }
+        },
+        "state": "active",
+        "validFrom": "2026-11-03T10:00:00Z",
+        "validUntil": "2027-02-01T10:00:00Z",
+        "fulfillmentKey": "effect:order_event:event_styling"
+      },
+      {
+        "id": "grant_event_event_ai",
+        "accountId": "account_demo",
+        "contextKey": "primary",
+        "capabilityKey": "ai_batches",
+        "amount": 2,
+        "behavior": "consumable",
+        "sourceKind": "paid_order",
+        "sourceOrderId": "order_event",
+        "sourceLineId": "line_event",
+        "sourceItemId": "line_event_event_pass",
+        "sourceItemKey": "event_pass",
+        "sourceBenefitKey": "event_ai",
+        "occurrenceKey": "order_event",
+        "scope": {
+          "kind": "resource",
+          "resourceRef": {
+            "businessKey": "tablecards",
+            "kind": "event",
+            "id": "event_demo"
+          }
+        },
+        "state": "active",
+        "validFrom": "2026-11-03T10:00:00Z",
+        "validUntil": "2027-02-01T10:00:00Z",
+        "fulfillmentKey": "effect:order_event:event_ai",
+        "unitState": {
+          "consumed": 0,
+          "reserved": 0,
+          "expired": 0
+        },
+        "allocatedAt": "2026-11-03T10:00:00Z"
+      },
+      {
+        "id": "grant_free_projects",
+        "accountId": "account_demo",
+        "contextKey": "primary",
+        "capabilityKey": "active_projects",
+        "amount": 1,
+        "behavior": "capacity",
+        "sourceKind": "default",
+        "sourceOrderId": null,
+        "sourceLineId": null,
+        "sourceItemId": null,
+        "sourceItemKey": null,
+        "sourceBenefitKey": "grant_free_projects",
+        "occurrenceKey": "free_lifetime",
+        "scope": {
+          "kind": "account",
+          "resourceRef": null
+        },
+        "state": "fallback_suppressed",
+        "validFrom": "2026-10-20T10:00:00Z",
+        "validUntil": null,
+        "fulfillmentKey": "effect:free:active_projects:account"
+      },
+      {
+        "id": "grant_free_ai",
+        "accountId": "account_demo",
+        "contextKey": "primary",
+        "capabilityKey": "ai_batches",
+        "amount": 1,
+        "behavior": "consumable",
+        "sourceKind": "default",
+        "sourceOrderId": null,
+        "sourceLineId": null,
+        "sourceItemId": null,
+        "sourceItemKey": null,
+        "sourceBenefitKey": "grant_free_ai",
+        "occurrenceKey": "free_lifetime",
+        "scope": {
+          "kind": "account",
+          "resourceRef": null
+        },
+        "state": "fallback_suppressed",
+        "validFrom": "2026-10-20T10:00:00Z",
+        "validUntil": null,
+        "fulfillmentKey": "effect:free:ai_batches:account",
+        "unitState": {
+          "consumed": 1,
+          "reserved": 0,
+          "expired": 0
+        },
+        "allocatedAt": "2026-11-03T10:00:00Z"
+      }
+    ],
+    "accountBenefitSummary": [
+      {
+        "id": "access_account",
+        "accountId": "account_demo",
+        "contextKey": "primary",
+        "scope": {
+          "kind": "account",
+          "resourceRef": null
+        },
+        "amounts": {
+          "seats": 7,
+          "active_projects": 100,
+          "premium_designs": 1,
+          "custom_uploads": 1,
+          "reusable_presets": 1,
+          "name_styling": 1,
+          "cards_per_project": 500
+        },
+        "revision": 1,
+        "computedAt": "2026-11-03T10:00:00Z",
+        "restriction": null,
+        "sourceBenefitIds": [
+          "grant_studio_seats",
+          "grant_studio_projects",
+          "grant_studio_premium",
+          "grant_studio_uploads",
+          "grant_studio_presets",
+          "grant_studio_styling",
+          "grant_studio_cards",
+          "grant_studio_extra_seats"
+        ],
+        "rebuildable": true,
+        "nextBoundaryAt": "2026-12-03T10:00:00Z"
+      },
+      {
+        "id": "access_event",
+        "accountId": "account_demo",
+        "contextKey": "primary",
+        "scope": {
+          "kind": "resource",
+          "resourceRef": {
+            "businessKey": "tablecards",
+            "kind": "event",
+            "id": "event_demo"
+          }
+        },
+        "amounts": {
+          "event_access": 1,
+          "cards_per_project": 500,
+          "premium_designs": 1,
+          "custom_uploads": 1,
+          "name_styling": 1
+        },
+        "revision": 1,
+        "computedAt": "2026-11-03T10:00:00Z",
+        "restriction": null,
+        "sourceBenefitIds": [
+          "grant_event_event_access",
+          "grant_event_event_cards",
+          "grant_event_event_premium",
+          "grant_event_event_uploads",
+          "grant_event_event_styling"
+        ],
+        "rebuildable": true,
+        "nextBoundaryAt": "2027-02-01T10:00:00Z"
+      }
+    ],
+    "accountBenefitTransactions": [
+      {
+        "id": "entry_allocate_bucket_studio_ai",
+        "reservationId": null,
+        "kind": "allocate",
+        "quantity": 30,
+        "effectKey": "effect:allocate:bucket_studio_ai",
+        "occurredAt": "2026-11-03T10:00:00Z",
+        "benefitId": "grant_studio_ai",
+        "recordType": "effect"
+      },
+      {
+        "id": "entry_allocate_bucket_pack_ai",
+        "reservationId": null,
+        "kind": "allocate",
+        "quantity": 5,
+        "effectKey": "effect:allocate:bucket_pack_ai",
+        "occurredAt": "2026-11-03T10:00:00Z",
+        "benefitId": "grant_pack_ai",
+        "recordType": "effect"
+      },
+      {
+        "id": "entry_allocate_bucket_event_ai",
+        "reservationId": null,
+        "kind": "allocate",
+        "quantity": 2,
+        "effectKey": "effect:allocate:bucket_event_ai",
+        "occurredAt": "2026-11-03T10:00:00Z",
+        "benefitId": "grant_event_event_ai",
+        "recordType": "effect"
+      },
+      {
+        "id": "entry_allocate_bucket_free_ai",
+        "reservationId": null,
+        "kind": "allocate",
+        "quantity": 1,
+        "effectKey": "effect:allocate:bucket_free_ai",
+        "occurredAt": "2026-11-03T10:00:00Z",
+        "benefitId": "grant_free_ai",
+        "recordType": "effect"
+      },
+      {
+        "id": "entry_reserve_reservation_current",
+        "reservationId": "reservation_current",
+        "kind": "reserve",
+        "quantity": 1,
+        "effectKey": "effect:reserve:reservation_current",
+        "occurredAt": "2026-11-03T10:00:00Z",
+        "benefitId": "grant_studio_ai",
+        "recordType": "effect"
+      },
+      {
+        "id": "entry_reserve_reservation_prior",
+        "reservationId": "reservation_prior",
+        "kind": "reserve",
+        "quantity": 3,
+        "effectKey": "effect:reserve:reservation_prior",
+        "occurredAt": "2026-11-03T10:00:00Z",
+        "benefitId": "grant_studio_ai",
+        "recordType": "effect"
+      },
+      {
+        "id": "entry_commit_reservation_prior",
+        "reservationId": "reservation_prior",
+        "kind": "commit",
+        "quantity": 3,
+        "effectKey": "effect:commit:reservation_prior",
+        "occurredAt": "2026-11-03T10:00:00Z",
+        "benefitId": "grant_studio_ai",
+        "recordType": "effect"
+      },
+      {
+        "id": "entry_reserve_reservation_free",
+        "reservationId": "reservation_free",
+        "kind": "reserve",
+        "quantity": 1,
+        "effectKey": "effect:reserve:reservation_free",
+        "occurredAt": "2026-11-03T10:00:00Z",
+        "benefitId": "grant_free_ai",
+        "recordType": "effect"
+      },
+      {
+        "id": "entry_commit_reservation_free",
+        "reservationId": "reservation_free",
+        "kind": "commit",
+        "quantity": 1,
+        "effectKey": "effect:commit:reservation_free",
+        "occurredAt": "2026-11-03T10:00:00Z",
+        "benefitId": "grant_free_ai",
+        "recordType": "effect"
+      },
+      {
+        "id": "reservation_current",
+        "accountId": "account_demo",
+        "contextKey": "primary",
+        "unitType": "ai_batches",
+        "quantity": 1,
+        "workKey": "tablecards:background:example-current",
+        "scope": {
+          "kind": "account",
+          "resourceRef": null
+        },
+        "allocations": [
+          {
+            "benefitId": "grant_studio_ai",
+            "quantity": 1
+          }
+        ],
+        "state": "reserved",
+        "recordType": "reservation",
+        "businessEnvironmentConfigId": "environment_tablecards",
+        "userId": "user_owner",
+        "publicId": "work:reservation_current",
+        "createdAt": "2026-11-03T10:00:00Z",
+        "updatedAt": "2026-11-03T10:00:00Z",
+        "expiresAt": "2026-11-11T10:00:00Z"
+      },
+      {
+        "id": "reservation_prior",
+        "accountId": "account_demo",
+        "contextKey": "primary",
+        "unitType": "ai_batches",
+        "quantity": 3,
+        "workKey": "tablecards:background:example-prior",
+        "scope": {
+          "kind": "account",
+          "resourceRef": null
+        },
+        "allocations": [
+          {
+            "benefitId": "grant_studio_ai",
+            "quantity": 3
+          }
+        ],
+        "state": "committed",
+        "recordType": "reservation",
+        "businessEnvironmentConfigId": "environment_tablecards",
+        "userId": "user_owner",
+        "publicId": "work:reservation_prior",
+        "createdAt": "2026-11-03T10:00:00Z",
+        "updatedAt": "2026-11-03T10:00:00Z",
+        "expiresAt": "2026-11-03T10:15:00Z"
+      },
+      {
+        "id": "reservation_free",
+        "accountId": "account_demo",
+        "contextKey": "primary",
+        "unitType": "ai_batches",
+        "quantity": 1,
+        "workKey": "tablecards:background:free-welcome",
+        "scope": {
+          "kind": "account",
+          "resourceRef": null
+        },
+        "allocations": [
+          {
+            "benefitId": "grant_free_ai",
+            "quantity": 1
+          }
+        ],
+        "state": "committed",
+        "recordType": "reservation",
+        "businessEnvironmentConfigId": "environment_tablecards",
+        "userId": "user_owner",
+        "publicId": "work:reservation_free",
+        "createdAt": "2026-11-03T10:00:00Z",
+        "updatedAt": "2026-11-03T10:00:00Z",
+        "expiresAt": "2026-11-03T10:15:00Z"
+      }
+    ],
+    "conversationMessages": [
+      {
+        "id": "message_customer",
+        "businessEnvironmentConfigId": "environment_tablecards",
+        "conversationId": "conversation_support",
+        "publicId": "msg_customer",
+        "kind": "customer_message",
+        "visibility": "customer",
+        "actor": {
+          "kind": "customer",
+          "label": "Fictional customer",
+          "subject": "user_owner"
+        },
+        "actorKey": "customer:user_owner",
+        "text": "We had a partial problem with our credits. Please help.",
+        "messageState": "recorded",
+        "createdAt": 1793703600000
+      },
+      {
+        "id": "message_operator",
+        "businessEnvironmentConfigId": "environment_tablecards",
+        "conversationId": "conversation_support",
+        "publicId": "msg_operator",
+        "kind": "operator_note",
+        "visibility": "internal",
+        "actor": {
+          "kind": "operator",
+          "label": "Fictional reviewer"
+        },
+        "actorKey": "operator:fixture",
+        "text": "We approved a 40-cent goodwill refund. The earlier 100-cent and 60-cent proposals were not executed.",
+        "messageState": "recorded",
+        "createdAt": 1793703780000
+      },
+      {
+        "id": "message_helper",
+        "businessEnvironmentConfigId": "environment_tablecards",
+        "conversationId": "conversation_helper",
+        "publicId": "msg_helper",
+        "kind": "customer_message",
+        "visibility": "customer",
+        "actor": {
+          "kind": "customer",
+          "label": "Fictional customer",
+          "subject": "user_owner"
+        },
+        "actorKey": "customer:user_owner",
+        "text": "How do I create a card?",
+        "messageState": "recorded",
+        "createdAt": 1793703900000
+      },
+      {
+        "id": "message_helper_no_reply_input",
+        "businessEnvironmentConfigId": "environment_tablecards",
+        "conversationId": "conversation_helper",
+        "publicId": "msg_no_reply_input",
+        "kind": "customer_message",
+        "visibility": "customer",
+        "actor": {
+          "kind": "customer",
+          "label": "Fictional customer",
+          "subject": "user_owner"
+        },
+        "actorKey": "customer:user_owner",
+        "text": "Thanks, no answer needed for this note.",
+        "messageState": "recorded",
+        "createdAt": 1793704000000
+      },
+      {
+        "id": "message_helper_no_reply",
+        "businessEnvironmentConfigId": "environment_tablecards",
+        "conversationId": "conversation_helper",
+        "publicId": "msg_no_reply_outcome",
+        "kind": "outgoing_reply",
+        "visibility": "internal",
+        "actor": {
+          "kind": "bot",
+          "label": "Fictional helper bot"
+        },
+        "actorKey": "bot:helper",
+        "text": null,
+        "createdAt": 1793704000000,
+        "messageState": "no_reply_needed",
+        "deliveryState": "not_started",
+        "triggeringMessageId": "message_helper_no_reply_input",
+        "execution": {
+          "botKey": "helper",
+          "botVersion": 1,
+          "configurationRevision": 1,
+          "skillVersions": [],
+          "model": "fictional_model",
+          "state": "no_reply_needed",
+          "attempts": [
+            {
+              "id": "attempt_no_reply",
+              "provider": "fictional",
+              "model": "fictional_model",
+              "outcome": "completed",
+              "startedAt": 1793704000000,
+              "completedAt": 1793704010000
+            }
+          ],
+          "startedAt": 1793704000000,
+          "updatedAt": 1793704010000
+        },
+        "draft": null
+      },
+      {
+        "id": "message_helper_failure_input",
+        "businessEnvironmentConfigId": "environment_tablecards",
+        "conversationId": "conversation_helper",
+        "publicId": "msg_failure_input",
+        "kind": "customer_message",
+        "visibility": "customer",
+        "actor": {
+          "kind": "customer",
+          "label": "Fictional customer",
+          "subject": "user_owner"
+        },
+        "actorKey": "customer:user_owner",
+        "text": "Can you help with this card layout?",
+        "messageState": "recorded",
+        "createdAt": 1793704100000
+      },
+      {
+        "id": "message_helper_failed",
+        "businessEnvironmentConfigId": "environment_tablecards",
+        "conversationId": "conversation_helper",
+        "publicId": "msg_failed_outcome",
+        "kind": "outgoing_reply",
+        "visibility": "internal",
+        "actor": {
+          "kind": "bot",
+          "label": "Fictional helper bot"
+        },
+        "actorKey": "bot:helper",
+        "text": null,
+        "createdAt": 1793704100000,
+        "messageState": "failed",
+        "deliveryState": "not_started",
+        "triggeringMessageId": "message_helper_failure_input",
+        "execution": {
+          "botKey": "helper",
+          "botVersion": 1,
+          "configurationRevision": 1,
+          "skillVersions": [],
+          "model": "fictional_model",
+          "state": "failed",
+          "retryable": true,
+          "attempts": [
+            {
+              "id": "attempt_failed",
+              "provider": "fictional",
+              "model": "fictional_model",
+              "outcome": "failed",
+              "startedAt": 1793704100000,
+              "completedAt": 1793704110000,
+              "error": "Fictional generation failure; no content produced"
+            }
+          ],
+          "error": "Generation failed after bounded attempt",
+          "startedAt": 1793704100000,
+          "updatedAt": 1793704110000
+        },
+        "draft": null
+      },
+      {
+        "id": "message_planned_support",
+        "businessEnvironmentConfigId": "environment_tablecards",
+        "conversationId": "conversation_support",
+        "publicId": "msg_planned_example",
+        "kind": "outgoing_reply",
+        "visibility": "internal",
+        "actor": {
+          "kind": "bot",
+          "label": "Fictional support bot"
+        },
+        "actorKey": "bot:support",
+        "text": "We reviewed the credit problem and are checking the appropriate remedy.",
+        "createdAt": 1793703600000,
+        "messageState": "draft",
+        "deliveryState": "not_started",
+        "triggeringMessageId": "message_customer",
+        "execution": {
+          "botKey": "support",
+          "botVersion": 1,
+          "configurationRevision": 1,
+          "skillVersions": [],
+          "model": "fictional_model",
+          "state": "completed",
+          "attempts": [
+            {
+              "id": "attempt_example",
+              "provider": "fictional",
+              "model": "fictional_model",
+              "outcome": "completed",
+              "startedAt": 1793703600000,
+              "completedAt": 1793703610000
+            }
+          ],
+          "capturedDraftPendingId": null,
+          "toolUsage": [],
+          "error": null,
+          "startedAt": 1793703600000,
+          "updatedAt": 1793703610000
+        },
+        "draft": {
+          "pendingId": "pending_example",
+          "fingerprint": "fictional-draft-fingerprint",
+          "editor": {
+            "kind": "bot",
+            "label": "Fictional support bot"
+          },
+          "reviewState": "needs_review",
+          "configurationRevision": 1,
+          "updatedAt": 1793703610000
+        }
+      }
+    ]
+  },
+  "decisions": [
+    {
+      "id": "native-change",
+      "title": "One native monthly change workflow",
+      "status": "accepted direction; adapter proof remains",
+      "detail": "Seat and same-interval plan changes keep subscription and renewal anchor. Apply the prorated delta, not a full restart/refund. Ordinary decrease-only requests take effect at the existing renewal; reviewed mandatory immediate-remedy exceptions remain separate. Positive AI allowance increments round up per accepted change once; seat-only edits do not refill."
+    },
+    {
+      "id": "sum",
+      "title": "Sum only; no max",
+      "status": "accepted direction",
+      "detail": "Numeric benefits retain independent sources. Sum valid same-key/scope amounts; permission means greater than zero. Free is fallback, not additive paid capacity, and its lifetime allowance does not refill on return. Purchased packs survive unrelated plan changes; Event Pass remains bound to its exact event.",
+      "evidence": [
+        "brainstorm:numeric-grants",
+        "product"
+      ]
+    },
+    {
+      "id": "single-plan",
+      "title": "One effective recurring plan",
+      "status": "accepted direction",
+      "detail": "Configurable item quantities belong inside the plan. Independent one-time purchases remain separate. No member-specific paid tier or extra recurring add-on plan now.",
+      "evidence": [
+        "brainstorm:one-plan"
+      ]
+    },
+    {
+      "id": "binding",
+      "title": "Provider metadata is not authority",
+      "status": "proven provider behavior; required safeguard",
+      "detail": "Browser changed quantity and custom_data on same server-created transaction. Only trusted local binding and a verified accepted financial outcome matching the order permit effects. Initial paid purchases require collection; accepted deferred, zero-due or credit-funded changes retain their explicit exceptions.",
+      "evidence": [
+        "proof:tamper",
+        "proof:metadata"
+      ]
+    },
+    {
+      "id": "defer",
+      "title": "Local future target, current paid rights",
+      "status": "proven provider behavior; local mapping proposed",
+      "detail": "Ordinary pure decreases take effect at renewal, not when requested; applicable mandatory remedies remain separate. Provider deferred billing can change provider item quantities immediately, so local current paid rights stay separate from the accepted future target. An accepted upgrade explicitly supersedes an earlier downgrade; preview alone does not.",
+      "evidence": [
+        "proof:defer"
+      ]
+    },
+    {
+      "id": "refund",
+      "title": "Refund is independent embedded outcome",
+      "status": "accepted direction; partial provider proof",
+      "detail": "Partial refunds serialize while pending; approved status is not bank cash receipt. Exact reason reference is correlation, not provider idempotency. Refund alone does not automatically remove grants.",
+      "evidence": [
+        "proof:refunds",
+        "research"
+      ]
+    },
+    {
+      "id": "promo",
+      "title": "Original claim and discount anchors",
+      "status": "Accepted policy",
+      "detail": "Discount duration is configurable. The campaign example uses 50% for three months. Eligible added quantities share the remaining original promotion, and plan changes keep its original end date. A personal offer can be claimed within at most seven days, with at most one reminder. The reminder lead time and exact provider cutoff remain open. Technical limitations favor the customer, with any extension recorded explicitly.",
+      "evidence": [
+        "product",
+        "brainstorm:current"
+      ]
+    },
+    {
+      "id": "period-savings-cap",
+      "title": "Optional dollar cap per billing period",
+      "status": "Accepted December 3",
+      "detail": "Eligible orders under the same promotion redemption share one cap per subscription billing period. If a renewal uses the full $20, an eligible seat upgrade gets no additional savings that period. The allowance refreshes next period while the promotion is active. One-time promotions are the expected main use of caps. The Studio walkthrough has no dollar cap."
+    },
+    {
+      "id": "addon-quantity",
+      "title": "One-time add-on example",
+      "status": "Illustrative pricing",
+      "detail": "An extra podcast costs $4. A one-time offer gives 50% off up to ten extras in the purchase. Twelve extras cost $28, with ten units at $2 and two at the regular $4. The business sets the quote. The payment provider collects the agreed amount."
+    },
+    {
+      "id": "simulation",
+      "title": "A signed simulation is still simulation",
+      "status": "proven provider behavior; required safeguard",
+      "detail": "Separate trusted platform versus simulation ingress. Duplicate event/replay never duplicates a source effect, refund or allowance.",
+      "evidence": [
+        "proof:simulation"
+      ]
+    },
+    {
+      "id": "authorization",
+      "title": "Reusable package, independent recipient permission",
+      "status": "accepted responsibility; exact schema proposed",
+      "detail": "An approved private package can serve many accounts; separate eligibility issuance prevents copying package definitions per recipient. Suggested accountCommercialAuthorizations name/count/shape is not approved schema.",
+      "evidence": [
+        "brainstorm:private"
+      ]
+    },
+    {
+      "id": "merges",
+      "title": "Selected responsibility simplifications",
+      "status": "accepted direction; not schema implementation",
+      "detail": "Benefits include consumable counters. Benefit transactions include typed reservation headers and immutable effects, with no separate reservation table. Orders hold bounded checkout. Operator proposals retain decisions/results; execution evidence stays in domain records. Redemptions stay separate; summary is rebuildable, never spend authority."
+    },
+    {
+      "id": "tiny-charge",
+      "title": "Tiny upgrade charge, not a minimum surcharge",
+      "status": "accepted direction; collection behavior still needs application proof",
+      "detail": "After the accepted provider update, activate the upgrade now and let Paddle carry only the tiny below-minimum amount to the next regular bill. Store truthful deferred—not paid—status and disclose the amount before acceptance. Accept losing those cents on cancellation; no special debt recovery or rounding money up to a minimum."
+    },
+    {
+      "id": "restricted-access",
+      "title": "Keep data; restrict use; preserve recovery",
+      "status": "accepted direction; not implemented expiry handling",
+      "detail": "Plan changes do not automatically delete projects, people or purchases. If an account exceeds its seat capacity, restrict ordinary use for everyone, including its owner. Preserve narrow Owner/Admin recovery within existing powers to restore billing or reduce seats. Restore ordinary use once limits fit. Each Business owns its product-content behavior."
+    }
+  ],
+  "openIssues": [
+    {
+      "id": "caps",
+      "title": "Verify cap enforcement before offering it",
+      "status": "Provider verification",
+      "recommendation": "The optional per-billing-period rule is settled. Verify the total and its attribution when checkout, renewals and deferred changes are involved. A capped percentage offer requires reliable enforcement of the quoted savings."
+    },
+    {
+      "id": "mock",
+      "title": "Safe mock-after-paid experience",
+      "status": "technical proposal needed before a user choice",
+      "recommendation": "Keep truthful provider provenance and isolated benefits/reservations. Do not mix fake and paid sources; exact customer journey is not approved."
+    },
+    {
+      "id": "engineering",
+      "title": "Engineering proof and exact proposed storage",
+      "status": "not a broad policy interview",
+      "recommendation": "Verify domain evidence/index/recovery, deferred attribution, source cutover, revision guards, reservation expiry and summary freshness. Discount cutoff mapping remains narrow technical work; do not re-ask settled configurable duration/no restart."
+    },
+    {
+      "id": "activation",
+      "title": "Commercial settings and approval before real use",
+      "status": "activation gate, not an active campaign",
+      "recommendation": "Actual seat prices/bounds, pack prices/expiry/priority, campaign delay/reminder, legal and account fee agreement remain unselected. Glossary/code/schema migration and full design approval precede implementation."
+    }
+  ],
+  "evidence": [
+    {
+      "id": "brainstorm:current",
+      "title": "Current proposed contract",
+      "path": ".agent/brainstorms/261015-paddle-payments.md#current-proposed-erd-and-contract--2026-10-24"
+    },
+    {
+      "id": "brainstorm:period-savings-cap",
+      "title": "December 3 cap decision and one-time add-on example",
+      "path": ".agent/brainstorms/261015-paddle-payments.md#optional-discount-cap-per-billing-period--2026-12-03"
+    },
+    {
+      "id": "brainstorm:numeric-grants",
+      "title": "Numeric grants and sum-only decision",
+      "path": ".agent/brainstorms/261015-paddle-payments.md#numeric-grants-and-sum-only-composition--2026-10-24"
+    },
+    {
+      "id": "brainstorm:one-plan",
+      "title": "One recurring plan with configured items",
+      "path": ".agent/brainstorms/261015-paddle-payments.md#one-recurring-plan-with-configured-items--2026-10-24"
+    },
+    {
+      "id": "brainstorm:private",
+      "title": "Reusable private products need separate recipient authorization",
+      "path": ".agent/brainstorms/261015-paddle-payments.md#reusable-private-products-and-discount-eligibility--2026-10-23"
+    },
+    {
+      "id": "product",
+      "title": "Canonical TableCards product and proposed extensions",
+      "path": "projects/tablecards/docs/product.md#proposed-payment-extensions--2026-10-24"
+    },
+    {
+      "id": "implemented",
+      "title": "Currently implemented model — not the proposal",
+      "path": "docs/architecture/shared-bff-data-model.md"
+    },
+    {
+      "id": "research",
+      "title": "Bounded actual sandbox result and unproved scope",
+      "path": "docs/research/261015-paddle-payments.md#latest-evidence-bounded-sandbox-proof--2026-10-24"
+    },
+    {
+      "id": "proof:replacement",
+      "title": "Paid native replacement before old cancellation/refund",
+      "path": ".agent/brainstorms/assets/261015-paddle-payments/sandbox/08-native-replacement-paid.json"
+    },
+    {
+      "id": "proof:update",
+      "title": "Generic update previews do not implement whole renewal",
+      "path": ".agent/brainstorms/assets/261015-paddle-payments/sandbox/07-change-previews.json"
+    },
+    {
+      "id": "proof:tamper",
+      "title": "Browser quantity mutation on same transaction",
+      "path": ".agent/brainstorms/assets/261015-paddle-payments/sandbox/05-checkout-quantity-tamper-settled.json"
+    },
+    {
+      "id": "proof:metadata",
+      "title": "Browser custom_data overwrite on same transaction",
+      "path": ".agent/brainstorms/assets/261015-paddle-payments/sandbox/13-server-custom-data-override-settled.json"
+    },
+    {
+      "id": "proof:defer",
+      "title": "Deferred billing immediately changes provider items",
+      "path": ".agent/brainstorms/assets/261015-paddle-payments/sandbox/10-downgrade-scheduling.json"
+    },
+    {
+      "id": "proof:refunds",
+      "title": "Final reconciled approved refunds",
+      "path": ".agent/brainstorms/assets/261015-paddle-payments/sandbox/09-final-refund-reconciliation.json"
+    },
+    {
+      "id": "proof:simulation",
+      "title": "Signed simulation, real webhook retry and replay separation",
+      "path": ".agent/brainstorms/assets/261015-paddle-payments/sandbox/12-separation-retry-replay.json"
+    }
+  ],
+  "externalRefs": {
+    "providerPlaceholders": [
+      "provider:transaction:order_studio",
+      "provider:transaction:order_pack",
+      "provider:transaction:order_event",
+      "provider:subscription:studio",
+      "provider:transaction:native-change",
+      "provider:adjustment:goodwill",
+      "provider:event:studio",
+      "provider:event:native-change",
+      "provider:email-event:example"
+    ],
+    "registeredBusinessResources": [
+      {
+        "businessKey": "tablecards",
+        "kind": "event",
+        "id": "event_demo",
+        "table": "tablecardsProjects",
+        "field": "publicId"
+      }
+    ]
+  },
+  "responsibilityAreas": [
+    {
+      "id": "identity",
+      "title": "Identity & accounts",
+      "owns": "Business setup, people, workspaces, membership and invitations.",
+      "boundary": "Does not own purchases, payments or product content."
+    },
+    {
+      "id": "offers",
+      "title": "Offers & promotions",
+      "owns": "Offer definitions, discount rules, account eligibility and original claims.",
+      "boundary": "Defines commercial terms; does not collect money."
+    },
+    {
+      "id": "orders",
+      "title": "Orders & subscriptions",
+      "owns": "Accepted orders, current checkout and ongoing or scheduled subscription choices.",
+      "boundary": "Payment evidence and actual granted benefits have separate owners."
+    },
+    {
+      "id": "payments",
+      "title": "Payments & providers",
+      "owns": "Provider collections, refunds, settlement attribution and verified payment events.",
+      "boundary": "Owns financial execution and recovery—not support proposals or credit spending."
+    },
+    {
+      "id": "benefits",
+      "title": "Benefits & usage",
+      "owns": "Granted benefits, calculated summaries, credit holds and unit transactions.",
+      "boundary": "Product units are not money. Product content stays in the Business backend."
+    },
+    {
+      "id": "support",
+      "title": "Support & bots",
+      "owns": "Whole threads, incoming/internal/planned outgoing messages with embedded bot execution, and separate operator proposals or decisions.",
+      "boundary": "References domain outcomes; does not own payment retries or refund execution."
+    },
+    {
+      "id": "email",
+      "title": "Email delivery",
+      "owns": "Outbound message intents, frozen content, delivery state and provider receipts.",
+      "boundary": "Delivers authorized messages; does not decide discounts or perform payments."
+    },
+    {
+      "id": "business",
+      "title": "TableCards content",
+      "owns": "Saved projects and events in the separate TableCards database.",
+      "boundary": "Shared services reference opaque resource IDs, not copies of project content."
+    }
+  ]
+}

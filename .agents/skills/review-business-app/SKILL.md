@@ -31,6 +31,16 @@ through visible UI on supported desktop/mobile layouts. Inspect rendered
 screens as well as assertions; browser tests alone do not establish visual
 quality or full accessibility.
 
+Run a customer perspective pass within the reviewed scope. Follow each plausible
+customer from a supported entry point (such as a campaign promise, invitation,
+or saved project) to the outcome. Treat unvalidated audiences and campaigns as
+hypotheses. At each meaningful rendered screen, note what that customer knows,
+expects, notices first, and can do next. Judge visual polish and the effort to
+finish on desktop and phone. Look for common actions that should be obvious,
+rare actions that should stay findable, and routine steps people can complete
+without contacting support. In fix-and-verify mode, capture the baseline before
+editing and match before/after views for meaningful fixes.
+
 Check applicable paths and states:
 
 - every important control has a meaningful outcome, feedback and recovery;

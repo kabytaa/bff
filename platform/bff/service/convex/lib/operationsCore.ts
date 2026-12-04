@@ -1,3 +1,11 @@
+import { messageDraftValidator as draftValidator } from './messageSchema';
+import {
+  assertMessageStorage,
+  getMessageExecution,
+  patchMessageExecution,
+  getCurrentMessageDraft,
+  storeMessageDraft,
+} from './messageStorage';
 import { v, type Infer } from 'convex/values';
 
 import {
@@ -11,7 +19,6 @@ import { randomPublicIdentifier, sha256Base64Url } from './customerCrypto';
 import { fail } from './errors';
 import {
   actorValidator,
-  draftValidator,
   emailEnvelopeValidator,
   entryKindValidator,
   deliveryStateValidator,
@@ -70,6 +77,7 @@ export async function conversationById(
       'NOT_FOUND',
       'Conversation was not found in this Business environment',
     );
+  assertMessageStorage(conversation);
   return conversation;
 }
 export async function conversationByPublicId(
@@ -86,6 +94,7 @@ export async function conversationByPublicId(
     )
     .unique();
   if (!conversation) return fail('NOT_FOUND', 'Conversation was not found');
+  assertMessageStorage(conversation);
   return conversation;
 }
 export function supportConversation(conversation: Doc<'conversations'>) {
@@ -107,16 +116,18 @@ export async function appendEntry(
     actor: OperationActor;
     visibility: 'customer' | 'internal';
     createdAt?: number;
-    referencedEntryId?: Id<'conversationEntries'>;
-    sourceRunId?: Id<'botRuns'>;
+    referencedMessageId?: Id<'conversationMessages'>;
+    sourceMessageId?: Id<'conversationMessages'>;
     idempotencyKey?: string;
     providerInboundMessageId?: string;
     internetMessageId?: string;
     envelope?: Infer<typeof emailEnvelopeValidator>;
   },
 ) {
-  if (input.referencedEntryId) {
-    const referenced = await ctx.db.get(input.referencedEntryId);
+  assertMessageStorage(conversation);
+  for (const reference of [input.referencedMessageId, input.sourceMessageId]) {
+    if (!reference) continue;
+    const referenced = await ctx.db.get(reference);
     if (
       !referenced ||
       referenced.conversationId !== conversation._id ||
@@ -127,13 +138,15 @@ export async function appendEntry(
         'Referenced message is outside this conversation',
       );
   }
-  return await ctx.db.insert('conversationEntries', {
+  return await ctx.db.insert('conversationMessages', {
     environmentId: conversation.environmentId,
     conversationId: conversation._id,
     publicId: randomPublicIdentifier('entry'),
     actorKey: `${input.actor.kind}:${input.actor.issuer ?? ''}:${input.actor.subject ?? input.actor.label}`,
     ...input,
     createdAt: input.createdAt ?? Date.now(),
+    updatedAt: input.createdAt ?? Date.now(),
+    messageState: 'published',
   });
 }
 export async function createDraft(
@@ -142,7 +155,7 @@ export async function createDraft(
   conversation: Doc<'conversations'>,
   text: string,
   actor: OperationActor,
-  sourceRunId?: Id<'botRuns'>,
+  sourceMessageId?: Id<'conversationMessages'>,
 ) {
   supportConversation(conversation);
   const configuration = effectiveConfiguration(environment);
@@ -158,16 +171,37 @@ export async function createDraft(
     updatedAt: Date.now(),
     editor: actor,
     configurationRevision: environment.operatorWorkConfigurationRevision ?? 0,
-    ...(sourceRunId ? { sourceRunId } : {}),
+    ...(sourceMessageId ? { sourceMessageId } : {}),
   };
   const result = {
     ...draft,
     fingerprint: await sha256Base64Url(JSON.stringify(draft)),
   };
-  await ctx.db.patch(conversation._id, {
-    currentDraft: result,
-    updatedAt: draft.updatedAt,
-  });
+  assertMessageStorage(conversation);
+  let messageId = sourceMessageId ?? conversation.currentDraftMessageId;
+  const previous = messageId ? await ctx.db.get(messageId) : null;
+  if (
+    previous &&
+    (previous.environmentId !== environment._id ||
+      previous.conversationId !== conversation._id)
+  )
+    return fail('FORBIDDEN', 'Draft source is outside the conversation');
+  if (!previous || previous.messageState === 'published') {
+    messageId = await ctx.db.insert('conversationMessages', {
+      environmentId: environment._id,
+      conversationId: conversation._id,
+      publicId: randomPublicIdentifier('message'),
+      kind: 'outgoing_reply',
+      visibility: 'internal',
+      actor,
+      actorKey: `${actor.kind}:${actor.issuer ?? ''}:${actor.subject ?? actor.label}`,
+      text: result.text,
+      messageState: 'draft',
+      createdAt: draft.updatedAt,
+      updatedAt: draft.updatedAt,
+    });
+  }
+  await storeMessageDraft(ctx, conversation, messageId!, result);
   return result;
 }
 export async function invalidateUnstartedSend(
@@ -190,29 +224,52 @@ export async function invalidateUnstartedSend(
       });
     }
   }
-  if (conversation.activeRunId) {
-    const run = await ctx.db.get(conversation.activeRunId);
+  if (conversation.activeMessageId) {
+    const run = await getMessageExecution(ctx, conversation.activeMessageId);
     if (run && !['completed', 'failed', 'stale'].includes(run.state))
-      await ctx.db.patch(run._id, {
+      await patchMessageExecution(ctx, run._id, {
         state: 'stale',
         error: 'A newer customer message superseded this run',
         updatedAt: now,
       });
   }
+  const originalDraft = await getCurrentMessageDraft(ctx, conversation);
+  const currentDraft = originalDraft
+    ? {
+        ...originalDraft,
+        pendingId: randomPublicIdentifier('pending'),
+        state: 'needs_review' as const,
+        staleReason: 'A new customer message arrived',
+        updatedAt: now,
+      }
+    : undefined;
+  if (currentDraft && conversation.currentDraftMessageId) {
+    const message = await ctx.db.get(conversation.currentDraftMessageId);
+    if (message?.messageState === 'published') {
+      const draftMessageId = await ctx.db.insert('conversationMessages', {
+        environmentId: message.environmentId,
+        conversationId: message.conversationId,
+        publicId: randomPublicIdentifier('message'),
+        kind: 'outgoing_reply',
+        visibility: 'internal',
+        actor: currentDraft.editor,
+        actorKey: message.actorKey,
+        text: currentDraft.text,
+        draft: currentDraft,
+        messageState: 'draft',
+        createdAt: now,
+        updatedAt: now,
+      });
+      await ctx.db.patch(conversation._id, {
+        currentDraftMessageId: draftMessageId,
+      });
+    } else if (message)
+      await ctx.db.patch(message._id, { draft: currentDraft, updatedAt: now });
+  }
   await ctx.db.patch(conversation._id, {
     unstartedDeliveryId: undefined,
-    activeRunId: undefined,
-    ...(conversation.currentDraft
-      ? {
-          currentDraft: {
-            ...conversation.currentDraft,
-            pendingId: randomPublicIdentifier('pending'),
-            state: 'needs_review' as const,
-            staleReason: 'A new customer message arrived',
-            updatedAt: now,
-          },
-        }
-      : {}),
+    activeMessageId: undefined,
+    ...(currentDraft ? { currentDraft } : {}),
     ...(conversation.kind === 'support'
       ? {
           status: 'open' as const,
@@ -318,7 +375,7 @@ export async function caseSummary(
   };
 }
 export const entryViewValidator = v.object({
-  id: v.id('conversationEntries'),
+  id: v.id('conversationMessages'),
   publicId: v.string(),
   kind: entryKindValidator,
   visibility: v.union(v.literal('customer'), v.literal('internal')),
@@ -326,10 +383,10 @@ export const entryViewValidator = v.object({
   actor: actorValidator,
   actorLabel: v.string(),
   createdAt: v.number(),
-  referencedEntryId: v.optional(v.id('conversationEntries')),
+  referencedMessageId: v.optional(v.id('conversationMessages')),
   envelope: v.optional(emailEnvelopeValidator),
 });
-export function entryView(entry: Doc<'conversationEntries'>) {
+export function entryView(entry: Doc<'conversationMessages'>) {
   return {
     id: entry._id,
     publicId: entry.publicId,
@@ -339,15 +396,15 @@ export function entryView(entry: Doc<'conversationEntries'>) {
     actor: entry.actor,
     actorLabel: entry.actor.label,
     createdAt: entry.createdAt,
-    ...(entry.referencedEntryId
-      ? { referencedEntryId: entry.referencedEntryId }
+    ...(entry.referencedMessageId
+      ? { referencedMessageId: entry.referencedMessageId }
       : {}),
     ...(entry.envelope ? { envelope: entry.envelope } : {}),
   };
 }
 export const deliveryViewValidator = v.object({
   id: v.id('emailDeliveries'),
-  entryId: v.id('conversationEntries'),
+  entryId: v.id('conversationMessages'),
   state: deliveryStateValidator,
   purpose: v.union(v.literal('reply'), v.literal('receipt')),
   attemptCount: v.number(),

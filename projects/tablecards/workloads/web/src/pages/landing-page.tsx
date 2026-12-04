@@ -101,11 +101,7 @@ export function Component() {
         <div className="section-intro centered">
           <p className="eyebrow">Simple pilot pricing</p>
           <h2>Start free, then pay for the workflow you need</h2>
-          <p className="notice">
-            Test checkout is a no-charge simulation for designated test users.
-            Prices shown describe proposed offers, not a live charge or paid
-            subscription.
-          </p>
+          <p>These are preview prices. Live payments are not open yet.</p>
         </div>
         <div className="pricing-grid">
           {(Object.keys(OFFER_CATALOG) as OfferId[]).map((offerId) => {

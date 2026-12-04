@@ -4,6 +4,7 @@
   "sourceRoot": "projects/tablecards/workloads/web/src",
   "projectType": "application",
   "tags": ["scope:business", "type:app"],
+  "implicitDependencies": ["bff-static-config"],
   "targets": {
     "build": {
       "executor": "nx:run-commands",

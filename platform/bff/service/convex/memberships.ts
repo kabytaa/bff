@@ -1,4 +1,9 @@
 import {
+  queryMemberships,
+  patchMembership,
+  removeMembership,
+} from './lib/membershipStorage';
+import {
   paginationOptsValidator,
   paginationResultValidator,
 } from 'convex/server';
@@ -14,6 +19,7 @@ import {
 } from './_generated/server';
 import { validateBusinessEnvironmentKey } from './lib/businessEnvironment';
 import { fail } from './lib/errors';
+import { effectiveAccountPolicy } from './lib/accountPolicy';
 
 export const membershipViewValidator = v.object({
   id: v.string(),
@@ -36,8 +42,9 @@ export async function findMembershipByPublicId(
   environmentId: Id<'businessEnvironments'>,
   publicId: string,
 ) {
-  return await ctx.db
-    .query('memberships')
+  return await (
+    await queryMemberships(ctx, environmentId)
+  )
     .withIndex('by_environment_public_id', (query) =>
       query.eq('environmentId', environmentId).eq('publicId', publicId),
     )
@@ -50,8 +57,9 @@ export async function listMembershipsForUser(
   userId: Id<'businessUsers'>,
   limit: number,
 ) {
-  return await ctx.db
-    .query('memberships')
+  return await (
+    await queryMemberships(ctx, environmentId)
+  )
     .withIndex('by_environment_user_account', (query) =>
       query.eq('environmentId', environmentId).eq('userId', userId),
     )
@@ -64,8 +72,9 @@ export async function findMembershipForAccountUser(
   accountId: Id<'accounts'>,
   userId: Id<'businessUsers'>,
 ) {
-  return await ctx.db
-    .query('memberships')
+  return await (
+    await queryMemberships(ctx, environmentId)
+  )
     .withIndex('by_environment_account_user', (query) =>
       query
         .eq('environmentId', environmentId)
@@ -76,7 +85,7 @@ export async function findMembershipForAccountUser(
 }
 
 export function toMembershipView(
-  membership: Doc<'memberships'>,
+  membership: Doc<'memberships' | 'accountMemberships'>,
   account: Doc<'accounts'>,
   user: Doc<'businessUsers'>,
 ) {
@@ -169,8 +178,9 @@ export const listForAccount = internalQuery({
       accountPublicId,
       actorUserPublicId,
     );
-    const page = await ctx.db
-      .query('memberships')
+    const page = await (
+      await queryMemberships(ctx, context.environment._id)
+    )
       .withIndex('by_environment_account_role', (query) =>
         query
           .eq('environmentId', context.environment._id)
@@ -238,15 +248,24 @@ export const changeRole = internalMutation({
     if (target.role === 'owner') {
       return fail('FORBIDDEN', 'The Owner role changes only by transfer');
     }
-    const adminRoleEnabled =
-      context.account.policyOverrides?.adminRoleEnabled ??
-      context.environment.customerAuth.accountDefaults.adminRoleEnabled;
-    if (args.role === 'admin' && !adminRoleEnabled) {
+    const policy = await effectiveAccountPolicy(
+      ctx,
+      context.environment,
+      context.account,
+      args.now,
+    );
+    if (
+      args.role === 'admin' &&
+      (!policy.adminRoleEnabled || policy.restricted)
+    ) {
       return fail('FORBIDDEN', 'The Admin role is not enabled');
     }
 
     if (target.role !== args.role) {
-      await ctx.db.patch(target._id, { role: args.role, updatedAt: args.now });
+      await patchMembership(ctx, target._id, {
+        role: args.role,
+        updatedAt: args.now,
+      });
       await ctx.db.patch(context.environment._id, {
         accountPolicyStateRevision:
           (context.environment.accountPolicyStateRevision ?? 0) + 1,
@@ -316,7 +335,7 @@ export const remove = internalMutation({
       return fail('CONFIGURATION_ERROR', 'Membership counters are invalid');
     }
 
-    await ctx.db.delete(target._id);
+    await removeMembership(ctx, target._id);
     await ctx.db.patch(targetUser._id, {
       activeMembershipCount: targetUser.activeMembershipCount - 1,
       updatedAt: args.now,

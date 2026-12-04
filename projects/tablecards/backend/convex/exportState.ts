@@ -6,6 +6,11 @@ import { withBffAccountQuery } from '@tofler/bff-auth/convex/server';
 import { internalMutation, query } from './_generated/server';
 import { tablecardsCustomerAuth } from './environment';
 import { exportFileAddress } from './lib/fileAddresses';
+import {
+  requireSandboxJobAuthorization,
+  sameJobScope,
+  sandboxJobAuthorization,
+} from './lib/jobAuthorization';
 import { fail } from './lib/productErrors';
 import { createPublicId } from './lib/publicIds';
 import { outcomeReason, queueOperationOutcome } from './operationEvents';
@@ -40,6 +45,7 @@ export const create = internalMutation({
     premiumDesigns: v.boolean(),
     allowUploadedDesigns: v.boolean(),
     allowAiDesigns: v.boolean(),
+    sandboxAuthorization: v.optional(sandboxJobAuthorization),
     layoutId: v.union(v.literal('portrait_4'), v.literal('landscape_6')),
   },
   returns: v.object({
@@ -48,6 +54,7 @@ export const create = internalMutation({
     created: v.boolean(),
   }),
   handler: async (ctx, args) => {
+    requireSandboxJobAuthorization(args.sandboxAuthorization, args.projectId);
     const project = await ctx.db
       .query('projects')
       .withIndex('by_account_public_id', (queryBuilder) =>
@@ -120,6 +127,7 @@ export const create = internalMutation({
       .first();
     if (
       previous?.projectRevision === project.revision &&
+      sameJobScope(previous.sandboxAuthorization, args.sandboxAuthorization) &&
       previous.renderVersion === CURRENT_RENDER_VERSION &&
       (previous.layoutId ?? 'portrait_4') === args.layoutId &&
       previous.status !== 'failed'
@@ -138,6 +146,9 @@ export const create = internalMutation({
       projectId: project._id,
       requestedByUserId: args.userId,
       projectRevision: project.revision,
+      ...(args.sandboxAuthorization === undefined
+        ? {}
+        : { sandboxAuthorization: args.sandboxAuthorization }),
       renderVersion: CURRENT_RENDER_VERSION,
       snapshot: {
         projectId: project.publicId,
@@ -206,6 +217,14 @@ export const load = internalMutation({
     const project = await ctx.db.get(exportJob.projectId);
     if (!project || project.accountId !== args.accountId) {
       fail('NOT_FOUND', 'The project was not found');
+    }
+    if (exportJob.sandboxAuthorization) {
+      if (project.state !== 'active')
+        fail('NOT_FOUND', 'The project was not found');
+      requireSandboxJobAuthorization(
+        exportJob.sandboxAuthorization,
+        project.publicId,
+      );
     }
     if (exportJob.snapshot !== undefined) {
       await ctx.db.patch(exportJob._id, {
@@ -298,13 +317,25 @@ export const complete = internalMutation({
     if (exportJob.status !== 'generating') {
       fail('CONFLICT', 'The export is not generating');
     }
+    const project = await ctx.db.get(exportJob.projectId);
+    if (exportJob.sandboxAuthorization) {
+      if (
+        !project ||
+        project.accountId !== args.accountId ||
+        project.state !== 'active'
+      )
+        fail('NOT_FOUND', 'The project was not found');
+      requireSandboxJobAuthorization(
+        exportJob.sandboxAuthorization,
+        project.publicId,
+      );
+    }
     await ctx.db.patch(exportJob._id, {
       status: 'ready',
       storageId: args.storageId,
       pageCount: args.pageCount,
       updatedAt: Date.now(),
     });
-    const project = await ctx.db.get(exportJob.projectId);
     await queueOperationOutcome(ctx, {
       name: 'pdf.export_completed',
       deduplicationId: `${exportJob.publicId}:completed`,

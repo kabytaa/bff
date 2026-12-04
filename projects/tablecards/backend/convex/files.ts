@@ -18,6 +18,12 @@ import {
 } from './environment';
 import { fail } from './lib/productErrors';
 import {
+  benefitEnabled,
+  getAuthorizedProductAccess,
+  requireProductWrites,
+  resolveProjectResource,
+} from './lib/productRights';
+import {
   MAX_ARTWORK_PIXELS,
   validateArtworkPixels,
 } from './lib/validateArtwork';
@@ -49,14 +55,6 @@ const lookupReference = makeFunctionReference<
     mimeType: 'image/png' | 'image/jpeg' | 'application/pdf';
   } | null
 >('files:lookup');
-const checkProjectReference = makeFunctionReference<
-  'query',
-  {
-    accountId: string;
-    projectId: string;
-  },
-  null
->('files:checkUploadProject');
 const recordReference = makeFunctionReference<
   'mutation',
   {
@@ -114,22 +112,6 @@ export const lookup = internalQuery({
     const project = await ctx.db.get(job.projectId);
     if (!project || project.accountId !== args.accountId) return null;
     return { storageId: job.storageId, mimeType: 'application/pdf' as const };
-  },
-});
-
-export const checkUploadProject = internalQuery({
-  args: { accountId: v.string(), projectId: v.string() },
-  returns: v.null(),
-  handler: async (ctx, args) => {
-    const project = await ctx.db
-      .query('projects')
-      .withIndex('by_account_public_id', (q) =>
-        q.eq('accountId', args.accountId).eq('publicId', args.projectId),
-      )
-      .unique();
-    if (!project || project.state !== 'active')
-      fail('NOT_FOUND', 'The active project was not found');
-    return null;
   },
 });
 
@@ -217,18 +199,22 @@ function protectedAction(
   });
 }
 
-async function currentAccess(request: Request, auth: BffConvexAccountContext) {
+async function currentAccess(
+  request: Request,
+  auth: BffConvexAccountContext,
+  resource?: Awaited<ReturnType<typeof resolveProjectResource>>,
+) {
   const authorization = request.headers.get('authorization');
   if (!authorization?.startsWith('Bearer ') || authorization.length > 16 * 1024)
     fail('FORBIDDEN', 'Authentication is required');
   // BFF validates live membership and session. A still-valid JWT alone does
   // not authorize delivery after removal, logout or session expiration.
-  const access = await client.getAccess({
-    contextToken: authorization.slice(7),
-  });
-  if (access.accountId !== auth.accountId)
-    fail('FORBIDDEN', 'The account context does not match');
-  return access;
+  return getAuthorizedProductAccess(
+    client,
+    authorization.slice(7),
+    auth.accountId,
+    resource,
+  );
 }
 
 async function boundedBytes(request: Request): Promise<Uint8Array> {
@@ -271,23 +257,16 @@ export const upload = protectedAction('POST', async (ctx, request, auth) => {
   )
     fail('INVALID_INPUT', 'Invalid upload request');
   const projectId = url.searchParams.get('projectId') ?? undefined;
-  if (projectId !== undefined && !/^[a-z0-9_]{1,128}$/iu.test(projectId))
-    fail('INVALID_INPUT', 'Invalid project');
-  const access = await currentAccess(request, auth);
-  const enabled = (key: string) =>
-    access.featureFlags.some((flag) => flag.key === key && flag.enabled);
-  if (!enabled('custom_artwork'))
+  const resource = await resolveProjectResource(ctx, auth.accountId, projectId);
+  const access = await currentAccess(request, auth, resource);
+  requireProductWrites(access);
+  if (!benefitEnabled(access, 'custom_artwork'))
     fail('ENTITLEMENT_REQUIRED', 'Uploaded artwork requires a paid offer');
-  if (!enabled('reusable_presets') && !projectId)
+  if (!benefitEnabled(access, 'reusable_presets') && !projectId)
     fail(
       'INVALID_INPUT',
       'Open a saved event before uploading event-only artwork',
     );
-  if (projectId)
-    await ctx.runQuery(checkProjectReference, {
-      accountId: auth.accountId,
-      projectId,
-    });
   const mimeType = request.headers.get('content-type');
   if (mimeType !== 'image/png' && mimeType !== 'image/jpeg')
     fail('INVALID_INPUT', 'Only PNG and JPEG artwork is supported');
@@ -321,11 +300,11 @@ export const upload = protectedAction('POST', async (ctx, request, auth) => {
   );
   try {
     // Recheck authoritative authorization after reading/storing a slow body.
-    const finalAccess = await currentAccess(request, auth);
+    const finalAccess = await currentAccess(request, auth, resource);
+    requireProductWrites(finalAccess);
     if (
-      !finalAccess.featureFlags.some(
-        (flag) => flag.key === 'custom_artwork' && flag.enabled,
-      )
+      !benefitEnabled(finalAccess, 'custom_artwork') ||
+      (!resource && !benefitEnabled(finalAccess, 'reusable_presets'))
     )
       fail('ENTITLEMENT_REQUIRED', 'Uploaded artwork requires a paid offer');
     const asset = await ctx.runMutation(recordReference, {

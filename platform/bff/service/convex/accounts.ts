@@ -1,3 +1,5 @@
+import { accountBilling } from './lib/paymentConfiguration';
+import { queryMemberships, insertMembership } from './lib/membershipStorage';
 import { z } from 'zod';
 import { v } from 'convex/values';
 
@@ -13,6 +15,7 @@ import {
 } from './_generated/server';
 import { validateBusinessEnvironmentKey } from './lib/businessEnvironment';
 import { fail } from './lib/errors';
+import { effectiveAccountPolicy } from './lib/accountPolicy';
 import {
   findMembershipByPublicId,
   membershipViewValidator,
@@ -22,6 +25,7 @@ import {
 const policySourceValidator = v.union(
   v.literal('business_default'),
   v.literal('account_override'),
+  v.literal('billing_benefit'),
 );
 
 export const accountSummaryValidator = v.object({
@@ -78,17 +82,18 @@ export async function findAccountByPublicId(
     .unique();
 }
 
-export function toAccountSummary(
+export async function toAccountSummary(
+  ctx: QueryCtx | MutationCtx,
   environment: Doc<'businessEnvironments'>,
   account: Doc<'accounts'>,
-  membership: Doc<'memberships'>,
+  membership: Doc<'memberships' | 'accountMemberships'>,
   user: Doc<'businessUsers'>,
 ) {
   if (!environment.customerAuth) {
     throw new Error('Customer authentication is not configured');
   }
 
-  const defaults = environment.customerAuth.accountDefaults;
+  const effective = await effectiveAccountPolicy(ctx, environment, account);
   const overrides = account.policyOverrides;
   return {
     id: account.publicId,
@@ -98,24 +103,24 @@ export function toAccountSummary(
     membership: toMembershipView(membership, account, user),
     policy: {
       values: {
-        seatLimit: overrides?.seatLimit ?? defaults.seatLimit,
-        adminRoleEnabled:
-          overrides?.adminRoleEnabled ?? defaults.adminRoleEnabled,
-        memberInvitationsEnabled:
-          overrides?.memberInvitationsEnabled ??
-          defaults.memberInvitationsEnabled,
+        seatLimit: effective.seatLimit,
+        adminRoleEnabled: effective.adminRoleEnabled,
+        memberInvitationsEnabled: effective.memberInvitationsEnabled,
       },
       sources: {
-        seatLimit:
-          overrides?.seatLimit === undefined
+        seatLimit: accountBilling(account)
+          ? ('billing_benefit' as const)
+          : overrides?.seatLimit === undefined
             ? ('business_default' as const)
             : ('account_override' as const),
-        adminRoleEnabled:
-          overrides?.adminRoleEnabled === undefined
+        adminRoleEnabled: accountBilling(account)
+          ? ('billing_benefit' as const)
+          : overrides?.adminRoleEnabled === undefined
             ? ('business_default' as const)
             : ('account_override' as const),
-        memberInvitationsEnabled:
-          overrides?.memberInvitationsEnabled === undefined
+        memberInvitationsEnabled: accountBilling(account)
+          ? ('billing_benefit' as const)
+          : overrides?.memberInvitationsEnabled === undefined
             ? ('business_default' as const)
             : ('account_override' as const),
       },
@@ -197,7 +202,7 @@ export const createForUser = internalMutation({
       createdAt: args.now,
       updatedAt: args.now,
     });
-    const membershipId = await ctx.db.insert('memberships', {
+    const membershipId = await insertMembership(ctx, {
       environmentId: environment._id,
       accountId,
       userId: user._id,
@@ -225,7 +230,13 @@ export const createForUser = internalMutation({
     }
     return {
       kind: 'ok' as const,
-      account: toAccountSummary(environment, account, membership, updatedUser),
+      account: await toAccountSummary(
+        ctx,
+        environment,
+        account,
+        membership,
+        updatedUser,
+      ),
     };
   },
 });
@@ -275,8 +286,9 @@ export async function applyAccountPolicyOverrides(
   if (!account || !actor) {
     return fail('NOT_FOUND', 'Account membership was not found');
   }
-  const actorMembership = await ctx.db
-    .query('memberships')
+  const actorMembership = await (
+    await queryMemberships(ctx, environment._id)
+  )
     .withIndex('by_environment_account_user', (query) =>
       query
         .eq('environmentId', environment._id)
@@ -288,6 +300,8 @@ export async function applyAccountPolicyOverrides(
     return fail('FORBIDDEN', 'Only the Owner can change account policy');
   }
 
+  if (accountBilling(account))
+    return fail('FORBIDDEN', 'Benefits control this account policy');
   const effectiveSeatLimit =
     policyOverrides.seatLimit ??
     environment.customerAuth.accountDefaults.seatLimit;
@@ -304,8 +318,9 @@ export async function applyAccountPolicyOverrides(
     policyOverrides.adminRoleEnabled ??
     environment.customerAuth.accountDefaults.adminRoleEnabled;
   if (!effectiveAdminRoleEnabled) {
-    const existingAdmin = await ctx.db
-      .query('memberships')
+    const existingAdmin = await (
+      await queryMemberships(ctx, environment._id)
+    )
       .withIndex('by_environment_account_role', (query) =>
         query
           .eq('environmentId', environment._id)
@@ -344,7 +359,13 @@ export async function applyAccountPolicyOverrides(
   if (!updated) {
     return fail('CONFIGURATION_ERROR', 'Account policy update failed');
   }
-  return toAccountSummary(environment, updated, actorMembership, actor);
+  return await toAccountSummary(
+    ctx,
+    environment,
+    updated,
+    actorMembership,
+    actor,
+  );
 }
 
 export const updatePolicyOverrides = internalMutation({
@@ -393,8 +414,9 @@ export const rename = internalMutation({
       )
       .unique();
     if (!account || !actor) return fail('NOT_FOUND', 'Workspace was not found');
-    const membership = await ctx.db
-      .query('memberships')
+    const membership = await (
+      await queryMemberships(ctx, environment._id)
+    )
       .withIndex('by_environment_account_user', (q) =>
         q
           .eq('environmentId', environment._id)
@@ -405,7 +427,8 @@ export const rename = internalMutation({
     if (membership?.role !== 'owner')
       return fail('FORBIDDEN', 'Only the Owner can rename the workspace');
     await ctx.db.patch(account._id, { displayName, updatedAt: args.now });
-    return toAccountSummary(
+    return await toAccountSummary(
+      ctx,
       environment,
       { ...account, displayName, updatedAt: args.now },
       membership,

@@ -4,6 +4,7 @@ import type {
   CustomerAuthConfiguration,
   LegacyCustomerAuthConfiguration,
   HealthResponse,
+  PolicySource,
 } from '@bff/contracts';
 import type { ReactNode } from 'react';
 
@@ -28,8 +29,6 @@ export interface CustomerUserView {
   createdAt: number;
   updatedAt: number;
 }
-
-type PolicySource = 'business_default' | 'account_override';
 
 export interface CustomerAccountView {
   id: string;

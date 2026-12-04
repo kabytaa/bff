@@ -1,3 +1,4 @@
+import { requiredMessageId } from './lib/messageStorage';
 import { v } from 'convex/values';
 
 import { internal } from './_generated/api';
@@ -37,7 +38,7 @@ export const authorizedPreview = internalQuery({
     if (!attachment || attachment.environmentId !== environment._id)
       return fail('NOT_FOUND', 'Screenshot was not found.');
     const conversation = await ctx.db.get(attachment.conversationId);
-    const entry = await ctx.db.get(attachment.entryId);
+    const entry = await ctx.db.get(requiredMessageId(attachment.messageId));
     if (
       !conversation ||
       conversation.environmentId !== environment._id ||

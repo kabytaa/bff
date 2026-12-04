@@ -48,6 +48,12 @@ vi.mock('../application-context', () => ({
   useTableCardsApplication: () => ({ developmentControlsEnabled: false }),
 }));
 vi.mock('../route-focus', () => ({ RouteFocus: () => null }));
+vi.mock('../use-tablecards-backend', () => {
+  const backend = {
+    getPurchaseOptions: async () => ({ available: false }),
+  };
+  return { useTableCardsBackend: () => backend };
+});
 
 beforeEach(() => {
   auth.state.status = 'authenticated';

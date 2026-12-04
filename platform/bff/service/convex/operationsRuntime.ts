@@ -55,7 +55,7 @@ const resultValidator = v.object({
 
 /** One bounded processing run, not a recurring poller. Sending is never a model tool. */
 export const processRun = internalAction({
-  args: { runId: v.id('botRuns') },
+  args: { runId: v.id('conversationMessages') },
   returns: resultValidator,
   handler: async (ctx, args): Promise<Infer<typeof resultValidator>> => {
     const mode = process.env.BFF_OPERATIONS_AI_MODE;
