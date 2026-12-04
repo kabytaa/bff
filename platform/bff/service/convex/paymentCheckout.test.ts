@@ -1,6 +1,7 @@
 import { convexTest } from 'convex-test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  BILLING_ORDER_PREVIEW_PATH,
   CUSTOMER_AUTH_CONFIGURATION_VERSION,
   DEFAULT_ACCOUNT_POLICY,
   DEFAULT_BUSINESS_ACCOUNT_POLICY,
@@ -60,9 +61,27 @@ const money = {
   taxBasis: 'exclusive',
 } as const;
 
-async function fixture(cadence: 'one_time' | 'monthly' = 'one_time') {
-  vi.stubEnv('BFF_PADDLE_SANDBOX_CONNECTION', provider.connectionKey);
-  vi.stubEnv('BFF_CUSTOMER_AUTH_ISSUER', 'https://auth-dev.tofler.app');
+async function fixture(
+  cadence: 'one_time' | 'monthly' = 'one_time',
+  mode: 'sandbox' | 'live' = 'sandbox',
+) {
+  const environmentKey =
+    mode === 'sandbox' ? 'tablecards-development' : 'tablecards-production';
+  const webOrigin =
+    mode === 'sandbox'
+      ? 'https://tablecards-dev.tofler.app'
+      : 'https://tablecards.tofler.app';
+  const billingProvider = { ...provider, mode };
+  vi.stubEnv(
+    `BFF_PADDLE_${mode.toUpperCase()}_CONNECTION`,
+    provider.connectionKey,
+  );
+  vi.stubEnv(
+    'BFF_CUSTOMER_AUTH_ISSUER',
+    mode === 'sandbox'
+      ? 'https://auth-dev.tofler.app'
+      : 'https://auth.tofler.app',
+  );
   const t = convexTest({ schema, modules, transactionLimits: true });
   const operator = t.withIdentity({
     issuer: 'https://accounts.google.com',
@@ -73,7 +92,7 @@ async function fixture(cadence: 'one_time' | 'monthly' = 'one_time') {
   await t.mutation(internal.businessEnvironments.create, {
     key: environmentKey,
     businessName: 'TableCards',
-    environmentName: 'Development',
+    environmentName: mode === 'sandbox' ? 'Development' : 'Production',
   });
   await t.mutation(internal.businessEnvironments.configureCustomerAuth, {
     key: environmentKey,
@@ -88,9 +107,9 @@ async function fixture(cadence: 'one_time' | 'monthly' = 'one_time') {
         accentColor: '#D3573C',
       },
       enabledProviders: ['google'],
-      developmentAutomationEnabled: true,
+      developmentAutomationEnabled: mode === 'sandbox',
       transport: {
-        webOrigins: ['https://tablecards-dev.tofler.app'],
+        webOrigins: [webOrigin],
         sessionAdapterBaseUrl: 'https://tablecards-api.invalid',
         defaultPostLoginPath: '/',
       },
@@ -124,12 +143,13 @@ async function fixture(cadence: 'one_time' | 'monthly' = 'one_time') {
     accountPublicId: account.id,
     membershipPublicId: account.membership.id,
   };
-  await operator.mutation(api.customerBackoffice.setTestUser, {
-    environmentKey,
-    userPublicId: auth.userPublicId,
-    isTestUser: true,
-    expectedIsTestUser: false,
-  });
+  if (mode === 'sandbox')
+    await operator.mutation(api.customerBackoffice.setTestUser, {
+      environmentKey,
+      userPublicId: auth.userPublicId,
+      isTestUser: true,
+      expectedIsTestUser: false,
+    });
   await t.mutation(internal.productAccess.ensureDefaultForAccount, {
     ...auth,
     offerKey: 'free',
@@ -153,7 +173,7 @@ async function fixture(cadence: 'one_time' | 'monthly' = 'one_time') {
       userId: user._id,
       publicId: sessionPublicId,
       handleHash: 'synthetic-handle',
-      provider: 'development',
+      provider: mode === 'sandbox' ? 'development' : 'google',
       providerAuthenticatedAt: now,
       createdAt: now,
       lastSeenAt: now,
@@ -204,10 +224,11 @@ async function fixture(cadence: 'one_time' | 'monthly' = 'one_time') {
     ...offer,
     expectedActiveRevision: null,
   });
-  await operator.mutation(api.paymentSetup.optInSandboxAccount, {
-    accountPublicId: auth.accountPublicId,
-    binding,
-  });
+  if (mode === 'sandbox')
+    await operator.mutation(api.paymentSetup.optInSandboxAccount, {
+      accountPublicId: auth.accountPublicId,
+      binding,
+    });
   const quote = {
     ...auth,
     money,
@@ -219,10 +240,11 @@ async function fixture(cadence: 'one_time' | 'monthly' = 'one_time') {
     ...(cadence === 'one_time' ? { projectPublicId } : {}),
     bindingCustomerId: binding.customerId,
     bindingAddressId: binding.addressId,
-    returnUrl: 'https://tablecards-dev.tofler.app/settings',
+    returnUrl: `${webOrigin}/settings`,
   };
   const acceptance = {
     ...orderArgs,
+    environmentKey,
     revision: 1,
     termsVersion,
     termsDigest,
@@ -256,7 +278,7 @@ async function fixture(cadence: 'one_time' | 'monthly' = 'one_time') {
     receivedAt = now + 30_000,
   ) {
     return await t.mutation(internal.paymentEvents.receive, {
-      provider,
+      provider: billingProvider,
       providerEventId: `evt_${suffix}`,
       kind,
       providerObjectId: objectId,
@@ -308,6 +330,71 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const sandboxWebhook = '/v1/billing/webhooks/paddle-sandbox';
+
+async function deliverPaddleFixture(
+  t: Awaited<ReturnType<typeof fixture>>['t'],
+  payload: object,
+  secret: string,
+  path = sandboxWebhook,
+) {
+  const body = JSON.stringify(payload);
+  const encoder = new TextEncoder();
+  const timestamp = Math.floor(Date.now() / 1000);
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const mac = new Uint8Array(
+    await crypto.subtle.sign(
+      'HMAC',
+      key,
+      encoder.encode(`${timestamp}:${body}`),
+    ),
+  );
+  const hash = Array.from(mac, (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
+  return t.fetch(path, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'paddle-signature': `ts=${timestamp};h1=${hash}`,
+    },
+    body,
+  });
+}
+
+async function configureFixtureSigning() {
+  const keys = await crypto.subtle.generateKey(
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    true,
+    ['sign', 'verify'],
+  );
+  const keyFields = { kid: 'fixture-signing-key', use: 'sig', alg: 'ES256' };
+  vi.stubEnv(
+    'BFF_CUSTOMER_SIGNING_PRIVATE_JWK',
+    JSON.stringify({
+      ...(await crypto.subtle.exportKey('jwk', keys.privateKey)),
+      ...keyFields,
+    }),
+  );
+  vi.stubEnv(
+    'BFF_CUSTOMER_SIGNING_PUBLIC_JWKS',
+    JSON.stringify({
+      keys: [
+        {
+          ...(await crypto.subtle.exportKey('jwk', keys.publicKey)),
+          ...keyFields,
+        },
+      ],
+    }),
+  );
+}
+
 describe('Sandbox payment-method replacement', () => {
   const replacementId = `txn_${'r'.repeat(26)}`;
   const iso = (value: number) => new Date(value).toISOString();
@@ -323,30 +410,7 @@ describe('Sandbox payment-method replacement', () => {
       internal.paymentEvents.settle,
       settlement(await event('initial')),
     );
-    const keys = await crypto.subtle.generateKey(
-      { name: 'ECDSA', namedCurve: 'P-256' },
-      true,
-      ['sign', 'verify'],
-    );
-    const keyFields = { kid: 'fixture-signing-key', use: 'sig', alg: 'ES256' };
-    vi.stubEnv(
-      'BFF_CUSTOMER_SIGNING_PRIVATE_JWK',
-      JSON.stringify({
-        ...(await crypto.subtle.exportKey('jwk', keys.privateKey)),
-        ...keyFields,
-      }),
-    );
-    vi.stubEnv(
-      'BFF_CUSTOMER_SIGNING_PUBLIC_JWKS',
-      JSON.stringify({
-        keys: [
-          {
-            ...(await crypto.subtle.exportKey('jwk', keys.publicKey)),
-            ...keyFields,
-          },
-        ],
-      }),
-    );
+    await configureFixtureSigning();
     vi.stubEnv('BFF_PADDLE_SANDBOX_HANDOFF_SECRET', 'a'.repeat(43));
     vi.stubEnv(
       'BFF_PADDLE_SANDBOX_API_KEY',
@@ -738,6 +802,7 @@ describe('Sandbox payment-method replacement', () => {
     expect(views).toContainEqual({
       state: 'ready',
       dueMinor: 0,
+      mode: 'sandbox',
       providerTransactionId: replacementId,
     });
     expect(paddle.allocations()).toBe(1);
@@ -766,7 +831,7 @@ describe('Sandbox payment-method replacement', () => {
     expect((await launch(true)).status).toBe(403);
     await expect(
       t.query(internal.paymentMethodReplacement.authorizeLaunch, context),
-    ).rejects.toThrow('Only a designated Sandbox Owner or Admin');
+    ).rejects.toThrow('Only an eligible workspace owner or administrator');
     const response = await read('POST', await consent(issuedAt));
     expect(response.status).toBe(403);
     expect(paddle.fetcher).not.toHaveBeenCalled();
@@ -868,7 +933,12 @@ describe('Sandbox payment-method replacement', () => {
       responses.map((response) => response.json()),
     );
     expect(views.filter((view) => view.state === 'ready')).toEqual([
-      { state: 'ready', dueMinor: 0, providerTransactionId: replacementId },
+      {
+        state: 'ready',
+        dueMinor: 0,
+        mode: 'sandbox',
+        providerTransactionId: replacementId,
+      },
     ]);
     expect(views).toContainEqual({ state: 'review' });
     expect((await read('POST', old)).status).toBe(401);
@@ -1657,6 +1727,242 @@ describe('Sandbox promotions and independent packs', () => {
   });
 });
 
+describe('configured live checkout', () => {
+  it('previews a first live purchase from a trusted request and keeps a failed quote unactivated', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now + 31_000);
+    const { t, auth, quote } = await fixture('one_time', 'live');
+    await configureFixtureSigning();
+    vi.stubEnv('BFF_PADDLE_LIVE_HANDOFF_SECRET', 'a'.repeat(43));
+    vi.stubEnv(
+      'BFF_PADDLE_LIVE_API_KEY',
+      ['pdl', 'live', 'apikey', 'a'.repeat(26), 'b'.repeat(22), 'ccc'].join(
+        '_',
+      ),
+    );
+    const serviceSecret = 'synthetic-business-service-for-initial-live-quote';
+    vi.stubEnv(
+      'BFF_CHECKOUT_SERVICE_SECRETS_JSON',
+      JSON.stringify({ [auth.environmentKey]: serviceSecret }),
+    );
+    const timestamp = Math.floor(Date.now() / 1000);
+    const token = await signCustomerContextToken(
+      readCustomerSigningConfiguration(),
+      {
+        contextType: 'account',
+        ...auth,
+        sessionPublicId,
+        tokenPublicId: 'live_checkout_quote_fixture_token',
+        role: 'owner',
+        permissions: permissionsForRole('owner'),
+        authorizedAt: timestamp,
+        expiresAt: timestamp + 60,
+      },
+    );
+    let matchingAddress: Record<string, unknown> | undefined;
+    let validQuote = false;
+    const providerFetch = vi.fn<typeof fetch>(async (url, init) => {
+      const parsed = new URL(String(url));
+      expect(parsed.origin).toBe('https://api.paddle.com');
+      if (parsed.pathname === '/customers') {
+        return Response.json({
+          data: [
+            {
+              id: binding.customerId,
+              email: 'fixture@example.invalid',
+              status: 'active',
+            },
+          ],
+          meta: { pagination: { has_more: false } },
+        });
+      }
+      if (parsed.pathname === `/customers/${binding.customerId}/addresses`) {
+        if (init?.method === 'POST') {
+          const supplied = JSON.parse(String(init.body)) as Record<
+            string,
+            unknown
+          >;
+          matchingAddress = {
+            id: binding.addressId,
+            status: 'active',
+            customer_id: binding.customerId,
+            ...supplied,
+          };
+          return Response.json({ data: matchingAddress });
+        }
+        return Response.json({
+          data: matchingAddress ? [matchingAddress] : [],
+          meta: { pagination: { has_more: false } },
+        });
+      }
+      if (parsed.pathname === '/transactions/preview') {
+        if (!validQuote) return Response.json({ error: {} }, { status: 422 });
+        return Response.json({
+          data: {
+            customer_id: binding.customerId,
+            address_id: binding.addressId,
+            discount_id: null,
+            currency_code: 'USD',
+            items: [
+              {
+                quantity: 1,
+                price: {
+                  id: fixturePriceId,
+                  unit_price: { amount: '500', currency_code: 'USD' },
+                  tax_mode: 'external',
+                  billing_cycle: null,
+                  trial_period: null,
+                },
+              },
+            ],
+            details: {
+              totals: {
+                currency_code: 'USD',
+                subtotal: '500',
+                discount: '0',
+                tax: '0',
+                total: '500',
+                credit: '0',
+                grand_total: '500',
+                balance: '500',
+              },
+              line_items: [{ price_id: fixturePriceId, quantity: 1 }],
+            },
+          },
+        });
+      }
+      throw new Error('Unexpected mocked provider request');
+    });
+    vi.stubGlobal('fetch', providerFetch);
+    const preview = (offerKey: string) =>
+      t.fetch(BILLING_ORDER_PREVIEW_PATH, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${token}`,
+          'content-type': 'application/json',
+          'x-tofler-environment': auth.environmentKey,
+          'x-tofler-service-authorization': `Bearer ${serviceSecret}`,
+        },
+        body: JSON.stringify({
+          offerKey,
+          expectedAccountId: auth.accountPublicId,
+          returnUrl: quote.returnUrl,
+          resource: { kind: 'project', publicId: projectPublicId },
+          billingLocation: { country: 'AU', postalCode: '2000' },
+        }),
+      });
+    expect((await preview('unavailable')).ok).toBe(false);
+    expect(providerFetch).not.toHaveBeenCalled();
+    expect((await preview('event_pass')).ok).toBe(false);
+    const account = await t.run((ctx) => ctx.db.query('accounts').unique());
+    expect(account?.liveBilling).toBeUndefined();
+    validQuote = true;
+    const response = await preview('event_pass');
+    expect(response.status).toBe(201);
+    const { checkoutUrl } = (await response.json()) as { checkoutUrl: string };
+    expect(new URL(checkoutUrl).origin).toBe('https://auth.tofler.app');
+    const order = await t.run((ctx) => ctx.db.query('accountOrders').unique());
+    expect(order).toMatchObject({ contextKey: 'live', state: 'quoted', money });
+    expect(
+      providerFetch.mock.calls.filter(
+        ([url, init]) =>
+          String(url).includes('/addresses') && init?.method === 'POST',
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('lets a regular owner set up billing once and funds one live order across replays', async () => {
+    const { t, auth, quote, bind, event, settlement } = await fixture(
+      'one_time',
+      'live',
+    );
+    const scope = { ...auth, sessionPublicId, now };
+    await expect(
+      t.query(internal.paymentOrders.available, scope),
+    ).resolves.toMatchObject({
+      offers: ['event_pass'],
+      billingLocationRequired: true,
+    });
+    await expect(
+      t.query(internal.paymentSetup.liveBillingSetup, scope),
+    ).resolves.toMatchObject({
+      email: 'fixture@example.invalid',
+    });
+    const addressKey = 'synthetic-billing-address-claim';
+    const claim = { ...scope, addressKey };
+    expect(
+      (
+        await Promise.all([
+          t.mutation(internal.paymentSetup.claimLiveBillingAddress, claim),
+          t.mutation(internal.paymentSetup.claimLiveBillingAddress, claim),
+        ])
+      ).sort(),
+    ).toEqual([false, true]);
+    await t.mutation(internal.paymentSetup.attachLiveBilling, {
+      ...claim,
+      binding: { ...binding, provider: { ...provider, mode: 'live' } },
+    });
+    await expect(
+      t.query(internal.paymentOrders.available, scope),
+    ).resolves.toEqual({
+      offers: ['event_pass'],
+    });
+    const orderId = await bind();
+    await expect(
+      t.query(internal.paymentOrders.readOrder, {
+        ...orderArgs,
+        environmentKey: quote.environmentKey,
+        now,
+      }),
+    ).resolves.toMatchObject({
+      checkout: { provider: 'paddle', mode: 'live', transactionId },
+    });
+    const receipt = await event('live');
+    const replay = await event('live');
+    expect(replay).toBe(receipt);
+    await t.mutation(internal.paymentEvents.settle, settlement(receipt));
+    await t.mutation(internal.paymentEvents.settle, settlement(replay));
+    const state = await t.run(async (ctx) => ({
+      order: await ctx.db.get(orderId),
+      payments: await ctx.db.query('accountPayments').collect(),
+      benefits: await ctx.db.query('accountBenefits').collect(),
+    }));
+    expect(state.order).toMatchObject({
+      contextKey: 'live',
+      state: 'fulfilled',
+    });
+    await expect(
+      t.query(internal.productAccess.currentForAccount, {
+        ...auth,
+        now: now + 31_001,
+        resource: { resourceKind: 'project', resourceKey: projectPublicId },
+      }),
+    ).resolves.toMatchObject({
+      source: 'provider',
+      billing: { contextKey: 'live' },
+    });
+    expect(state.payments).toHaveLength(1);
+    expect(
+      state.benefits.filter((benefit) => benefit.source.kind === 'order'),
+    ).toMatchObject([{ contextKey: 'live', quantity: 2 }]);
+  });
+
+  it('rejects a Sandbox event on production even when the connection labels match', async () => {
+    const { t } = await fixture('monthly', 'live');
+    await expect(
+      t.mutation(internal.paymentEvents.receive, {
+        provider,
+        providerEventId: 'evt_bad_environment',
+        kind: 'transaction.completed',
+        providerObjectId: transactionId,
+        providerOccurredAt: now,
+        payloadDigest: 'a'.repeat(64),
+        now,
+      }),
+    ).rejects.toThrow('Unknown payment connection');
+  });
+});
+
 describe('Sandbox checkout and verified funding', () => {
   it('migrates only the default opening balance and closes the legacy mock writer', async () => {
     const { t, auth } = await fixture();
@@ -1851,6 +2157,8 @@ describe('Sandbox checkout and verified funding', () => {
 
   it('binds the private handoff to one order, one Business and a finite expiry', async () => {
     vi.stubEnv('BFF_PADDLE_SANDBOX_HANDOFF_SECRET', 'a'.repeat(43));
+    vi.stubEnv('BFF_PADDLE_SANDBOX_CONNECTION', provider.connectionKey);
+    vi.stubEnv('BFF_CUSTOMER_AUTH_ISSUER', 'https://auth-dev.tofler.app');
     const proof = await makeBillingHandoff(
       environmentKey,
       orderPublicId,
@@ -2071,6 +2379,241 @@ describe('Sandbox checkout and verified funding', () => {
     ).toHaveLength(3);
   });
 
+  it.each(['sandbox', 'live'] as const)(
+    'uses the advanced billing clock to reconcile %s failed renewal, recovery and redelivery',
+    async (mode) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(now + 31_000);
+      const { t, auth, bind, event, settlement } = await fixture(
+        'monthly',
+        mode,
+      );
+      if (mode === 'live') {
+        await t.mutation(internal.paymentSetup.attachLiveBilling, {
+          ...auth,
+          sessionPublicId,
+          now,
+          addressKey: 'fixture-live-renewal-address',
+          binding: { ...binding, provider: { ...provider, mode } },
+        });
+      }
+      await bind();
+      await t.mutation(
+        internal.paymentEvents.settle,
+        settlement(await event('initial-period')),
+      );
+
+      const secret = 'fixture-platform-renewal-signing-secret';
+      const host =
+        mode === 'sandbox' ? 'sandbox-api.paddle.com' : 'api.paddle.com';
+      const setting = `BFF_PADDLE_${mode.toUpperCase()}`;
+      const webhook = `/v1/billing/webhooks/paddle-${mode}`;
+      vi.stubEnv(`${setting}_WEBHOOK_SECRET`, secret);
+      vi.stubEnv(
+        `${setting}_API_KEY`,
+        [
+          'pdl',
+          mode === 'sandbox' ? 'sdbx' : 'live',
+          'apikey',
+          'a'.repeat(26),
+          'b'.repeat(22),
+          'ccc',
+        ].join('_'),
+      );
+      vi.stubEnv(`${setting}_RENEWAL_NOTICE_MODE`, 'off');
+      const startsAt = now + 30 * day;
+      const endsAt = startsAt + 31 * day;
+      const capturedAt = startsAt + 3_000;
+      const iso = (value: number) => new Date(value).toISOString();
+      const period = { starts_at: iso(startsAt), ends_at: iso(endsAt) };
+      const tariff = { subtotal: '500', tax: '0', discount: '0', total: '500' };
+      const subscriptionId = `sub_${'s'.repeat(26)}`;
+      const renewalTransaction = `txn_${'r'.repeat(26)}`;
+      const billingCycle = { frequency: 1, interval: 'month' };
+      let recovered = false;
+      const remote = vi.fn<typeof fetch>(async (url, init) => {
+        expect(init?.method).toBe('GET');
+        if (
+          String(url) === `https://${host}/transactions/${renewalTransaction}`
+        )
+          return Response.json({
+            data: {
+              id: renewalTransaction,
+              subscription_id: subscriptionId,
+              origin: 'subscription_recurring',
+              status: recovered ? 'completed' : 'past_due',
+              customer_id: binding.customerId,
+              address_id: binding.addressId,
+              currency_code: 'USD',
+              collection_mode: 'automatic',
+              discount_id: null,
+              custom_data: null,
+              created_at: iso(startsAt),
+              updated_at: iso(recovered ? capturedAt : startsAt),
+              billing_period: period,
+              details: {
+                totals: {
+                  ...tariff,
+                  currency_code: 'USD',
+                  grand_total: '500',
+                  credit: '0',
+                  credit_to_balance: '0',
+                  balance: recovered ? '0' : '500',
+                },
+                line_items: [
+                  {
+                    price_id: fixturePriceId,
+                    quantity: 1,
+                    totals: tariff,
+                    proration: null,
+                  },
+                ],
+              },
+              payments: recovered
+                ? [
+                    {
+                      payment_attempt_id:
+                        '00000000-0000-4000-8000-000000000001',
+                      status: 'captured',
+                      amount: '500',
+                      captured_at: iso(capturedAt),
+                    },
+                  ]
+                : [],
+            },
+          });
+        if (
+          String(url) === `https://${host}/subscriptions/${subscriptionId}` &&
+          recovered
+        )
+          return Response.json({
+            data: {
+              id: subscriptionId,
+              status: 'active',
+              customer_id: binding.customerId,
+              address_id: binding.addressId,
+              currency_code: 'USD',
+              collection_mode: 'automatic',
+              billing_cycle: billingCycle,
+              current_billing_period: period,
+              next_billed_at: iso(endsAt),
+              updated_at: iso(capturedAt),
+              items: [
+                {
+                  status: 'active',
+                  recurring: true,
+                  quantity: 1,
+                  price: {
+                    id: fixturePriceId,
+                    unit_price: { amount: '500', currency_code: 'USD' },
+                    tax_mode: 'external',
+                    billing_cycle: billingCycle,
+                    trial_period: null,
+                  },
+                },
+              ],
+            },
+          });
+        throw new Error('Unexpected mocked provider request');
+      });
+      vi.stubGlobal('fetch', remote);
+      const state = () =>
+        t.run(async (ctx) => ({
+          subscription: await ctx.db.query('accountSubscriptions').unique(),
+          orders: await ctx.db.query('accountOrders').collect(),
+          payments: await ctx.db.query('accountPayments').collect(),
+          benefits: (await ctx.db.query('accountBenefits').collect()).filter(
+            (grant) => grant.source.kind === 'order',
+          ),
+        }));
+      const notification = {
+        event_id: `evt_${'f'.repeat(26)}`,
+        event_type: 'transaction.payment_failed',
+        notification_id: `ntf_${'f'.repeat(26)}`,
+        occurred_at: iso(startsAt),
+        data: { id: renewalTransaction },
+      };
+
+      vi.setSystemTime(startsAt + 1_000);
+      if (mode === 'live') {
+        expect(
+          (await deliverPaddleFixture(t, notification, secret, sandboxWebhook))
+            .status,
+        ).toBe(403);
+        expect(
+          (
+            await deliverPaddleFixture(
+              t,
+              notification,
+              'wrong-mode-secret',
+              webhook,
+            )
+          ).status,
+        ).toBe(403);
+        expect(remote).not.toHaveBeenCalled();
+      }
+      expect(
+        (await deliverPaddleFixture(t, notification, secret, webhook)).status,
+      ).toBe(204);
+      await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+      const failed = await state();
+      expect(failed.subscription).toMatchObject({
+        paidThroughAt: startsAt,
+        renewalFailure: {
+          transactionId: renewalTransaction,
+          graceEndsAt: startsAt + 3 * day,
+        },
+      });
+      expect(failed.payments).toHaveLength(1);
+      expect(failed.benefits).toMatchObject([
+        { expiresAt: startsAt, quantity: 2 },
+      ]);
+
+      recovered = true;
+      vi.setSystemTime(capturedAt + 1_000);
+      const completed = {
+        ...notification,
+        event_id: `evt_${'c'.repeat(26)}`,
+        event_type: 'transaction.completed',
+        notification_id: `ntf_${'c'.repeat(26)}`,
+        occurred_at: iso(capturedAt),
+      };
+      expect(
+        (await deliverPaddleFixture(t, completed, secret, webhook)).status,
+      ).toBe(204);
+      await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+      const settled = await state();
+      expect(settled.subscription).toMatchObject({
+        periodStartAt: startsAt,
+        paidThroughAt: endsAt,
+        revision: 2,
+      });
+      expect(settled.subscription?.renewalFailure).toBeUndefined();
+      expect(settled.orders.map((order) => order.kind)).toEqual([
+        'initial',
+        'renewal',
+      ]);
+      expect(settled.payments).toHaveLength(2);
+      expect(settled.payments[1]).toMatchObject({
+        state: 'collected',
+        providerTransactionId: renewalTransaction,
+        allocations: [{ allocatedMinor: 500 }],
+      });
+      expect(settled.benefits).toMatchObject([
+        { expiresAt: startsAt, quantity: 2 },
+        { effectiveAt: startsAt, expiresAt: endsAt, quantity: 2 },
+      ]);
+
+      const replay = { ...completed, notification_id: `ntf_${'r'.repeat(26)}` };
+      expect(
+        (await deliverPaddleFixture(t, replay, secret, webhook)).status,
+      ).toBe(204);
+      await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+      expect(remote).toHaveBeenCalledTimes(3);
+      expect(await state()).toEqual(settled);
+    },
+  );
+
   it.each([false, true])(
     'settles only after signed webhook and exact provider readback (promotion=%s)',
     async (appliedPromotion) => {
@@ -2163,53 +2706,41 @@ describe('Sandbox checkout and verified funding', () => {
         }),
       );
       vi.stubGlobal('fetch', fetcher);
-      const body = JSON.stringify({
+      const eventPayload = {
         event_id: `evt_${'a'.repeat(26)}`,
         event_type: 'transaction.completed',
+        notification_id: `ntf_${'n'.repeat(26)}`,
         occurred_at: capturedAt,
         data: { id: transactionId },
-      });
-      const webhook = '/v1/billing/webhooks/paddle-sandbox';
-      const unsigned = await t.fetch(webhook, {
+      };
+      const body = JSON.stringify(eventPayload);
+      const unsigned = await t.fetch(sandboxWebhook, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body,
       });
       expect(unsigned.status).toBe(403);
       expect(fetcher).not.toHaveBeenCalled();
-      const encoder = new TextEncoder();
-      const timestamp = Math.floor(Date.now() / 1000);
-      const key = await crypto.subtle.importKey(
-        'raw',
-        encoder.encode(secret),
-        { name: 'HMAC', hash: 'SHA-256' },
-        false,
-        ['sign'],
-      );
-      const mac = new Uint8Array(
-        await crypto.subtle.sign(
-          'HMAC',
-          key,
-          encoder.encode(`${timestamp}:${body}`),
-        ),
-      );
-      const hash = Array.from(mac, (byte) =>
-        byte.toString(16).padStart(2, '0'),
-      ).join('');
-      const signed = await t.fetch(webhook, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'paddle-signature': `ts=${timestamp};h1=${hash}`,
-        },
-        body,
-      });
-      expect(signed.status).toBe(204);
+      const deliver = (payload: typeof eventPayload) =>
+        deliverPaddleFixture(t, payload, secret);
+      expect((await deliver(eventPayload)).status).toBe(204);
+      await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+      const replay = {
+        ...eventPayload,
+        notification_id: `ntf_${'r'.repeat(26)}`,
+      };
+      expect((await deliver(replay)).status).toBe(204);
+      for (const changed of [
+        { ...replay, event_type: 'transaction.canceled' },
+        { ...replay, data: { id: `txn_${'x'.repeat(26)}` } },
+        { ...replay, occurred_at: new Date(now + 29_000).toISOString() },
+      ])
+        expect((await deliver(changed)).status).toBe(409);
       await t.finishAllScheduledFunctions(() => vi.runAllTimers());
       const state = await t.run(async (ctx) => ({
-        payment: await ctx.db.query('accountPayments').first(),
+        payment: await ctx.db.query('accountPayments').unique(),
         order: await ctx.db.query('accountOrders').first(),
-        receipt: await ctx.db.query('paymentProviderEvents').first(),
+        receipt: await ctx.db.query('paymentProviderEvents').unique(),
         redemption: await ctx.db.query('accountDiscountRedemptions').first(),
       }));
       expect(fetcher).toHaveBeenCalledExactlyOnceWith(

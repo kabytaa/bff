@@ -1,6 +1,6 @@
 # Future Architecture Ideas
 
-Updated: 2026-10-09.
+Updated: 2026-10-24.
 
 ## Purpose
 
@@ -13,6 +13,151 @@ When a real caller or requirement triggers an entry:
 3. Re-evaluate the idea against the then-current repository and official provider documentation.
 4. Record the accepted outcome in an ADR only after implementation-facing architecture is approved.
 5. Update the entry with a link to the successor brainstorm or ADR rather than deleting its history.
+
+## Contextual offer selection learned from outcomes
+
+**Status:** Future idea requested by Andrew on 2026-10-24, not current Payments
+or Marketing implementation scope. He calls it contextual binding; contextual
+bandits or another learning/experiment method are candidates to investigate,
+not a selected algorithm. No tracking, model training or live experiment is
+authorized by this entry.
+
+**Trigger:** A Business has a useful set of approved offers and enough appropriate
+traffic/outcome evidence to investigate which offer/plan to show to whom and
+when, rather than choosing everything through manually written targeting rules.
+
+**Idea:** Learn from previous visitor/customer interactions and experiments to
+select an eligible offer, presentation or timing. A visitor arriving on a site
+might see a relevant offer immediately or after some engagement; another Business
+may need a different selection point or objective. Candidate context includes
+referral/campaign, relevant account/purchase history, engagement and coarse device
+category, subject to later privacy review. Andrew mentions a recent high-end
+phone as an example of context worth investigating, not a reliable wealth signal
+or an approved basis for discriminatory pricing. Do not assume browsers expose
+an exact device model or introduce fingerprinting to infer it.
+
+Record which eligible choices were available, which was presented, contextual
+inputs actually permitted, experiment/model version and observed outcomes only
+if separately approved. Assess whether the data can support meaningful learning:
+low traffic, delayed conversion and biased historical exposure may make a model
+unhelpful. Controlled comparisons with a simple baseline and an explicit
+no-offer option are candidates, not a commitment to train a custom model. Keep
+conversion/monetization hypotheses separate from proven customer value or lift.
+
+The selector chooses among approved offers; it does not invent prices/packages,
+bypass `usagePolicy`, modify a customer's accepted terms or charge automatically.
+Current configured eligibility is an enforcement boundary, not the same thing
+as this future learned selection. Preserve Business/environment isolation; no
+automatic cross-Business identity/profile pooling. Review data minimization,
+consent/notice, retention, fairness, accessibility and opt-out before collecting
+new signals or experimenting with real users. Do not assume device price reveals
+ability or willingness to pay.
+
+**Placement:** validated Codex/operator tooling prepares bounded experiments and
+approved models/configuration; backoffice shows essential outcomes, uncertainty
+and stopping controls; the product renders the selected allowed presentation.
+No generic model dashboard, automatic promotional email or customer-contact
+authority follows from this idea.
+
+**Open when triggered:** evidence volume and quality, appropriate objective and
+guardrails, available/justified context, legal/privacy requirements, selection
+versus pricing, exploration limits, attribution, cost and rollback. Re-evaluate
+then-current primary research/provider capabilities before choosing a method.
+Related history: [shared promotion ideas](#shared-promotions-personal-offers-and-repeat-purchase-campaigns)
+and [post-MVP analytics/model research](#post-mvp-ai-company-organization).
+Current usable-code/link requirement remains in
+[TableCards product](../../projects/tablecards/docs/product.md#proposed-payment-extensions--2026-10-24),
+not this deferred learning capability.
+
+## Shared customer-facing MCP infrastructure for Businesses
+
+**Status:** Future idea requested by Andrew on 2026-10-24, unrelated to current
+payments delivery. No server, authentication flow, integration or deployment is
+approved or implemented by recording it.
+
+**Trigger:** A Business wants customers to connect ChatGPT or another compatible
+AI client and work with their own Business account through MCP.
+
+**Idea:** Provide reusable BFF integration infrastructure so each Business mainly
+registers its supported tools, descriptions and domain handlers instead of
+rebuilding authentication, authorization and connection handling. Reuse trusted
+identity, account membership, Business/environment isolation and existing domain
+APIs where appropriate; do not assume an existing browser session is sufficient
+for an external client's authorization. Support understandable consent, scoped
+access, connection revocation and action audit. Preserve backend permissions and
+confirmation requirements for sensitive actions; connecting an AI client does
+not make its tool requests trusted or grant it operator authority.
+
+This is customer-facing integration with a Business, not the earlier internal
+advisor/operator MCP idea. Authentication/connection ownership belongs in shared
+infrastructure; product-specific operations and invariants stay with the Business.
+Repeatable setup belongs in validated Codex/operator tooling, customer consent
+and disconnect belong in the product connection experience, and backoffice shows
+essential operational/security evidence rather than exposing customer secrets.
+
+**Open when triggered:** Verify then-current MCP authorization requirements and
+target-client capabilities, hosting/discovery, multi-account selection, scopes,
+credential storage/revocation, tool versioning, read-versus-write confirmation,
+rate limits and prompt-injection boundaries. Re-evaluate current official sources
+before choosing a protocol flow; no new table or generic platform build is implied.
+
+## Role-based seat counting and mixed member tiers
+
+**Status:** Explicitly deferred by Andrew on 2026-10-24; not current payments or
+TableCards scope. Existing Owner/Admin/Member permissions are not removed.
+
+**Source:** [Account-wide commercial scope in the payments brainstorm](../../.agent/brainstorms/261015-paddle-payments.md#account-wide-commercial-scope--2026-10-24).
+
+**Trigger:** A Business genuinely needs read-only external guests who do not
+consume editor seats, differentiated seat classes or member-specific paid tiers.
+
+**Idea:** Separate permission roles, seat-counting classification and commercial
+entitlements. For example, a shared account purchases five editor seats while
+read-only guests use a separately defined allowance. Switching someone to a
+counted role must validate capacity and enforce the role on every relevant
+backend action. Personal paid tiers and consumption balances inside a shared
+account would need additional design, not follow automatically from roles.
+
+**Open when triggered:** Which roles and counts are necessary, viewer/guest limits,
+promotion/demotion and invitation rules, expiry/downgrade behavior, pricing and
+abuse controls. Account membership changes belong to the authenticated product
+interface when delivered; repeatable configuration uses validated operator/CLI
+automation and backoffice shows essential state. No new role, table, index,
+seat exemption or pricing change is approved by recording this idea.
+
+## Narrated Business walkthroughs and marketing videos
+
+**Status:** Deferred idea requested by Andrew on 2026-10-22, not an approved
+Business feature, video platform or marketing campaign.
+
+**Source:** Discussion of narrated ERD/Paddle explainers in the
+[payments brainstorm](../../.agent/brainstorms/261015-paddle-payments.md#narrated-explainers-and-file-delivery--2026-10-22).
+That internal teaching artifact is distinct from this potential Business capability.
+
+**Trigger:** A Business needs an in-product how-to video, a clear explanation of
+its value, or a marketing creative.
+
+**Idea:**
+
+- Reuse code-driven animation/templates, with Remotion as a candidate, for
+  narrated demonstrations, value explainers and short marketing variants.
+- Each Business owns the script, accurate product claims, examples, branding,
+  language and placement. Shared tooling can handle rendering, narration,
+  captions, aspect ratios and versioned source assets.
+- Generate and review through validated Codex/operator tooling first. An operator
+  approves the content and any publication; a Business embeds approved videos in
+  its product or publishes selected marketing assets. Do not introduce a new
+  dashboard video editor or autonomous promotional sending by default.
+- Keep examples free of customer secrets, private screenshots and credentials.
+  Provide captions, and recheck videos when the illustrated UI or promises change.
+- Deliver internal previews through an explicitly selected, isolated file-exchange
+  channel. Andrew rejects connecting his personal Google Drive; do not request
+  broad Drive access merely to transfer generated artifacts.
+
+**Open when triggered:** Validate script/voice quality, rendering/runtime and
+asset licensing, synthesis/rendering costs, accessible playback, private preview
+delivery and publication approval. This note does not authorize paid generation,
+new infrastructure, uploads, provider setup or changes to the current launch scope.
 
 ## Cross-provider identity linking and recovery
 
@@ -37,6 +182,38 @@ When a real caller or requirement triggers an entry:
 ## Usage-based billing and account credits
 
 **Status:** Partially adopted by Build 3 for non-financial product units. BFF now has account-owned access grants, aggregate unit buckets and idempotent reserve/commit/release reservations for AI batches. Purchasable credit balances, automatic top-up, postpaid metering and a financial transaction ledger remain deferred.
+
+**2026-10-15 discussion update:** the
+[payments brainstorm](../../.agent/brainstorms/261015-paddle-payments.md#q02--charge-schedule-versus-purchased-benefits)
+reopens purchased consumable usage units and future postpaid billing as shared
+model capabilities, alongside one-time purchases and subscriptions. The same unit
+can draw on included, prepaid or explicitly authorized postpaid funding; preserve
+source/expiry rather than resetting all balances together. Consumption policy,
+audit/ledger needs, provider support and initial delivery remain Q03/Q05/Q08
+decisions. This does not approve implementing every mode immediately, a cash
+wallet, automatic top-up or exact schema; preserve the historical ideas below
+as prompts rather than accepting them wholesale.
+
+Andrew also names TableCards prepaid AI packs as a concrete potential caller;
+paid extra team seats are another candidate in the same brainstorm. Neither
+changes its current launch catalog or authorizes implementation now. Q03's
+separate-source/priority direction is accepted; detailed unit policies and
+initial delivery remain open under Q05/Q08.
+
+**2026-10-24 review:** Andrew now asks to use TableCards as the concrete caller
+and examine additions beyond its four offers. Candidate AI packs, promotional/
+private offers and configurable Studio seats are listed with explicit unresolved
+terms in [TableCards product](../../projects/tablecards/docs/product.md#proposed-payment-extensions--2026-10-24).
+This reopens their product discussion, not acceptance of prices, removal of the
+fixed-seat launch boundary or promotion of all future metered-billing modes.
+
+**2026-10-19 discussion update:** Q05 accepts configurable source-specific
+defaults: included subscription units expire with their allowance period;
+purchased units retain their own expiry through ordinary renewals/plan changes.
+Business defaults allow authorized account overrides. Numerical offer terms,
+refund consequences and initial delivery remain unselected; no purchased-credit
+or postpaid implementation is authorized. Proposed support bonus grants and
+refunds are recorded under Q09 with distinct authority/risk, not enabled tools.
 
 **Source:** [Build 2 Shared MVP brainstorm](../../.agent/brainstorms/260926-build-2-shared-mvp.md)
 
@@ -85,9 +262,31 @@ build scope. Existing account unit balances are not dollar-cost tracking.
 
 ## Shared promotions, personal offers and repeat-purchase campaigns
 
-**Status:** Deferred idea requested by Andrew on 2026-10-07; explicitly not a
-required MVP feature. No promotion engine, campaign delivery or new schema is
-approved by this entry.
+**Status:** Partially adopted as a product direction by the active
+[payments brainstorm](../../.agent/brainstorms/261015-paddle-payments.md#q12--offers-price-mappings-and-tax-presentation)
+on 2026-10-20; implementation planning and exact schema remain unapproved.
+Public/personal discounts, per-account reuse, first-purchase eligibility and
+private purchasable packages are now requested shared capabilities. General
+automatic targeting and multi-step campaign delivery remain deferred; this is
+not adoption of the historical campaign proposal as a whole.
+
+**2026-10-24 narrow adoption:** Andrew includes one simple operator-configured
+never-paid-account promotion after account age, via permitted email and/or an
+in-app returning-user offer. See [TableCards scope](../../projects/tablecards/docs/product.md#proposed-payment-extensions--2026-10-24).
+This supersedes deferral only for that bounded rule; no live delivery, model-
+based personalization, general campaign engine or broader autonomy is approved.
+
+**2026-10-24 refinement:** Andrew separately defers
+[contextual offer selection learned from outcomes](#contextual-offer-selection-learned-from-outcomes).
+This records the model/data-driven direction without authorizing collection or
+turning current eligibility checks into a recommendation/experimentation engine.
+
+**2026-10-20 data-model refinement:** Private offers may have their own contents
+and price independently of discounts. Discounts can target one/several/all
+eligible offers, with no stacking or aggregate cross-account quota. Review the
+[recommended ERD](../../.agent/brainstorms/261015-paddle-payments.md#recommended-erd-for-review)
+before planning; this entry does not authorize tables, automatic outreach or new
+Business prices. The earlier deferred-MVP position below is retained as history.
 
 **Source:** [Remaining MVP discussion](../../.agent/brainstorms/261007-remaining-mvp-priorities.md#2026-10-07-added-concerns).
 
@@ -697,15 +896,15 @@ role directly under him with its own responsibility should have its own analyst.
 The initial four peer responsibilities are below; Andrew subsequently adds product
 manager, project manager and architect with the same dedicated-analyst pattern:
 
-| Responsible role | Dedicated analytical counterpart | Proposed focus |
-| --- | --- | --- |
-| COO | Operations analyst | Business outcomes, specialist effectiveness, dependencies and operational improvements |
-| CTO personal assistant | Assistant analyst | Evidence for attention priorities, SWOT and opportunities to reduce Andrew's burden |
-| Security | Security analyst | Security exposure, access/disclosure boundaries and evidence for mitigations |
-| Legal | Legal analyst | Applicable obligations, policy/behavior mismatches and source-grounded questions for review |
-| Product manager | Product analyst | Customer needs, product opportunities, prioritization evidence and accepted-roadmap status |
-| Project manager | Delivery analyst | Progress evidence, dependencies, blockers, delivery coordination and completion checks for agreed work |
-| Architect | Architecture analyst | Technical feasibility, reuse boundaries, maintainability, operating costs and design trade-offs |
+| Responsible role       | Dedicated analytical counterpart | Proposed focus                                                                                         |
+| ---------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| COO                    | Operations analyst               | Business outcomes, specialist effectiveness, dependencies and operational improvements                 |
+| CTO personal assistant | Assistant analyst                | Evidence for attention priorities, SWOT and opportunities to reduce Andrew's burden                    |
+| Security               | Security analyst                 | Security exposure, access/disclosure boundaries and evidence for mitigations                           |
+| Legal                  | Legal analyst                    | Applicable obligations, policy/behavior mismatches and source-grounded questions for review            |
+| Product manager        | Product analyst                  | Customer needs, product opportunities, prioritization evidence and accepted-roadmap status             |
+| Project manager        | Delivery analyst                 | Progress evidence, dependencies, blockers, delivery coordination and completion checks for agreed work |
+| Architect              | Architecture analyst             | Technical feasibility, reuse boundaries, maintainability, operating costs and design trade-offs        |
 
 Security and legal are peers of the COO and personal assistant here, not silently
 placed beneath the COO. These are desired responsibilities, not newly granted
@@ -1003,11 +1202,11 @@ Primary-source findings, inspected 2026-10-08:
 
 Candidate approaches, not an accepted provider decision:
 
-| Approach | Reuse and likely effort | Main unresolved constraint |
-| --- | --- | --- |
-| Dots-led small advisory setup | Reuse managed tasks and action review; Lower initial integration effort if available to Andrew | Exact multi-role context/search, confidentiality boundaries and BFF evidence/proposal handoff remain unverified |
-| Paperclip-led organization | Reuse explicit organization/delegation/budget/approval concepts; Medium–High setup and operational effort | Hosting and agent runtimes need operation; private context and all outward paths require verification beyond gateway controls |
-| Custom organization layer in BFF | Reuse existing Business/operator facts; High implementation and maintenance effort | Rebuilds orchestration and does not itself control externally running bots; not recommended now |
+| Approach                         | Reuse and likely effort                                                                                   | Main unresolved constraint                                                                                                    |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Dots-led small advisory setup    | Reuse managed tasks and action review; Lower initial integration effort if available to Andrew            | Exact multi-role context/search, confidentiality boundaries and BFF evidence/proposal handoff remain unverified               |
+| Paperclip-led organization       | Reuse explicit organization/delegation/budget/approval concepts; Medium–High setup and operational effort | Hosting and agent runtimes need operation; private context and all outward paths require verification beyond gateway controls |
+| Custom organization layer in BFF | Reuse existing Business/operator facts; High implementation and maintenance effort                        | Rebuilds orchestration and does not itself control externally running bots; not recommended now                               |
 
 Recommend evaluating Paperclip's existing organization model before designing
 custom company-management infrastructure, while retaining Dots as Andrew's likely
@@ -1025,11 +1224,11 @@ and quality, and answer technical questions about worthwhile features. Andrew
 requests these specialist responsibilities beneath the architect, alongside its
 already separate architecture analyst, not three more CTO-level peers:
 
-| Engineering specialist | Desired responsibility | Useful evidence for the architect |
-| --- | --- | --- |
-| NOC-style technical watcher | Examine technical issues, logs and metrics; identify individual versus wider production problems | Affected environment/release, observed symptoms, scope, evidence and uncertainty; investigation or escalation needed |
-| QA/regression | Reproduce reported problems, examine what failed and check that approved changes do not break relevant journeys | Reproduction, affected checks, actual results and remaining gaps, rather than an unsupported "tested" status |
-| Developer | Implement authorized work and address approved findings with the architect | Reviewed changes and proportionate test/release evidence; implementation is not finished merely because code was written |
+| Engineering specialist      | Desired responsibility                                                                                          | Useful evidence for the architect                                                                                        |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| NOC-style technical watcher | Examine technical issues, logs and metrics; identify individual versus wider production problems                | Affected environment/release, observed symptoms, scope, evidence and uncertainty; investigation or escalation needed     |
+| QA/regression               | Reproduce reported problems, examine what failed and check that approved changes do not break relevant journeys | Reproduction, affected checks, actual results and remaining gaps, rather than an unsupported "tested" status             |
+| Developer                   | Implement authorized work and address approved findings with the architect                                      | Reviewed changes and proportionate test/release evidence; implementation is not finished merely because code was written |
 
 These are proposed roles, not running agents or additional deployment units.
 Recommend starting with these three engineering responsibilities rather than
@@ -1075,30 +1274,30 @@ checks for every Markdown edit.
 
 ### Historical decision log — 2026-10-08
 
-| Date | Decision | Context |
-| --- | --- | --- |
-| 2026-10-08 | Explore configurable automation, monetization and marketing advisors with operator-controlled activation | Andrew wants bots to analyze periods of evidence and propose rules/offers/acquisition improvements. They cannot apply their own changes; recommend a small evaluated proposal loop, not a new builder or default trio. Cadence, evidence access, MVP inclusion, schema and implementation remain unapproved |
-| 2026-10-08 | Place periodic advisory review outside live BFF helper/support bots | Andrew proposes a weekly Codex CLI batch over Businesses with relevant delegated reviews and separately selectable structured proposals in backoffice. Preserve Business-scoped evidence and operator-controlled effects; exact data/format/import and implementation remain open |
-| 2026-10-08 | Consider OpenAI dots instead of a custom scheduled Codex CLI runner | Andrew offers a tentative alternative. Official guidance supports recurring/delegated work, not an already-connected BFF proposal workflow or confirmed account access. Validate proposal-only review/delivery before recurrence; no schedule, connector, schema, action powers or new MVP build is approved |
-| 2026-10-08 | Explore manager/business oversight and product/project prioritization to protect Andrew's time | Andrew proposes checking specialist outcomes and surfacing what genuinely needs him. Recommend one coordinator with bounded delegated roles initially; verify results rather than trusting agent status, reuse the single roadmap, and keep new scope/approval authority explicit. MCP, multiple independent dots, scheduling, implementation and MVP inclusion remain unapproved |
-| 2026-10-08 | Separate COO operations oversight from Andrew's independent CTO assistant | Andrew is CTO/final company decision-maker, with no separate CEO needed. COO coordinates operational specialists; the assistant reports only to Andrew and prioritizes requests from any configured bot without a COO gate. This supersedes the combined-role recommendation; shared tooling may retain distinct responsibilities. Exact execution/communication, access, budgets, MVP inclusion and implementation remain unapproved |
-| 2026-10-08 | Make assistant attention rules adapt to each Business's scale through agreed revisions | Andrew wants early first-customer/complaint milestones, useful suggestions and analytical findings surfaced, with routine signals becoming less individually important as a Business grows. Revisit rules together; thresholds/channels and any discretion to self-adjust within approved bounds remain open. Attention filtering never grants action approval or expands implementation/MVP scope |
-| 2026-10-08 | Give Andrew's assistant searchable bot working context, not only COO summaries | Andrew prioritizes his well-being and wants to understand each bot's work and reasons. Record desired access to goals, work, evidence and documented rationale; exact integration/data scope remains open and grants no other bot's tool authority or customer disclosure rights |
-| 2026-10-08 | Explore CPU-only analyst research and approved model integration points | Andrew proposes models and possible bandits for marketing/sales/offers, explicitly not all at once. Analyst researches evidence/data/runtime needs; assistant surfaces worthwhile proposals; Andrew and Codex establish approved integrations. Subsequent bounded tuning authority remains undecided; no training, rollout, schema or new MVP commitment is approved |
-| 2026-10-08 | Use SWOT as the assistant's attention lens | Andrew confirms strengths, weaknesses, opportunities and threats should help identify what deserves his time. Consider evidence, materiality, timing and personal priorities; do not interrupt for every finding or treat a SWOT label as action approval |
-| 2026-10-08 | Discover new automation opportunities as well as improve existing rules | Andrew wants further places to automate included in the assistant's SWOT opportunity assessment. The advisor investigates candidates; the assistant prioritizes potential time saved against engineering/maintenance effort and risk. Missing capabilities require Andrew/Codex decisions, not self-activation or automatic MVP expansion |
-| 2026-10-08 | Add security and legal as proposed peer responsibilities under Andrew | Andrew requests these bots alongside COO and personal assistant. Recommend evidence-backed security concerns and source-grounded legal research/drafts, not autonomous remediation, contracts or legal clearance. Specific scope, review/gate powers, cadence and MVP implementation remain open |
-| 2026-10-08 | Give each CTO-level responsible role its own analyst and separate context | Andrew clarifies that COO, personal assistant, security and legal each need a dedicated analytical counterpart. This revises the shared-analyst suggestion. Shared skills/code are possible without pooling histories/data/tools; intentional handoffs and assistant search must be separately defined. No new instances, permissions, schema or implementation are approved |
-| 2026-10-08 | Start security/legal with advisory proposed-change reviews | Andrew agrees with the narrower starting mode rather than periodic business checking now. Sensitive changes still need approval; exact inputs/gates, role implementation and future cadence remain open |
-| 2026-10-08 | Add product manager and architect to the desired role structure | Andrew requests both, following the dedicated-analyst/separate-context pattern. Propose product/customer-priority work versus technical-design/reuse work, distinct from the assistant's attention role. Recommend maintaining accepted roadmap state while seeking scope/priority approval; that authority choice remains open. No new plan, runtime, schema or deployment is approved |
-| 2026-10-08 | Propose research-versus-action authority as the first common boundary to resolve | Andrew is unsure which boundaries to choose. Recommend pre-approved scoped advisory research and proposals with separately approved effects; retain all-support-tool/reply approval. Options and selective review triggers are proposals, not new access or accepted automation |
-| 2026-10-08 | Accept option 2 for internal-advisor research versus effects | After initially asking for approval for everything, Andrew asks for clarification and agrees that scoped approved-information research, consultation and drafts can proceed without per-step interruption, while consequential changes require approval. Support tool/reply approval remains unchanged; concrete data/cost scopes and runtime setup are unapproved |
-| 2026-10-08 | Require distinct project manager, product manager and architect roles | Andrew explicitly requests all three. Apply the dedicated-analyst/separate-context pattern; propose delivery coordination versus customer/product priorities versus technical design. Precise task/write/engineering authority remains open; reuse existing roadmap/work records, not a new plan or management platform |
-| 2026-10-08 | Shape a collaborative feature lifecycle, not design-only architecture advice | Andrew wants suggestions assessed by product/business SWOT, relevant-role brainstorming, architect-led planning and approved implementation with him through Codex. He expects broad initial decision involvement and later evidence-based attention tuning. This does not accept the whole brainstorm, create a plan or authorize runtime/schema/deployment work |
-| 2026-10-08 | Separate workspace ownership from read access; protect three analyst contexts | Andrew retains distinct analysts but allows ordinary internal work context to be read across analysts. Security, legal and personal-assistant analyst workspaces are private. His assistant analyst also has a desired broad overview, so its possible private-context exception and paired-role readers require clarification. No access grant or copied private histories |
-| 2026-10-08 | Give the architect NOC, QA/regression and developer staff; make project-manager visibility primary | Andrew wants technical-staff supervision, quality evidence and production-issue awareness, while product coordinates business/technical/review needs. Project manager consults analysts to show actual company progress and support his priorities, not execute independently. External monitoring remains later MVP; private-context access, integrations, schedules and implementation are unresolved |
-| 2026-10-08 | Let Andrew set each secret's rule; distinguish access from onward disclosure | Andrew conditions private access on whether its holder can communicate with others, asks to choose rules per secret and identifies copying/indirect disclosure risk. Preserve private scope pending his decision; illustrate source allowlists, restricted outbound channels and approved summaries. No blanket assistant exception, reliable derivative-content detection, implemented rules or runtime grants |
-| 2026-10-08 | Evaluate external Dots/Paperclip organization controls, not Convex rules for company bots | Andrew identifies Dots as likely and asks to look up Paperclip. Official sources support organizational reuse and concrete action controls, not guaranteed per-secret disclosure prevention: Dots custom rules can err; Paperclip gateway gates do not cover every channel or shell path. No platform selection, installation or integration is approved |
+| Date       | Decision                                                                                                 | Context                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ---------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-10-08 | Explore configurable automation, monetization and marketing advisors with operator-controlled activation | Andrew wants bots to analyze periods of evidence and propose rules/offers/acquisition improvements. They cannot apply their own changes; recommend a small evaluated proposal loop, not a new builder or default trio. Cadence, evidence access, MVP inclusion, schema and implementation remain unapproved                                                                                                                           |
+| 2026-10-08 | Place periodic advisory review outside live BFF helper/support bots                                      | Andrew proposes a weekly Codex CLI batch over Businesses with relevant delegated reviews and separately selectable structured proposals in backoffice. Preserve Business-scoped evidence and operator-controlled effects; exact data/format/import and implementation remain open                                                                                                                                                     |
+| 2026-10-08 | Consider OpenAI dots instead of a custom scheduled Codex CLI runner                                      | Andrew offers a tentative alternative. Official guidance supports recurring/delegated work, not an already-connected BFF proposal workflow or confirmed account access. Validate proposal-only review/delivery before recurrence; no schedule, connector, schema, action powers or new MVP build is approved                                                                                                                          |
+| 2026-10-08 | Explore manager/business oversight and product/project prioritization to protect Andrew's time           | Andrew proposes checking specialist outcomes and surfacing what genuinely needs him. Recommend one coordinator with bounded delegated roles initially; verify results rather than trusting agent status, reuse the single roadmap, and keep new scope/approval authority explicit. MCP, multiple independent dots, scheduling, implementation and MVP inclusion remain unapproved                                                     |
+| 2026-10-08 | Separate COO operations oversight from Andrew's independent CTO assistant                                | Andrew is CTO/final company decision-maker, with no separate CEO needed. COO coordinates operational specialists; the assistant reports only to Andrew and prioritizes requests from any configured bot without a COO gate. This supersedes the combined-role recommendation; shared tooling may retain distinct responsibilities. Exact execution/communication, access, budgets, MVP inclusion and implementation remain unapproved |
+| 2026-10-08 | Make assistant attention rules adapt to each Business's scale through agreed revisions                   | Andrew wants early first-customer/complaint milestones, useful suggestions and analytical findings surfaced, with routine signals becoming less individually important as a Business grows. Revisit rules together; thresholds/channels and any discretion to self-adjust within approved bounds remain open. Attention filtering never grants action approval or expands implementation/MVP scope                                    |
+| 2026-10-08 | Give Andrew's assistant searchable bot working context, not only COO summaries                           | Andrew prioritizes his well-being and wants to understand each bot's work and reasons. Record desired access to goals, work, evidence and documented rationale; exact integration/data scope remains open and grants no other bot's tool authority or customer disclosure rights                                                                                                                                                      |
+| 2026-10-08 | Explore CPU-only analyst research and approved model integration points                                  | Andrew proposes models and possible bandits for marketing/sales/offers, explicitly not all at once. Analyst researches evidence/data/runtime needs; assistant surfaces worthwhile proposals; Andrew and Codex establish approved integrations. Subsequent bounded tuning authority remains undecided; no training, rollout, schema or new MVP commitment is approved                                                                  |
+| 2026-10-08 | Use SWOT as the assistant's attention lens                                                               | Andrew confirms strengths, weaknesses, opportunities and threats should help identify what deserves his time. Consider evidence, materiality, timing and personal priorities; do not interrupt for every finding or treat a SWOT label as action approval                                                                                                                                                                             |
+| 2026-10-08 | Discover new automation opportunities as well as improve existing rules                                  | Andrew wants further places to automate included in the assistant's SWOT opportunity assessment. The advisor investigates candidates; the assistant prioritizes potential time saved against engineering/maintenance effort and risk. Missing capabilities require Andrew/Codex decisions, not self-activation or automatic MVP expansion                                                                                             |
+| 2026-10-08 | Add security and legal as proposed peer responsibilities under Andrew                                    | Andrew requests these bots alongside COO and personal assistant. Recommend evidence-backed security concerns and source-grounded legal research/drafts, not autonomous remediation, contracts or legal clearance. Specific scope, review/gate powers, cadence and MVP implementation remain open                                                                                                                                      |
+| 2026-10-08 | Give each CTO-level responsible role its own analyst and separate context                                | Andrew clarifies that COO, personal assistant, security and legal each need a dedicated analytical counterpart. This revises the shared-analyst suggestion. Shared skills/code are possible without pooling histories/data/tools; intentional handoffs and assistant search must be separately defined. No new instances, permissions, schema or implementation are approved                                                          |
+| 2026-10-08 | Start security/legal with advisory proposed-change reviews                                               | Andrew agrees with the narrower starting mode rather than periodic business checking now. Sensitive changes still need approval; exact inputs/gates, role implementation and future cadence remain open                                                                                                                                                                                                                               |
+| 2026-10-08 | Add product manager and architect to the desired role structure                                          | Andrew requests both, following the dedicated-analyst/separate-context pattern. Propose product/customer-priority work versus technical-design/reuse work, distinct from the assistant's attention role. Recommend maintaining accepted roadmap state while seeking scope/priority approval; that authority choice remains open. No new plan, runtime, schema or deployment is approved                                               |
+| 2026-10-08 | Propose research-versus-action authority as the first common boundary to resolve                         | Andrew is unsure which boundaries to choose. Recommend pre-approved scoped advisory research and proposals with separately approved effects; retain all-support-tool/reply approval. Options and selective review triggers are proposals, not new access or accepted automation                                                                                                                                                       |
+| 2026-10-08 | Accept option 2 for internal-advisor research versus effects                                             | After initially asking for approval for everything, Andrew asks for clarification and agrees that scoped approved-information research, consultation and drafts can proceed without per-step interruption, while consequential changes require approval. Support tool/reply approval remains unchanged; concrete data/cost scopes and runtime setup are unapproved                                                                    |
+| 2026-10-08 | Require distinct project manager, product manager and architect roles                                    | Andrew explicitly requests all three. Apply the dedicated-analyst/separate-context pattern; propose delivery coordination versus customer/product priorities versus technical design. Precise task/write/engineering authority remains open; reuse existing roadmap/work records, not a new plan or management platform                                                                                                               |
+| 2026-10-08 | Shape a collaborative feature lifecycle, not design-only architecture advice                             | Andrew wants suggestions assessed by product/business SWOT, relevant-role brainstorming, architect-led planning and approved implementation with him through Codex. He expects broad initial decision involvement and later evidence-based attention tuning. This does not accept the whole brainstorm, create a plan or authorize runtime/schema/deployment work                                                                     |
+| 2026-10-08 | Separate workspace ownership from read access; protect three analyst contexts                            | Andrew retains distinct analysts but allows ordinary internal work context to be read across analysts. Security, legal and personal-assistant analyst workspaces are private. His assistant analyst also has a desired broad overview, so its possible private-context exception and paired-role readers require clarification. No access grant or copied private histories                                                           |
+| 2026-10-08 | Give the architect NOC, QA/regression and developer staff; make project-manager visibility primary       | Andrew wants technical-staff supervision, quality evidence and production-issue awareness, while product coordinates business/technical/review needs. Project manager consults analysts to show actual company progress and support his priorities, not execute independently. External monitoring remains later MVP; private-context access, integrations, schedules and implementation are unresolved                               |
+| 2026-10-08 | Let Andrew set each secret's rule; distinguish access from onward disclosure                             | Andrew conditions private access on whether its holder can communicate with others, asks to choose rules per secret and identifies copying/indirect disclosure risk. Preserve private scope pending his decision; illustrate source allowlists, restricted outbound channels and approved summaries. No blanket assistant exception, reliable derivative-content detection, implemented rules or runtime grants                       |
+| 2026-10-08 | Evaluate external Dots/Paperclip organization controls, not Convex rules for company bots                | Andrew identifies Dots as likely and asks to look up Paperclip. Official sources support organizational reuse and concrete action controls, not guaranteed per-secret disclosure prevention: Dots custom rules can err; Paperclip gateway gates do not cover every channel or shell path. No platform selection, installation or integration is approved                                                                              |
 
 **Review lens:** The [Agency Agents Growth Hacker](https://github.com/msitarzewski/agency-agents/blob/main/marketing/marketing-growth-hacker.md)
 was consulted for experimentation/evidence, not as authority for growth targets,

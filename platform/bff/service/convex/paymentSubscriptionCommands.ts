@@ -1,3 +1,5 @@
+import type { SubscriptionStopRenewalResponse } from '@bff/contracts';
+import type { FunctionArgs } from 'convex/server';
 import { v } from 'convex/values';
 import { z } from 'zod';
 
@@ -7,11 +9,15 @@ import { internalAction, type ActionCtx } from './_generated/server';
 import { randomPublicIdentifier } from './lib/customerCrypto';
 import { fail } from './lib/errors';
 import {
+  paymentConnection,
+  paymentEnvironmentKey,
   samePaymentProvider,
-  sandboxConnection,
-  sandboxEnvironmentKey,
 } from './lib/paymentConfiguration';
 import { matchesQuotedMoney } from './lib/paymentEvidence';
+import {
+  paddleClientFromEnvironment,
+  type PaddleSubscriptionObservation,
+} from './lib/paddle';
 import {
   paddleSubscriptionChangesFromEnvironment,
   type PaddleSubscriptionChangeTransaction,
@@ -57,6 +63,105 @@ function checkScheduledRead(result: PaddleResult<unknown>, retry: boolean) {
     );
 }
 
+function exactCancellationTarget(
+  local: Subscription,
+  observed: PaddleSubscriptionObservation,
+) {
+  return (
+    observed.subscriptionId === local.providerSubscriptionId &&
+    observed.customerId === local.binding.customerId &&
+    observed.addressId === local.binding.addressId &&
+    observed.status === 'active' &&
+    observed.collectionMode === 'automatic' &&
+    observed.currentBillingPeriod?.startsAt === local.periodStartAt &&
+    observed.currentBillingPeriod.endsAt === local.paidThroughAt
+  );
+}
+
+export async function stopSubscriptionRenewal(
+  ctx: ActionCtx,
+  args: {
+    environmentKey: string;
+    accountPublicId: string;
+    userPublicId: string;
+    membershipPublicId: string;
+    sessionPublicId: string;
+    subscriptionPublicId: string;
+    expectedPaidThroughAt: number;
+    requestKey: string;
+    now: number;
+  },
+): Promise<SubscriptionStopRenewalResponse> {
+  const { mode } = paymentConnection(args.environmentKey);
+  // Validate the credential before claiming consent so missing configuration
+  // does not strand a request that never reached Paddle.
+  const paddle = paddleClientFromEnvironment(mode, process.env);
+  const commands = paddleSubscriptionChangesFromEnvironment(
+    process.env,
+    undefined,
+    mode,
+  );
+  const claim = await ctx.runMutation(
+    internal.paymentSubscriptionChanges.claimStopRenewal,
+    args,
+  );
+  if (claim.kind === 'confirmed')
+    return { state: 'confirmed', cancellationAt: claim.cancellationAt };
+  if (claim.kind === 'rejected') return { state: 'rejected' };
+  const { subscription, requestKey } = claim;
+  const settle = (
+    result: FunctionArgs<
+      typeof internal.paymentSubscriptionChanges.resolveStopRenewal
+    >['result'],
+  ) =>
+    ctx.runMutation(internal.paymentSubscriptionChanges.resolveStopRenewal, {
+      subscriptionId: subscription._id,
+      requestKey,
+      now: Date.now(),
+      result,
+    });
+  const lookup = () =>
+    paddle.getSubscription(subscription.providerSubscriptionId);
+  function verifiedSchedule(observed: PaddleSubscriptionObservation) {
+    if (
+      exactCancellationTarget(subscription, observed) &&
+      observed.scheduledChange?.action === 'cancel' &&
+      observed.scheduledChange.effective_at === args.expectedPaidThroughAt
+    )
+      return {
+        state: 'confirmed' as const,
+        cancellationAt: observed.scheduledChange.effective_at,
+        providerUpdatedAt: observed.updatedAt,
+      };
+    return null;
+  }
+  const before = await lookup();
+  const existing = before.ok && verifiedSchedule(before.data);
+  if (existing) return await settle(existing);
+  if (claim.kind === 'lookup') return await settle({ state: 'pending' });
+  if (
+    !before.ok ||
+    !exactCancellationTarget(subscription, before.data) ||
+    before.data.scheduledChange !== null ||
+    before.data.nextBilledAt !== args.expectedPaidThroughAt ||
+    Date.now() >= args.expectedPaidThroughAt - providerRenewalEditLockMs
+  )
+    return await settle({ state: 'rejected' });
+  const result = await commands.cancelAtRenewal(
+    subscription.providerSubscriptionId,
+  );
+  const after = await lookup();
+  const confirmed = after.ok && verifiedSchedule(after.data);
+  if (confirmed) return await settle(confirmed);
+  return await settle({
+    state:
+      !result.ok &&
+      (result.code === 'invalid_input' || result.code === 'provider_rejected')
+        ? 'rejected'
+        : 'pending',
+  });
+}
+
 export async function freshSubscriptionQuote(
   subscription: Subscription,
   items: Item[],
@@ -67,11 +172,17 @@ export async function freshSubscriptionQuote(
   if (
     !samePaymentProvider(
       subscription.binding.provider,
-      sandboxConnection(sandboxEnvironmentKey),
+      paymentConnection(
+        paymentEnvironmentKey(subscription.binding.provider.mode),
+      ),
     )
   )
-    return fail('FORBIDDEN', 'Sandbox subscription connection is unavailable');
-  const provider = paddleSubscriptionChangesFromEnvironment(process.env);
+    return fail('FORBIDDEN', 'The subscription connection is unavailable');
+  const provider = paddleSubscriptionChangesFromEnvironment(
+    process.env,
+    undefined,
+    subscription.binding.provider.mode,
+  );
   const current = await provider.lookupNextInvoice(
     subscription.providerSubscriptionId,
   );
@@ -230,7 +341,9 @@ async function dispatch(
   if (
     !samePaymentProvider(
       subscription.binding.provider,
-      sandboxConnection(sandboxEnvironmentKey),
+      paymentConnection(
+        paymentEnvironmentKey(subscription.binding.provider.mode),
+      ),
     )
   ) {
     await note('rejected', 'connection_unavailable');
@@ -273,7 +386,11 @@ async function dispatch(
     await note('rejected', 'scheduled_dispatch_no_longer_valid');
     return;
   }
-  const provider = paddleSubscriptionChangesFromEnvironment(process.env);
+  const provider = paddleSubscriptionChangesFromEnvironment(
+    process.env,
+    undefined,
+    subscription.binding.provider.mode,
+  );
   const applied = await provider.apply({
     subscriptionId: subscription.providerSubscriptionId,
     billingMode: nativeBillingMode(change.mode),
@@ -357,6 +474,8 @@ export async function reconcileSubscriptionChangeState(
     return 'unrelated' as const;
   const remote = await paddleSubscriptionChangesFromEnvironment(
     process.env,
+    undefined,
+    subscription.binding.provider.mode,
   ).lookupNextInvoice(subscription.providerSubscriptionId);
   if (!remote.ok || !verifiedTarget(subscription, order, remote.data))
     return 'pending' as const;
@@ -393,14 +512,14 @@ async function trustedProjectUsage(target: {
   serviceOrigin: string;
   environmentKey: string;
 }) {
-  if (target.environmentKey !== sandboxEnvironmentKey) return null;
   try {
+    paymentConnection(target.environmentKey);
     const raw: unknown = JSON.parse(
       process.env.BFF_CHECKOUT_SERVICE_SECRETS_JSON ?? '{}',
     );
     const secret = z
       .record(z.string(), z.string().regex(/^[\x21-\x7e]{32,256}$/u))
-      .parse(raw)[sandboxEnvironmentKey];
+      .parse(raw)[target.environmentKey];
     if (!secret) return null;
     const origin = new URL(target.serviceOrigin);
     if (
@@ -560,6 +679,8 @@ export async function reconcileSubscriptionChangeTransaction(
     return false;
   const current = await paddleSubscriptionChangesFromEnvironment(
     process.env,
+    undefined,
+    subscription.binding.provider.mode,
   ).lookupNextInvoice(subscription.providerSubscriptionId);
   if (!current.ok || !verifiedTarget(subscription, order, current.data))
     return false;

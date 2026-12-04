@@ -13,10 +13,11 @@ import {
   verifiedInitialPeriod,
 } from './lib/paymentEvidence';
 import {
-  paddleSandboxClientFromEnvironment,
+  paddleClientFromEnvironment,
   type PaddleTransactionObservation,
 } from './lib/paddle';
 import { fail } from './lib/errors';
+import { activePaymentConnection } from './lib/paymentConfiguration';
 import { paddleMethodReplacementFromEnvironment } from './lib/paddleMethodReplacement';
 import {
   paddleSubscriptionChangesFromEnvironment,
@@ -90,7 +91,8 @@ async function reconcileSubscriptionEvent(
     internal.paymentSubscriptions.renewalTarget,
     { subscriptionId: subscription._id },
   );
-  const remote = await paddleSandboxClientFromEnvironment(
+  const remote = await paddleClientFromEnvironment(
+    event.provider.mode,
     process.env,
   ).getSubscription(subscriptionId);
   if (!target || !remote.ok || remote.data.status !== 'active') return false;
@@ -216,7 +218,7 @@ async function reconcileUnboundRenewal(
     subscription.binding.customerId !== customerId
   )
     return false;
-  const client = paddleSandboxClientFromEnvironment(process.env);
+  const client = paddleClientFromEnvironment(event.provider.mode, process.env);
   const detail = await client.getSubscription(subscriptionId);
   const money = observedMoney(transaction);
   if (!detail.ok || !money) return false;
@@ -314,7 +316,7 @@ async function reconcile(ctx: ActionCtx, eventId: Id<'paymentProviderEvents'>) {
     await note('subscription_seen');
     return;
   }
-  const client = paddleSandboxClientFromEnvironment(process.env);
+  const client = paddleClientFromEnvironment(event.provider.mode, process.env);
   if (
     event.kind === 'subscription.updated' ||
     event.kind === 'subscription.canceled'
@@ -375,6 +377,8 @@ async function reconcile(ctx: ActionCtx, eventId: Id<'paymentProviderEvents'>) {
     ) {
       const observed = await paddleSubscriptionChangesFromEnvironment(
         process.env,
+        undefined,
+        event.provider.mode,
       ).lookupTransaction(event.providerObjectId);
       if (observed.ok) {
         if (!(await reconcileSubscriptionEvent(ctx, event, observed.data)))
@@ -393,6 +397,8 @@ async function reconcile(ctx: ActionCtx, eventId: Id<'paymentProviderEvents'>) {
   ) {
     const observed = await paddleMethodReplacementFromEnvironment(
       process.env,
+      undefined,
+      event.provider.mode,
     ).lookup(event.providerObjectId);
     if (observed.ok) {
       if (
@@ -471,7 +477,10 @@ async function settleBoundOrder(
   }
   let subscription: ReturnType<typeof verifiedInitialPeriod> = null;
   if (offer.cadence === 'monthly' && transaction.subscriptionId) {
-    const client = paddleSandboxClientFromEnvironment(process.env);
+    const client = paddleClientFromEnvironment(
+      order.checkout.binding.provider.mode,
+      process.env,
+    );
     const observed = await client.getSubscription(transaction.subscriptionId);
     if (!observed.ok) {
       return 'provider_unavailable' as const;
@@ -519,8 +528,11 @@ export const verifyBoundOrder = internalAction({
     const lookup = await ctx.runQuery(internal.paymentOrders.loadOrderLookup, {
       orderId,
     });
-    if (!lookup) return null;
-    const client = paddleSandboxClientFromEnvironment(process.env);
+    if (!lookup?.order.checkout) return null;
+    const client = paddleClientFromEnvironment(
+      lookup.order.checkout.binding.provider.mode,
+      process.env,
+    );
     const result = await client.getTransaction(lookup.transactionId);
     if (!result.ok) return null;
     if (result.data.status === 'canceled') {
@@ -553,7 +565,10 @@ export const recoverInterruptedCheckout = action({
         now,
       },
     );
-    const client = paddleSandboxClientFromEnvironment(process.env);
+    const client = paddleClientFromEnvironment(
+      checkout.binding.provider.mode,
+      process.env,
+    );
     const lookup = await client.getTransaction(
       args.providerTransactionId,
       checkout.claim.key,
@@ -619,11 +634,11 @@ export const retry = internalAction({
   args: {},
   returns: v.null(),
   handler: async (ctx) => {
-    if (
-      !process.env.BFF_PADDLE_SANDBOX_CONNECTION ||
-      !process.env.BFF_PADDLE_SANDBOX_API_KEY
-    )
+    try {
+      paddleClientFromEnvironment(activePaymentConnection().mode, process.env);
+    } catch {
       return null;
+    }
     const ready = await ctx.runQuery(internal.paymentEvents.ready, {
       now: Date.now(),
     });

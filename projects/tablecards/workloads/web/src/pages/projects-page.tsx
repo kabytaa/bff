@@ -187,14 +187,11 @@ export function Component() {
               <div className="inline-actions wrap">
                 {filter === 'active' ? (
                   <>
-                    <Link
-                      className="secondary-button"
-                      to={`/projects/${project.id}`}
-                    >
+                    <Link className="button" to={`/projects/${project.id}`}>
                       Open
                     </Link>
                     <button
-                      className="secondary-button"
+                      className="text-button"
                       type="button"
                       disabled={busyId === project.id}
                       onClick={() =>
@@ -209,7 +206,7 @@ export function Component() {
                       Make a copy
                     </button>
                     <button
-                      className="secondary-button"
+                      className="text-button"
                       type="button"
                       disabled={busyId === project.id}
                       onClick={() => {

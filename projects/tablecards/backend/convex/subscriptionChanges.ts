@@ -87,7 +87,15 @@ export const options = action({
       v.object({
         offerKey: v.string(),
         paidThroughAt: v.number(),
+        cancellationAt: v.optional(v.number()),
+        cancellation: v.optional(
+          v.object({
+            subscriptionId: v.string(),
+            state: v.union(v.literal('available'), v.literal('pending')),
+          }),
+        ),
         failure: v.boolean(),
+        recoveryUntil: v.optional(v.number()),
         scheduled: v.boolean(),
         processing: v.boolean(),
         quantities: v.array(selectedItem),
@@ -246,6 +254,42 @@ export const recovery = action({
         client.renewalRecovery(
           { contextToken: args.accessToken },
           auth.accountId,
+        ),
+      );
+    },
+  ),
+});
+
+export const stopRenewal = action({
+  args: {
+    accessToken: v.string(),
+    subscriptionId: v.string(),
+    expectedPaidThroughAt: v.number(),
+    requestKey: v.string(),
+  },
+  returns: v.union(
+    v.object({ state: v.literal('confirmed'), cancellationAt: v.number() }),
+    v.object({ state: v.literal('pending') }),
+    v.object({ state: v.literal('rejected') }),
+  ),
+  handler: withBffAccountAction(
+    tablecardsCustomerAuth,
+    async (
+      _ctx,
+      args: {
+        accessToken: string;
+        subscriptionId: string;
+        expectedPaidThroughAt: number;
+        requestKey: string;
+      },
+      auth,
+    ) => {
+      requireOwner(auth.role);
+      const { accessToken, ...consent } = args;
+      return await subscriptionRequest(() =>
+        client.stopSubscriptionRenewal(
+          { contextToken: accessToken },
+          { ...consent, expectedAccountId: auth.accountId },
         ),
       );
     },

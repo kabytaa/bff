@@ -5,10 +5,12 @@ import {
   SUBSCRIPTION_CHANGE_STATUS_PATH,
   SUBSCRIPTION_RENEWAL_RECOVERY_PATH,
   SUBSCRIPTION_RENEWAL_HANDOFF_PATH,
+  SUBSCRIPTION_STOP_RENEWAL_PATH,
   billingHandoffSchema,
   subscriptionChangeAcceptRequestSchema,
   subscriptionChangePreviewRequestSchema,
   subscriptionChangeStatusRequestSchema,
+  subscriptionStopRenewalRequestSchema,
   type AccountContextClaims,
   type SubscriptionChangeQuote,
 } from '@bff/contracts';
@@ -20,6 +22,7 @@ import { httpAction, type ActionCtx } from '../_generated/server';
 import { verifyCheckoutServiceAuthorization } from '../checkoutServiceAuth';
 import {
   freshSubscriptionQuote,
+  stopSubscriptionRenewal,
   verifyFreshSubscriptionQuote,
 } from '../paymentSubscriptionCommands';
 import {
@@ -36,9 +39,9 @@ import {
   withAuthenticatedCustomerRequest,
 } from './customerHttp';
 import { fail } from './errors';
-import { sandboxConnection } from './paymentConfiguration';
+import { paymentConnection } from './paymentConfiguration';
 import { paddleSubscriptionChangesFromEnvironment } from './paddleSubscriptionChanges';
-import { paddleSandboxClientFromEnvironment } from './paddle';
+import { paddleClientFromEnvironment } from './paddle';
 import { makeBillingHandoff, verifyBillingHandoff } from './paymentHandoff';
 
 export function qualifier(account: AccountContextClaims) {
@@ -108,7 +111,7 @@ export function protectedSubscriptionAction(
   return httpAction(async (ctx, request) =>
     withAuthenticatedCustomerRequest(ctx, request, async (claims, headers) => {
       const account = accountContext(claims);
-      sandboxConnection(account.environmentKey);
+      paymentConnection(account.environmentKey);
       if (
         !(await verifyCheckoutServiceAuthorization(
           account.environmentKey,
@@ -131,18 +134,35 @@ export function confirmAccount(
 
 const options = protectedSubscriptionAction(
   async (ctx, request, account, headers) => {
-    confirmAccount(
-      account,
-      new URL(request.url).searchParams.get('expectedAccountId'),
-    );
+    const params = new URL(request.url).searchParams;
+    confirmAccount(account, params.get('expectedAccountId'));
     return jsonResponse(
-      await ctx.runQuery(
-        internal.paymentSubscriptionChanges.options,
-        qualifier(account),
-      ),
+      await ctx.runQuery(internal.paymentSubscriptionChanges.options, {
+        ...qualifier(account),
+        includeCancellation: params.get('includeCancellation') === '1',
+        includeCancellationControls:
+          params.get('includeCancellationControls') === '1',
+      }),
       200,
       headers,
     );
+  },
+);
+
+const stopRenewal = protectedSubscriptionAction(
+  async (ctx, request, account, headers) => {
+    const payload = parseInput(
+      subscriptionStopRenewalRequestSchema,
+      await readBoundedJson(request),
+    );
+    confirmAccount(account, payload.expectedAccountId);
+    const result = await stopSubscriptionRenewal(ctx, {
+      ...qualifier(account),
+      subscriptionPublicId: payload.subscriptionId,
+      expectedPaidThroughAt: payload.expectedPaidThroughAt,
+      requestKey: payload.requestKey,
+    });
+    return jsonResponse(result, 200, headers);
   },
 );
 
@@ -260,11 +280,15 @@ const status = protectedSubscriptionAction(
 
 async function verifiedRecovery(local: Doc<'accountSubscriptions'> | null) {
   if (!local?.renewalFailure) return null;
-  const remote = await paddleSandboxClientFromEnvironment(
+  const mode = local.binding.provider.mode;
+  const remote = await paddleClientFromEnvironment(
+    mode,
     process.env,
   ).getSubscription(local.providerSubscriptionId);
   const due = await paddleSubscriptionChangesFromEnvironment(
     process.env,
+    undefined,
+    mode,
   ).lookupTransaction(local.renewalFailure.transactionId);
   if (
     !remote.ok ||
@@ -284,6 +308,7 @@ async function verifiedRecovery(local: Doc<'accountSubscriptions'> | null) {
   )
     return null;
   return {
+    mode,
     providerTransactionId: due.data.transactionId,
     paidThroughAt: local.paidThroughAt,
     currency: due.data.money.currency,
@@ -345,7 +370,7 @@ const checkoutRecovery = httpAction(async (ctx, request) => {
         proof: request.headers.get('authorization')?.replace(/^Bearer /u, ''),
       },
     );
-    sandboxConnection(environmentKey);
+    paymentConnection(environmentKey);
     const now = Date.now();
     const sessionPublicId = await verifyBillingHandoff(
       environmentKey,
@@ -399,6 +424,11 @@ export function registerPaymentSubscriptionRoutes(http: HttpRouter) {
     path: SUBSCRIPTION_RENEWAL_RECOVERY_PATH,
     method: 'GET',
     handler: recovery,
+  });
+  http.route({
+    path: SUBSCRIPTION_STOP_RENEWAL_PATH,
+    method: 'POST',
+    handler: stopRenewal,
   });
   http.route({
     path: SUBSCRIPTION_RENEWAL_HANDOFF_PATH,

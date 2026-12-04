@@ -9,12 +9,14 @@ import {
   type BillingOrderStatus,
 } from '@bff/contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { CheckoutFrame } from './checkoutFrame';
 
 import {
-  isSandboxClientToken,
-  openSandboxCheckout,
-  type OpenSandboxCheckout,
-} from './paddleSandbox';
+  isPaddleClientToken,
+  openPaddleCheckout,
+  type OpenPaddleCheckout,
+  type PaddleMode,
+} from './paddleCheckout';
 
 const MAX_POLL_ATTEMPTS = 8;
 const POLL_DELAY_MS = 2500;
@@ -98,14 +100,16 @@ export function BillingApp({
   bffSiteUrl,
   handoff,
   clientToken,
+  paddleMode,
   fetchImplementation = window.fetch,
-  openCheckout = openSandboxCheckout,
+  openCheckout = openPaddleCheckout,
 }: {
   readonly bffSiteUrl: string;
   readonly handoff: BillingHandoff | null;
   readonly clientToken: string;
+  readonly paddleMode: PaddleMode;
   readonly fetchImplementation?: typeof fetch;
-  readonly openCheckout?: OpenSandboxCheckout;
+  readonly openCheckout?: OpenPaddleCheckout;
 }) {
   const [order, setOrder] = useState<BillingOrderStatus>();
   const [error, setError] = useState<string>();
@@ -117,7 +121,7 @@ export function BillingApp({
     undefined,
   );
 
-  const enabled = isSandboxClientToken(clientToken);
+  const enabled = isPaddleClientToken(paddleMode, clientToken);
   const readStatus = useCallback(
     async (signal?: AbortSignal) => {
       if (!handoff || !enabled) return;
@@ -232,20 +236,27 @@ export function BillingApp({
       const checkout = acceptedOrder.checkout;
       if (!checkout) return;
       setOpened(true);
-      await openCheckout(clientToken, checkout.transactionId, (update) => {
-        // A provider browser event only triggers verification. Even the completed
-        // event has no authority to activate access or signal paid status.
-        if (update === 'completed') {
-          setCheckingPayment(true);
-        } else {
-          setOpened(false);
-          if (update === 'error')
-            setError(
-              'Paddle couldn’t open this checkout. Check its status before trying again.',
-            );
-          else void checkStatus();
-        }
-      });
+      if (checkout.mode !== paddleMode)
+        throw new Error('Unexpected checkout mode.');
+      await openCheckout(
+        checkout.mode,
+        clientToken,
+        checkout.transactionId,
+        (update) => {
+          // A provider browser event only triggers verification. Even the completed
+          // event has no authority to activate access or signal paid status.
+          if (update === 'completed') {
+            setCheckingPayment(true);
+          } else {
+            setOpened(false);
+            if (update === 'error')
+              setError(
+                'Paddle couldn’t open this checkout. Check its status before trying again.',
+              );
+            else void checkStatus();
+          }
+        },
+      );
     } catch {
       setOpened(false);
       // Re-read the same order before another explicit attempt. Consent might
@@ -271,75 +282,134 @@ export function BillingApp({
   const unavailable = !handoff || !enabled;
   const message = order ? statusMessage(order) : null;
 
-  return (
-    <main className="auth-shell" data-theme="system">
-      <section
-        className="auth-card"
-        aria-labelledby="billing-title"
-        aria-busy={busy || checkingPayment}
+  const statusControl =
+    !unavailable &&
+    (error ||
+      (order &&
+        order.status !== 'fulfilled' &&
+        order.status !== 'cancelled')) ? (
+      <button
+        type="button"
+        className="checkout-secondary"
+        disabled={busy || checkingPayment}
+        onClick={() => void checkStatus()}
       >
-        <h1 id="billing-title">{order?.offerName ?? 'Checkout'}</h1>
-        {unavailable ? (
-          <p role="alert">Open a current checkout link from your account.</p>
-        ) : null}
-        {!unavailable && !order && !error ? (
-          <p role="status">Loading your checkout…</p>
-        ) : null}
-        {order ? (
-          <>
-            <p className="checkout-price">
-              {formatPrice(order.money)}
-              {order.promotion?.appliesTo === 'first_bill'
-                ? ' first bill'
-                : order.cadence === 'monthly'
-                  ? ' / month'
-                  : ''}
-            </p>
-            <ul aria-label="Selected items">
+        Check order status
+      </button>
+    ) : null;
+  const errorNotice = error ? (
+    <p className="checkout-note" data-kind="error" role="alert">
+      {error}
+    </p>
+  ) : null;
+
+  return (
+    <CheckoutFrame
+      title={order?.offerName ?? 'Checkout'}
+      verifiedEnvironmentKey={order ? handoff?.environmentKey : undefined}
+      wide={Boolean(order)}
+      busy={busy || checkingPayment}
+    >
+      {unavailable ? (
+        <p className="checkout-note" role="alert">
+          Open a current checkout link from your account.
+        </p>
+      ) : null}
+      {!unavailable && !order && !error ? (
+        <p role="status">Loading your checkout…</p>
+      ) : null}
+      {order ? (
+        <div className="checkout-layout">
+          <section
+            className="checkout-summary"
+            aria-labelledby="order-summary-title"
+          >
+            <h2 id="order-summary-title">Order summary</h2>
+            <ul className="checkout-items" aria-label="Selected items">
               {order.items.map((item, index) => (
                 <li key={`${index}:${item.label}`}>
-                  {item.label} × {item.quantity}
+                  <span>{item.label}</span>
+                  <span>× {item.quantity}</span>
                 </li>
               ))}
             </ul>
             {order.promotion ? (
-              <p className="description">{order.promotion.label}</p>
+              <p className="checkout-promotion">{order.promotion.label}</p>
             ) : null}
-            {order.money.discountMinor > 0 || order.money.taxMinor > 0 ? (
-              <p className="description">
-                Subtotal {formatPrice(order.money, order.money.subtotalMinor)}.
-                {order.money.discountMinor > 0
-                  ? ` Savings ${formatPrice(order.money, order.money.discountMinor)}.`
-                  : ''}
-                {order.money.taxMinor > 0
-                  ? ` Tax ${formatPrice(order.money, order.money.taxMinor)}${order.money.taxBasis === 'inclusive' ? ' included' : ''}.`
-                  : ''}
-              </p>
-            ) : null}
+            <dl className="checkout-totals">
+              {order.money.discountMinor > 0 || order.money.taxMinor > 0 ? (
+                <div>
+                  <dt>Subtotal</dt>
+                  <dd>{formatPrice(order.money, order.money.subtotalMinor)}</dd>
+                </div>
+              ) : null}
+              {order.money.discountMinor > 0 ? (
+                <div>
+                  <dt>Savings</dt>
+                  <dd>
+                    −{formatPrice(order.money, order.money.discountMinor)}
+                  </dd>
+                </div>
+              ) : null}
+              {order.money.taxMinor > 0 ? (
+                <div>
+                  <dt>
+                    {order.money.taxBasis === 'inclusive'
+                      ? 'Tax included'
+                      : 'Tax'}
+                  </dt>
+                  <dd>{formatPrice(order.money, order.money.taxMinor)}</dd>
+                </div>
+              ) : null}
+              <div className="checkout-total">
+                <dt>
+                  {order.promotion?.appliesTo === 'first_bill'
+                    ? 'First bill total'
+                    : 'Order total'}
+                </dt>
+                <dd>{formatPrice(order.money)}</dd>
+              </div>
+            </dl>
             {order.cadence === 'monthly' ? (
-              <p className="description">
+              <p className="checkout-muted">
                 {order.promotion?.appliesTo === 'first_bill'
                   ? 'Regular pricing resumes at your next monthly renewal.'
                   : 'Renews monthly until canceled.'}
               </p>
             ) : null}
-            {enabled ? (
-              <p className="description">
+          </section>
+          <section
+            className="checkout-payment"
+            aria-labelledby="checkout-payment-title"
+          >
+            <h2 id="checkout-payment-title">Payment</h2>
+            {paddleMode === 'sandbox' && enabled && !isTerminal(order) ? (
+              <p className="checkout-note">
                 Test mode. Use a Paddle test card. No real money is charged.
               </p>
             ) : null}
-            <p>
+            {message ? (
+              <p
+                className="checkout-note"
+                data-kind={order.status === 'fulfilled' ? 'success' : undefined}
+                role="status"
+              >
+                {message}
+              </p>
+            ) : null}
+            {checkingPayment ? (
+              <p role="status">Checking payment and access…</p>
+            ) : null}
+            {errorNotice}
+            <p className="checkout-terms">
               <a href={order.termsUrl} target="_blank" rel="noreferrer">
                 Read the terms
               </a>{' '}
               (version {order.termsVersion}).
             </p>
-            {message ? <p role="status">{message}</p> : null}
-            {checkingPayment ? (
-              <p role="status">Checking payment and access…</p>
-            ) : null}
             {canPay ? (
               <button
+                className="checkout-primary"
                 type="button"
                 disabled={busy || Boolean(error)}
                 onClick={() => void startCheckout()}
@@ -349,27 +419,20 @@ export function BillingApp({
                   : 'Open Paddle checkout'}
               </button>
             ) : null}
-            <p>
-              <a href={order.returnUrl}>Return to your account</a>
-            </p>
-          </>
-        ) : null}
-        {!unavailable &&
-        (error ||
-          (order &&
-            order.status !== 'fulfilled' &&
-            order.status !== 'cancelled')) ? (
-          <button
-            type="button"
-            className="text-button"
-            disabled={busy || checkingPayment}
-            onClick={() => void checkStatus()}
-          >
-            Check order status
-          </button>
-        ) : null}
-        {error ? <p role="alert">{error}</p> : null}
-      </section>
-    </main>
+            <div className="checkout-controls">
+              <a className="checkout-secondary" href={order.returnUrl}>
+                Return to your account
+              </a>
+              {statusControl}
+            </div>
+          </section>
+        </div>
+      ) : (
+        <>
+          {errorNotice}
+          {statusControl}
+        </>
+      )}
+    </CheckoutFrame>
   );
 }

@@ -1,5 +1,7 @@
 'use node';
 
+import { providerProductAccess } from '@bff/contracts';
+
 import { createHash } from 'node:crypto';
 
 import { makeFunctionReference } from 'convex/server';
@@ -203,7 +205,7 @@ export const request = action({
         userId: auth.userId,
         projectId: args.projectId,
         maximumCards: benefitLimit(access, 'maximum_cards_per_project'),
-        premiumDesigns: access.sandbox
+        premiumDesigns: providerProductAccess(access)
           ? benefitEnabled(access, 'premium_designs')
           : getOfferDefinition(access.offerKey).designTier === 'premium',
         allowUploadedDesigns: benefitEnabled(access, 'custom_artwork'),

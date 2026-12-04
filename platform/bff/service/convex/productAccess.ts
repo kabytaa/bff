@@ -1,3 +1,4 @@
+import { accountBilling } from './lib/paymentConfiguration';
 import { queryMemberships } from './lib/membershipStorage';
 import {
   PRODUCT_ACCESS_VERSION,
@@ -58,6 +59,12 @@ export const productResourceValidator = v.object({
   resourceKey: v.string(),
 });
 
+const billingAccessFields = {
+  accessRevision: v.number(),
+  validBefore: v.number(),
+  restricted: v.boolean(),
+};
+
 export const productAccessProjectionValidator = v.object({
   version: v.literal(PRODUCT_ACCESS_VERSION),
   accountId: v.string(),
@@ -75,11 +82,12 @@ export const productAccessProjectionValidator = v.object({
   effectiveAt: v.number(),
   updatedAt: v.number(),
   sandbox: v.optional(
+    v.object({ ...billingAccessFields, contextKey: v.literal('sandbox') }),
+  ),
+  billing: v.optional(
     v.object({
-      contextKey: v.literal('sandbox'),
-      accessRevision: v.number(),
-      validBefore: v.number(),
-      restricted: v.boolean(),
+      ...billingAccessFields,
+      contextKey: v.union(v.literal('sandbox'), v.literal('live')),
     }),
   ),
 });
@@ -279,20 +287,20 @@ export async function sandboxProductAccess(
   context: ResolvedAccountContext,
   now: number,
   resource?: { resourceKind: string; resourceKey: string },
-) {
-  const lane = context.account.sandboxBilling;
+): Promise<ProductAccessProjection> {
+  const lane = accountBilling(context.account);
   if (!lane || lane.lane === 'preparing')
-    return fail('FORBIDDEN', 'Sandbox access is not ready');
+    return fail('FORBIDDEN', 'Account access is not ready');
   const policy = await sandboxAccountPolicy(ctx, {
     environmentId: context.environment._id,
     accountId: context.account._id,
-    contextKey: 'sandbox',
+    contextKey: lane.contextKey,
     now,
   });
   const { sources, validBefore } = await readApplicableBenefitSources(ctx, {
     environmentId: context.environment._id,
     accountId: context.account._id,
-    contextKey: 'sandbox',
+    contextKey: lane.contextKey,
     scope: requestedBenefitScope(resource),
     now,
   });
@@ -340,7 +348,7 @@ export async function sandboxProductAccess(
       !order ||
       order.environmentId !== context.environment._id ||
       order.accountId !== context.account._id ||
-      order.contextKey !== 'sandbox'
+      order.contextKey !== lane.contextKey
     )
       return fail('CONFIGURATION_ERROR', 'Benefit order provenance is invalid');
     const offer = await ctx.db.get(order.offerConfigId);
@@ -363,6 +371,11 @@ export async function sandboxProductAccess(
     offerEffectiveAt = representative.effectiveAt;
     break;
   }
+  const billingAccess = {
+    accessRevision: lane.accessRevision,
+    validBefore,
+    restricted: policy.restricted,
+  };
   return {
     version: PRODUCT_ACCESS_VERSION,
     accountId: context.account.publicId,
@@ -379,7 +392,7 @@ export async function sandboxProductAccess(
       .filter(([, value]) => value.behavior === 'consumable')
       .map(([unitType, value]) => ({
         unitType,
-        periodKey: 'sandbox-current',
+        periodKey: `${lane.contextKey}-current`,
         allowance: value.quantity,
       })),
     effectiveAt: offerEffectiveAt,
@@ -387,12 +400,9 @@ export async function sandboxProductAccess(
       lane.updatedAt,
       ...sources.map((source) => source.updatedAt),
     ),
-    sandbox: {
-      contextKey: 'sandbox' as const,
-      accessRevision: lane.accessRevision,
-      validBefore,
-      restricted: policy.restricted,
-    },
+    ...(lane.contextKey === 'live'
+      ? { billing: { ...billingAccess, contextKey: 'live' as const } }
+      : { sandbox: { ...billingAccess, contextKey: 'sandbox' as const } }),
   };
 }
 
@@ -405,7 +415,7 @@ export const currentForAccount = internalQuery({
   returns: productAccessProjectionValidator,
   handler: async (ctx, args) => {
     const context = await resolveAccountContext(ctx, args);
-    if (context.account.sandboxBilling)
+    if (accountBilling(context.account))
       return await sandboxProductAccess(ctx, context, args.now, args.resource);
     return projection(
       context,
@@ -441,7 +451,7 @@ export const ensureDefaultForAccount = internalMutation({
       unitGrants: args.unitGrants,
     });
     const context = await resolveAccountContext(ctx, args);
-    if (context.account.sandboxBilling)
+    if (accountBilling(context.account))
       return await sandboxProductAccess(ctx, context, args.now);
     const existing = await findAccessGrant(
       ctx,
@@ -502,8 +512,8 @@ export async function storeDevelopmentAccess(
   source: 'development_mock' | 'test_mock' = 'development_mock',
 ) {
   const context = await resolveAccountContext(ctx, args);
-  if (context.account.sandboxBilling)
-    return fail('FORBIDDEN', 'Sandbox billing owns this account access');
+  if (accountBilling(context.account))
+    return fail('FORBIDDEN', 'Provider benefits control this account access');
   const input: DevelopmentProductAccessGrantRequest =
     developmentProductAccessGrantRequestSchema.parse({
       offerKey: args.offerKey,

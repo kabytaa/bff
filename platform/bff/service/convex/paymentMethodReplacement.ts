@@ -8,9 +8,10 @@ import {
 } from './_generated/server';
 import { fail } from './lib/errors';
 import { queryMemberships } from './lib/membershipStorage';
+import { cancellationPending } from './lib/paymentGrace';
 import {
   samePaymentProvider,
-  sandboxConnection,
+  paymentConnection,
 } from './lib/paymentConfiguration';
 import {
   billingHandoffExpiration,
@@ -73,7 +74,7 @@ async function target(
       q
         .eq('environmentId', actor.environment._id)
         .eq('accountId', actor.account._id)
-        .eq('contextKey', 'sandbox')
+        .eq('contextKey', binding.provider.mode)
         .eq('state', 'active'),
     )
     .unique();
@@ -83,6 +84,7 @@ async function target(
     subscription.binding.customerId !== binding.customerId ||
     subscription.binding.addressId !== binding.addressId ||
     subscription.renewalFailure ||
+    cancellationPending(subscription) ||
     subscription.activeChangeOrderId ||
     subscription.cancellationAt !== undefined ||
     subscription.nextBillingAt !== subscription.paidThroughAt ||
@@ -103,7 +105,7 @@ async function currentActor(ctx: Context, scope: Scope) {
     billingHandoffExpiration(scope.issuedAt) !== scope.expiresAt
   )
     return fail('UNAUTHENTICATED', 'Payment link is invalid or expired');
-  sandboxConnection(scope.environmentKey);
+  paymentConnection(scope.environmentKey);
   const environment = await ctx.db
     .query('businessEnvironments')
     .withIndex('by_key', (q) => q.eq('key', scope.environmentKey))

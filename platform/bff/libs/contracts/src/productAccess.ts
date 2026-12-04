@@ -134,6 +134,12 @@ export const productAccessRequestSchema = z
 
 export type ProductAccessRequest = z.infer<typeof productAccessRequestSchema>;
 
+const billingAccessFields = {
+  accessRevision: z.number().int().nonnegative(),
+  validBefore: z.number().int().positive(),
+  restricted: z.boolean(),
+};
+
 export const productAccessProjectionSchema = z
   .object({
     version: z.literal(PRODUCT_ACCESS_VERSION),
@@ -146,12 +152,15 @@ export const productAccessProjectionSchema = z
     unitGrants: unitGrantsSchema,
     effectiveAt: z.number().int().nonnegative(),
     updatedAt: z.number().int().nonnegative(),
+    // Older Sandbox backends use this property.
     sandbox: z
+      .object({ ...billingAccessFields, contextKey: z.literal('sandbox') })
+      .strict()
+      .optional(),
+    billing: z
       .object({
-        contextKey: z.literal('sandbox'),
-        accessRevision: z.number().int().nonnegative(),
-        validBefore: z.number().int().positive(),
-        restricted: z.boolean(),
+        ...billingAccessFields,
+        contextKey: z.enum(['sandbox', 'live']),
       })
       .strict()
       .optional(),
@@ -161,6 +170,10 @@ export const productAccessProjectionSchema = z
 export type ProductAccessProjection = z.infer<
   typeof productAccessProjectionSchema
 >;
+
+export function providerProductAccess(access: ProductAccessProjection) {
+  return access.billing ?? access.sandbox;
+}
 
 export const developmentProductAccessGrantRequestSchema = z
   .object({

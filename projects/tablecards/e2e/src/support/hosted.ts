@@ -306,12 +306,12 @@ export async function chooseDevelopmentOffer(
     await page.waitForURL(/auth-dev\.tofler\.app\/checkout/u);
     await expect(page.getByRole('heading', { name: offerName })).toBeVisible();
     await page.getByRole('button', { name: 'Complete test payment' }).click();
-    await page.waitForURL(/\/settings\?checkout=success/u);
-    await expect(
-      page.getByText('Your access was updated successfully.'),
-    ).toBeVisible();
+    await page.waitForURL(/\/settings(?:\?|$)/u);
   }
   await expect(
-    page.getByText(offerName, { exact: true }).first(),
+    page
+      .locator('article')
+      .filter({ hasText: 'Current offer' })
+      .getByText(offerName, { exact: true }),
   ).toBeVisible();
 }

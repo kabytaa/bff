@@ -1,9 +1,12 @@
 import type {
   BillingAvailability,
   BillingPromotionInput,
+  BillingLocation,
   SubscriptionChangeOptions,
   SubscriptionChangeQuote,
   SubscriptionRenewalRecovery,
+  SubscriptionStopRenewalRequest,
+  SubscriptionStopRenewalResponse,
 } from '@bff/contracts';
 import type { GuestRow, OfferId, PrintLayoutId } from '@tablecards/core';
 import type { BffAuthBrowserClient } from '@tofler/bff-auth/browser';
@@ -45,6 +48,7 @@ export type PurchaseRequest = {
   readonly idempotencyKey: string;
   readonly projectId?: string;
   readonly promotion?: BillingPromotionInput;
+  readonly billingLocation?: BillingLocation;
 };
 
 export interface CurrentProductAccess {
@@ -270,6 +274,15 @@ const subscriptionRecoveryRef = makeFunctionReference<
   { accessToken: string },
   SubscriptionRenewalRecovery
 >('subscriptionChanges:recovery');
+type StopRenewalConsent = Omit<
+  SubscriptionStopRenewalRequest,
+  'expectedAccountId'
+>;
+const stopSubscriptionRenewalRef = makeFunctionReference<
+  'action',
+  { accessToken: string } & StopRenewalConsent,
+  SubscriptionStopRenewalResponse
+>('subscriptionChanges:stopRenewal');
 const paymentMethodReplacementRef = makeFunctionReference<
   'action',
   { accessToken: string },
@@ -475,6 +488,9 @@ export interface TableCardsBackend {
     accept(consent: SubscriptionConsent): Promise<SubscriptionChangeQuote>;
     status(orderId: string): Promise<SubscriptionChangeQuote>;
     recovery(): Promise<SubscriptionRenewalRecovery>;
+    stopRenewal(
+      consent: StopRenewalConsent,
+    ): Promise<SubscriptionStopRenewalResponse>;
   };
   startPaymentMethodReplacement?(): Promise<{ checkoutUrl: string }>;
   beginPurchase(input: PurchaseRequest): Promise<{ checkoutUrl: string }>;
@@ -845,6 +861,12 @@ export function createTableCardsBackend(
       },
       async recovery() {
         return await convex.action(subscriptionRecoveryRef, {
+          accessToken: await requireToken(auth),
+        });
+      },
+      async stopRenewal(consent) {
+        return await convex.action(stopSubscriptionRenewalRef, {
+          ...consent,
           accessToken: await requireToken(auth),
         });
       },

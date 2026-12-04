@@ -13,7 +13,7 @@ import {
 
 const key = v.string();
 const number = v.number();
-const contextKey = v.literal('sandbox');
+const contextKey = v.union(v.literal('sandbox'), v.literal('live'));
 const environmentId = v.id('businessEnvironments');
 const accountId = v.id('accounts');
 const userId = v.id('businessUsers');
@@ -27,7 +27,7 @@ const timestamps = { createdAt: number, updatedAt: number };
 
 export const paymentProvider = v.object({
   kind: v.literal('paddle'),
-  mode: v.literal('sandbox'),
+  mode: contextKey,
   connectionKey: key,
 });
 export const paymentProviderBinding = v.object({
@@ -167,8 +167,7 @@ const benefitSource = v.union(
   }),
 );
 
-export const sandboxBilling = v.object({
-  contextKey,
+const billingFields = {
   accessRevision: number,
   lane: v.union(
     v.literal('preparing'),
@@ -178,6 +177,15 @@ export const sandboxBilling = v.object({
   providerBinding: v.optional(paymentProviderBinding),
   renewalGraceDays: v.optional(number),
   updatedAt: number,
+};
+
+export const sandboxBilling = v.object({
+  ...billingFields,
+  contextKey: v.literal('sandbox'),
+});
+export const liveBilling = v.object({
+  ...billingFields,
+  contextKey: v.literal('live'),
 });
 
 export const offerConfigFields = {
@@ -331,6 +339,20 @@ export const paymentTables = {
     paidThroughAt: number,
     nextBillingAt: v.optional(number),
     cancellationAt: v.optional(number),
+    cancellationClaim: v.optional(
+      v.object({
+        requestKey: key,
+        requesterUserId: userId,
+        expectedPaidThroughAt: number,
+        requestedAt: number,
+        state: v.union(
+          v.literal('dispatching'),
+          v.literal('unknown'),
+          v.literal('confirmed'),
+          v.literal('rejected'),
+        ),
+      }),
+    ),
     lifecycleObservedAt: v.optional(number),
     activeChangeOrderId: v.optional(orderId),
     scheduledChangeOrderId: v.optional(orderId),

@@ -5,12 +5,18 @@ import {
   DEFAULT_ACCOUNT_POLICY,
   DEFAULT_BUSINESS_ACCOUNT_POLICY,
   DEFAULT_SESSION_POLICY,
+  permissionsForRole,
   SUBSCRIPTION_RENEWAL_HANDOFF_PATH,
+  SUBSCRIPTION_STOP_RENEWAL_PATH,
 } from '@bff/contracts';
 
 import { internal } from './_generated/api';
 import { freshSubscriptionQuote } from './paymentSubscriptionCommands';
 import type { Doc } from './_generated/dataModel';
+import {
+  readCustomerSigningConfiguration,
+  signCustomerContextToken,
+} from './lib/customerCrypto';
 import { makeBillingHandoff } from './lib/paymentHandoff';
 import {
   readApplicableBenefitSources,
@@ -103,16 +109,55 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function fixture() {
+async function stubCustomerSigning() {
+  const keys = await crypto.subtle.generateKey(
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    true,
+    ['sign', 'verify'],
+  );
+  const keyFields = { kid: 'fixture-signing-key', use: 'sig', alg: 'ES256' };
+  vi.stubEnv(
+    'BFF_CUSTOMER_SIGNING_PRIVATE_JWK',
+    JSON.stringify({
+      ...(await crypto.subtle.exportKey('jwk', keys.privateKey)),
+      ...keyFields,
+    }),
+  );
+  vi.stubEnv(
+    'BFF_CUSTOMER_SIGNING_PUBLIC_JWKS',
+    JSON.stringify({
+      keys: [
+        {
+          ...(await crypto.subtle.exportKey('jwk', keys.publicKey)),
+          ...keyFields,
+        },
+      ],
+    }),
+  );
+}
+
+async function fixture(mode: 'sandbox' | 'live' = 'sandbox') {
+  const live = mode === 'live';
+  const providerForFixture = { ...provider, mode };
+  const bindingForFixture = { ...binding, provider: providerForFixture };
+  const environmentKey = live
+    ? 'tablecards-production'
+    : 'tablecards-development';
+  const issuer = live
+    ? 'https://auth.tofler.app'
+    : 'https://auth-dev.tofler.app';
   vi.useFakeTimers();
   vi.setSystemTime(now);
-  vi.stubEnv('BFF_PADDLE_SANDBOX_CONNECTION', provider.connectionKey);
-  vi.stubEnv('BFF_CUSTOMER_AUTH_ISSUER', 'https://auth-dev.tofler.app');
+  vi.stubEnv(
+    `BFF_PADDLE_${mode.toUpperCase()}_CONNECTION`,
+    provider.connectionKey,
+  );
+  vi.stubEnv('BFF_CUSTOMER_AUTH_ISSUER', issuer);
   const t = convexTest({ schema, modules, transactionLimits: true });
   await t.mutation(internal.businessEnvironments.create, {
     key: environmentKey,
     businessName: 'TableCards',
-    environmentName: 'Development',
+    environmentName: live ? 'Production' : 'Development',
   });
   await t.mutation(internal.businessEnvironments.configureCustomerAuth, {
     key: environmentKey,
@@ -127,9 +172,13 @@ async function fixture() {
         accentColor: '#D3573C',
       },
       enabledProviders: ['google'],
-      developmentAutomationEnabled: true,
+      developmentAutomationEnabled: !live,
       transport: {
-        webOrigins: ['https://tablecards-dev.tofler.app'],
+        webOrigins: [
+          live
+            ? 'https://tablecards.tofler.app'
+            : 'https://tablecards-dev.tofler.app',
+        ],
         sessionAdapterBaseUrl: 'https://tablecards-api.invalid',
         defaultPostLoginPath: '/',
       },
@@ -176,24 +225,27 @@ async function fixture() {
     const scope = {
       environmentId: environment._id,
       accountId: account._id,
-      contextKey: 'sandbox' as const,
+      contextKey: mode,
     };
-    await ctx.db.patch(account._id, {
-      sandboxBilling: {
-        contextKey: 'sandbox',
-        accessRevision: 0,
-        lane: 'active',
-        providerBinding: binding,
-        updatedAt: now,
-      },
-    });
-    await ctx.db.patch(user._id, { isTestUser: true });
+    const billing = {
+      accessRevision: 0,
+      lane: 'active' as const,
+      providerBinding: bindingForFixture,
+      updatedAt: now,
+    };
+    await ctx.db.patch(
+      account._id,
+      live
+        ? { liveBilling: { ...billing, contextKey: 'live' } }
+        : { sandboxBilling: { ...billing, contextKey: 'sandbox' } },
+    );
+    if (!live) await ctx.db.patch(user._id, { isTestUser: true });
     await ctx.db.insert('businessSessions', {
       environmentId: environment._id,
       userId: user._id,
       publicId: sessionPublicId,
       handleHash: 'synthetic-handle',
-      provider: 'development',
+      provider: live ? 'google' : 'development',
       providerAuthenticatedAt: now,
       createdAt: now,
       lastSeenAt: now,
@@ -210,7 +262,7 @@ async function fixture() {
         label: offerKey,
         cadence: 'monthly',
         currency: 'USD',
-        provider,
+        provider: providerForFixture,
         termsVersion,
         termsDigest,
         createdAt: now,
@@ -256,7 +308,7 @@ async function fixture() {
       ...scope,
       publicId: 'subscription_fixture_0001',
       initialOrderId,
-      binding,
+      binding: bindingForFixture,
       providerSubscriptionId,
       state: 'active',
       periodStartAt,
@@ -371,7 +423,15 @@ async function fixture() {
     };
   };
   const current = () => t.run((ctx) => ctx.db.get(ids.subscriptionId));
-  return { t, ids, auth, current, createQuote };
+  return {
+    t,
+    ids,
+    auth,
+    current,
+    createQuote,
+    issuer,
+    provider: providerForFixture,
+  };
 }
 
 function receiveNoticeFailure(
@@ -1052,211 +1112,206 @@ describe('same-subscription native changes', () => {
     expect(outsideNetwork).not.toHaveBeenCalled();
   });
 
-  it('pins grace and exposes the failed renewal payment only to the exact active Owner session', async () => {
-    const { t, auth, current, ids } = await fixture();
-    const transactionId = `txn_${'f'.repeat(26)}`;
-    const eventId = await t.mutation(internal.paymentEvents.receive, {
-      provider,
-      providerEventId: 'evt_renewal_failed_123',
-      kind: 'transaction.payment_failed',
-      providerObjectId: transactionId,
-      providerOccurredAt: renewalAt,
-      payloadDigest: 'a'.repeat(64),
-      now: renewalAt,
-    });
-    expect(
-      await t.mutation(internal.paymentSubscriptions.recordFailedRenewal, {
-        eventId,
-        subscriptionId: providerSubscriptionId,
-        customerId: binding.customerId,
-        addressId: binding.addressId,
-        billingStartsAt: renewalAt,
-        observedAt: renewalAt,
+  it.each(['sandbox', 'live'] as const)(
+    'pins grace and limits %s renewal recovery to the exact active Owner session',
+    async (mode) => {
+      const { t, auth, current, ids, issuer, provider } = await fixture(mode);
+      const { environmentKey } = auth;
+      const transactionId = `txn_${'f'.repeat(26)}`;
+      const eventId = await t.mutation(internal.paymentEvents.receive, {
+        provider,
+        providerEventId: 'evt_renewal_failed_123',
+        kind: 'transaction.payment_failed',
+        providerObjectId: transactionId,
+        providerOccurredAt: renewalAt,
+        payloadDigest: 'a'.repeat(64),
         now: renewalAt,
-      }),
-    ).toBe(true);
-    expect(await current()).toMatchObject({
-      paidThroughAt: renewalAt,
-      renewalFailure: {
-        transactionId,
-        occurredAt: renewalAt,
-        coveredThroughAt: renewalAt,
-        graceEndsAt: renewalAt + 3 * day,
-      },
-    });
-    const load = {
-      environmentKey,
-      accountPublicId: auth.accountPublicId,
-      sessionPublicId,
-      now,
-    };
-    expect(
-      await t.query(
-        internal.paymentSubscriptionChanges.authorizedRecoveryTarget,
-        load,
-      ),
-    ).toMatchObject({
-      renewalFailure: { transactionId },
-      _id: ids.subscriptionId,
-    });
-    expect(
-      await t.query(
-        internal.paymentSubscriptionChanges.authorizedRecoveryTarget,
-        { ...load, accountPublicId: 'account_other_workspace' },
-      ),
-    ).toBeNull();
-    expect(
-      await t.query(
-        internal.paymentSubscriptionChanges.authorizedRecoveryTarget,
-        { ...load, sessionPublicId: 'session_unrelated_fixture' },
-      ),
-    ).toBeNull();
-    expect(
-      await t.query(
-        internal.paymentSubscriptionChanges.authorizedRecoveryTarget,
-        { ...load, now: now + day },
-      ),
-    ).toBeNull();
-    const signingKeys = await crypto.subtle.generateKey(
-      { name: 'ECDSA', namedCurve: 'P-256' },
-      true,
-      ['sign', 'verify'],
-    );
-    const keyFields = { kid: 'fixture-signing-key', use: 'sig', alg: 'ES256' };
-    vi.stubEnv(
-      'BFF_CUSTOMER_SIGNING_PRIVATE_JWK',
-      JSON.stringify({
-        ...(await crypto.subtle.exportKey('jwk', signingKeys.privateKey)),
-        ...keyFields,
-      }),
-    );
-    vi.stubEnv(
-      'BFF_CUSTOMER_SIGNING_PUBLIC_JWKS',
-      JSON.stringify({
-        keys: [
-          {
-            ...(await crypto.subtle.exportKey('jwk', signingKeys.publicKey)),
-            ...keyFields,
-          },
-        ],
-      }),
-    );
-    vi.stubEnv('BFF_PADDLE_SANDBOX_HANDOFF_SECRET', 'a'.repeat(43));
-    vi.stubEnv(
-      'BFF_PADDLE_SANDBOX_API_KEY',
-      ['pdl', 'sdbx', 'apikey', 'a'.repeat(26), 'b'.repeat(22), 'ccc'].join(
-        '_',
-      ),
-    );
-    const iso = (value: number) => new Date(value).toISOString();
-    const failed = {
-      id: transactionId,
-      subscription_id: providerSubscriptionId,
-      origin: 'subscription_recurring',
-      status: 'past_due',
-      customer_id: binding.customerId,
-      address_id: binding.addressId,
-      discount_id: null,
-      collection_mode: 'automatic',
-      currency_code: 'USD',
-      updated_at: iso(renewalAt),
-      created_at: iso(renewalAt),
-      custom_data: null,
-      billing_period: {
-        starts_at: iso(renewalAt),
-        ends_at: iso(renewalAt + 30 * day),
-      },
-      payments: [],
-      details: {
-        totals: {
-          currency_code: 'USD',
-          subtotal: '500',
-          tax: '0',
-          discount: '0',
-          total: '500',
-          grand_total: '500',
-          credit: '0',
-          credit_to_balance: '0',
-          balance: '500',
+      });
+      expect(
+        await t.mutation(internal.paymentSubscriptions.recordFailedRenewal, {
+          eventId,
+          subscriptionId: providerSubscriptionId,
+          customerId: binding.customerId,
+          addressId: binding.addressId,
+          billingStartsAt: renewalAt,
+          observedAt: renewalAt,
+          now: renewalAt,
+        }),
+      ).toBe(true);
+      expect(await current()).toMatchObject({
+        paidThroughAt: renewalAt,
+        renewalFailure: {
+          transactionId,
+          occurredAt: renewalAt,
+          coveredThroughAt: renewalAt,
+          graceEndsAt: renewalAt + 3 * day,
         },
-        line_items: [],
-      },
-    };
-    const billingCycle = { interval: 'month', frequency: 1 };
-    let incorrectTransaction = false;
-    const remote = vi.fn<typeof fetch>(async (url) => {
-      if (String(url).endsWith(`/subscriptions/${providerSubscriptionId}`))
-        return Response.json({
-          data: {
-            id: providerSubscriptionId,
-            status: 'past_due',
-            customer_id: binding.customerId,
-            address_id: binding.addressId,
-            collection_mode: 'automatic',
-            currency_code: 'USD',
-            billing_cycle: billingCycle,
-            next_billed_at: null,
-            current_billing_period: {
-              starts_at: iso(periodStartAt),
-              ends_at: iso(renewalAt),
-            },
-            updated_at: iso(renewalAt),
-            items: [
-              {
-                status: 'active',
-                recurring: true,
-                quantity: 1,
-                price: {
-                  id: base.providerPriceId,
-                  unit_price: { amount: '500', currency_code: 'USD' },
-                  billing_cycle: billingCycle,
-                  trial_period: null,
-                  tax_mode: 'external',
-                },
-              },
-            ],
-          },
-        });
-      if (String(url).endsWith(`/transactions/${transactionId}`))
-        return Response.json({
-          data: incorrectTransaction
-            ? { ...failed, id: `txn_${'x'.repeat(26)}` }
-            : failed,
-        });
-      throw new Error('Unexpected provider request');
-    });
-    vi.stubGlobal('fetch', remote);
-    const handoff = await makeBillingHandoff(
-      environmentKey,
-      `renewal:${auth.accountPublicId}`,
-      sessionPublicId,
-      now,
-    );
-    const request = (accountId: string) =>
-      t.fetch(
-        `${SUBSCRIPTION_RENEWAL_HANDOFF_PATH}?account=${encodeURIComponent(accountId)}`,
-        {
-          headers: {
-            origin: 'https://auth-dev.tofler.app',
-            authorization: `Bearer ${handoff}`,
-            'x-tofler-environment': environmentKey,
-          },
-        },
+      });
+      const load = {
+        environmentKey,
+        accountPublicId: auth.accountPublicId,
+        sessionPublicId,
+        now,
+      };
+      expect(
+        await t.query(
+          internal.paymentSubscriptionChanges.authorizedRecoveryTarget,
+          load,
+        ),
+      ).toMatchObject({
+        renewalFailure: { transactionId },
+        _id: ids.subscriptionId,
+      });
+      expect(
+        await t.query(
+          internal.paymentSubscriptionChanges.authorizedRecoveryTarget,
+          { ...load, accountPublicId: 'account_other_workspace' },
+        ),
+      ).toBeNull();
+      expect(
+        await t.query(
+          internal.paymentSubscriptionChanges.authorizedRecoveryTarget,
+          { ...load, sessionPublicId: 'session_unrelated_fixture' },
+        ),
+      ).toBeNull();
+      expect(
+        await t.query(
+          internal.paymentSubscriptionChanges.authorizedRecoveryTarget,
+          { ...load, now: now + day },
+        ),
+      ).toBeNull();
+      await stubCustomerSigning();
+      vi.stubEnv(
+        `BFF_PADDLE_${mode.toUpperCase()}_HANDOFF_SECRET`,
+        'a'.repeat(43),
       );
-    expect((await request('account_other_workspace')).status).toBe(401);
-    expect(remote).not.toHaveBeenCalled();
-    const response = await request(auth.accountPublicId);
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
-      providerTransactionId: transactionId,
-      dueMinor: 500,
-      currency: 'USD',
-      paidThroughAt: renewalAt,
-    });
-    incorrectTransaction = true;
-    expect((await request(auth.accountPublicId)).status).toBe(400);
-    expect(remote).toHaveBeenCalledTimes(4);
-  });
+      vi.stubEnv(
+        `BFF_PADDLE_${mode.toUpperCase()}_API_KEY`,
+        [
+          'pdl',
+          mode === 'live' ? 'live' : 'sdbx',
+          'apikey',
+          'a'.repeat(26),
+          'b'.repeat(22),
+          'ccc',
+        ].join('_'),
+      );
+      const iso = (value: number) => new Date(value).toISOString();
+      const failed = {
+        id: transactionId,
+        subscription_id: providerSubscriptionId,
+        origin: 'subscription_recurring',
+        status: 'past_due',
+        customer_id: binding.customerId,
+        address_id: binding.addressId,
+        discount_id: null,
+        collection_mode: 'automatic',
+        currency_code: 'USD',
+        updated_at: iso(renewalAt),
+        created_at: iso(renewalAt),
+        custom_data: null,
+        billing_period: {
+          starts_at: iso(renewalAt),
+          ends_at: iso(renewalAt + 30 * day),
+        },
+        payments: [],
+        details: {
+          totals: {
+            currency_code: 'USD',
+            subtotal: '500',
+            tax: '0',
+            discount: '0',
+            total: '500',
+            grand_total: '500',
+            credit: '0',
+            credit_to_balance: '0',
+            balance: '500',
+          },
+          line_items: [],
+        },
+      };
+      const billingCycle = { interval: 'month', frequency: 1 };
+      let incorrectTransaction = false;
+      const remote = vi.fn<typeof fetch>(async (url) => {
+        expect(new URL(String(url)).origin).toBe(
+          mode === 'live'
+            ? 'https://api.paddle.com'
+            : 'https://sandbox-api.paddle.com',
+        );
+        if (String(url).endsWith(`/subscriptions/${providerSubscriptionId}`))
+          return Response.json({
+            data: {
+              id: providerSubscriptionId,
+              status: 'past_due',
+              customer_id: binding.customerId,
+              address_id: binding.addressId,
+              collection_mode: 'automatic',
+              currency_code: 'USD',
+              billing_cycle: billingCycle,
+              next_billed_at: null,
+              current_billing_period: {
+                starts_at: iso(periodStartAt),
+                ends_at: iso(renewalAt),
+              },
+              updated_at: iso(renewalAt),
+              items: [
+                {
+                  status: 'active',
+                  recurring: true,
+                  quantity: 1,
+                  price: {
+                    id: base.providerPriceId,
+                    unit_price: { amount: '500', currency_code: 'USD' },
+                    billing_cycle: billingCycle,
+                    trial_period: null,
+                    tax_mode: 'external',
+                  },
+                },
+              ],
+            },
+          });
+        if (String(url).endsWith(`/transactions/${transactionId}`))
+          return Response.json({
+            data: incorrectTransaction
+              ? { ...failed, id: `txn_${'x'.repeat(26)}` }
+              : failed,
+          });
+        throw new Error('Unexpected provider request');
+      });
+      vi.stubGlobal('fetch', remote);
+      const handoff = await makeBillingHandoff(
+        environmentKey,
+        `renewal:${auth.accountPublicId}`,
+        sessionPublicId,
+        now,
+      );
+      const request = (accountId: string) =>
+        t.fetch(
+          `${SUBSCRIPTION_RENEWAL_HANDOFF_PATH}?account=${encodeURIComponent(accountId)}`,
+          {
+            headers: {
+              origin: issuer,
+              authorization: `Bearer ${handoff}`,
+              'x-tofler-environment': environmentKey,
+            },
+          },
+        );
+      expect((await request('account_other_workspace')).status).toBe(401);
+      expect(remote).not.toHaveBeenCalled();
+      const response = await request(auth.accountPublicId);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        mode,
+        providerTransactionId: transactionId,
+        dueMinor: 500,
+        currency: 'USD',
+        paidThroughAt: renewalAt,
+      });
+      incorrectTransaction = true;
+      expect((await request(auth.accountPublicId)).status).toBe(400);
+      expect(remote).toHaveBeenCalledTimes(4);
+    },
+  );
 
   it('extends only the failed subscription’s nonconsumable access through the pinned grace cutoff', async () => {
     const { t, current, ids } = await fixture();
@@ -1471,17 +1526,49 @@ describe('same-subscription native changes', () => {
   });
 
   it('excludes scheduled or completed cancellation and honors the bounded grace configuration', async () => {
-    const { t, current, ids } = await fixture();
+    const { t, auth, current, ids } = await fixture();
     expect(renewalGraceDays(undefined, undefined)).toBe(3);
     expect(renewalGraceDays(0, 'unconfigured')).toBe(0);
     expect(() => renewalGraceDays(undefined, '91')).toThrow();
-    await t.run(
-      async (ctx) =>
-        await ctx.db.patch(ids.subscriptionId, {
-          cancellationAt: renewalAt,
-          nextBillingAt: undefined,
-        }),
-    );
+    const cancellation = await t.mutation(internal.paymentEvents.receive, {
+      provider,
+      providerEventId: 'evt_canceled_subscription',
+      kind: 'subscription.updated',
+      providerObjectId: providerSubscriptionId,
+      providerOccurredAt: now,
+      payloadDigest: 'a'.repeat(64),
+      now,
+    });
+    await t.mutation(internal.paymentSubscriptions.reconcileLifecycle, {
+      eventId: cancellation,
+      subscriptionId: providerSubscriptionId,
+      customerId: binding.customerId,
+      addressId: binding.addressId,
+      providerStatus: 'active',
+      cancellationAt: renewalAt,
+      providerUpdatedAt: now,
+      now,
+    });
+    const legacy = await t.query(internal.paymentSubscriptionChanges.options, {
+      ...auth,
+      now,
+    });
+    expect(legacy.current).not.toHaveProperty('cancellationAt');
+    expect(
+      await t.query(internal.paymentSubscriptionChanges.options, {
+        ...auth,
+        now,
+        includeCancellation: true,
+      }),
+    ).toMatchObject({
+      current: { cancellationAt: renewalAt, paidThroughAt: renewalAt },
+      offers: [],
+    });
+    expect(await current()).toMatchObject({
+      state: 'active',
+      cancellationAt: renewalAt,
+    });
+    expect((await current())?.nextBillingAt).toBeUndefined();
     const eventId = await t.mutation(internal.paymentEvents.receive, {
       provider,
       providerEventId: 'evt_canceled_failed_renewal',
@@ -1514,6 +1601,177 @@ describe('same-subscription native changes', () => {
         }),
     );
     expect(result.sources).toEqual([]);
+  });
+
+  it('authenticates stop renewal, fences plan changes, and verifies an ambiguous request without repeating it', async () => {
+    const { t, auth, current, createQuote, provider } = await fixture('live');
+    await stubCustomerSigning();
+    const serviceSecret = 'synthetic-business-service-for-stop-renewal';
+    vi.stubEnv(
+      'BFF_CHECKOUT_SERVICE_SECRETS_JSON',
+      JSON.stringify({
+        [auth.environmentKey]: serviceSecret,
+      }),
+    );
+    vi.stubEnv(
+      'BFF_PADDLE_LIVE_API_KEY',
+      ['pdl', 'live', 'apikey', 'a'.repeat(26), 'b'.repeat(22), 'ccc'].join(
+        '_',
+      ),
+    );
+    const timestamp = Math.floor(now / 1000);
+    const token = await signCustomerContextToken(
+      readCustomerSigningConfiguration(),
+      {
+        contextType: 'account',
+        ...auth,
+        tokenPublicId: 'token_stop_renewal_fixture',
+        role: 'owner',
+        permissions: permissionsForRole('owner'),
+        authorizedAt: timestamp,
+        expiresAt: timestamp + 60,
+      },
+    );
+    const upgrade = await createQuote(
+      'upgrade',
+      'order_cancel_racing_upgrade',
+      1,
+      'immediate',
+    );
+    await upgrade.save();
+    const opts = await t.query(internal.paymentSubscriptionChanges.options, {
+      ...auth,
+      now,
+      includeCancellationControls: true,
+    });
+    const subscriptionId = opts.current?.cancellation?.subscriptionId;
+    expect(opts.current?.cancellation?.state).toBe('available');
+    const request = (expectedPaidThroughAt: number, trusted = true) =>
+      t.fetch(SUBSCRIPTION_STOP_RENEWAL_PATH, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${token}`,
+          'content-type': 'application/json',
+          'x-tofler-environment': auth.environmentKey,
+          ...(trusted
+            ? { 'x-tofler-service-authorization': `Bearer ${serviceSecret}` }
+            : {}),
+        },
+        body: JSON.stringify({
+          expectedAccountId: auth.accountPublicId,
+          subscriptionId,
+          expectedPaidThroughAt,
+          requestKey: 'fixture_owner_stop_renewal',
+        }),
+      });
+    const toIso = (value: number) => new Date(value).toISOString();
+    const billingCycle = { interval: 'month', frequency: 1 };
+    let scheduled = false;
+    let submitted = 0;
+    const remote = vi.fn<typeof fetch>(async (url, options) => {
+      expect(new URL(String(url)).origin).toBe('https://api.paddle.com');
+      if (options?.method === 'POST') {
+        expect(String(url)).toMatch(/\/subscriptions\/sub_[a-z\d]+\/cancel$/u);
+        expect(JSON.parse(String(options.body))).toEqual({
+          effective_from: 'next_billing_period',
+        });
+        submitted += 1;
+        throw new Error('Simulated ambiguous cancellation response');
+      }
+      expect(String(url)).toMatch(/\/subscriptions\/sub_[a-z\d]+$/u);
+      return Response.json({
+        data: {
+          id: providerSubscriptionId,
+          status: 'active',
+          customer_id: binding.customerId,
+          address_id: binding.addressId,
+          collection_mode: 'automatic',
+          currency_code: 'USD',
+          billing_cycle: billingCycle,
+          next_billed_at: scheduled ? null : toIso(renewalAt),
+          scheduled_change: scheduled
+            ? { action: 'cancel', effective_at: toIso(renewalAt) }
+            : null,
+          current_billing_period: {
+            starts_at: toIso(periodStartAt),
+            ends_at: toIso(renewalAt),
+          },
+          updated_at: toIso(now),
+          items: [
+            {
+              status: 'active',
+              recurring: true,
+              quantity: 1,
+              price: {
+                id: base.providerPriceId,
+                unit_price: { amount: '500', currency_code: 'USD' },
+                billing_cycle: billingCycle,
+                trial_period: null,
+                tax_mode: 'external',
+              },
+            },
+          ],
+        },
+      });
+    });
+    vi.stubGlobal('fetch', remote);
+    expect((await request(renewalAt, false)).status).toBe(401);
+    expect((await request(renewalAt + day)).status).toBe(409);
+    expect(remote).not.toHaveBeenCalled();
+    expect(await (await request(renewalAt)).json()).toEqual({
+      state: 'pending',
+    });
+    expect(await current()).toMatchObject({
+      paidThroughAt: renewalAt,
+      nextBillingAt: renewalAt,
+      cancellationClaim: { state: 'unknown' },
+    });
+    await expect(
+      t.mutation(
+        internal.paymentSubscriptionChanges.claimAcceptance,
+        upgrade.accept,
+      ),
+    ).rejects.toThrow();
+    expect(await (await request(renewalAt)).json()).toEqual({
+      state: 'pending',
+    });
+    scheduled = true;
+    expect(await (await request(renewalAt)).json()).toEqual({
+      state: 'confirmed',
+      cancellationAt: renewalAt,
+    });
+    expect(submitted).toBe(1);
+    expect(await current()).toMatchObject({
+      state: 'active',
+      paidThroughAt: renewalAt,
+      cancellationAt: renewalAt,
+      cancellationClaim: { state: 'confirmed' },
+    });
+    expect((await current())?.nextBillingAt).toBeUndefined();
+
+    const eventId = await t.mutation(internal.paymentEvents.receive, {
+      provider,
+      providerEventId: 'evt_cancel_fixture',
+      kind: 'subscription.canceled',
+      providerObjectId: providerSubscriptionId,
+      providerOccurredAt: renewalAt,
+      payloadDigest: 'a'.repeat(64),
+      now: renewalAt,
+    });
+    await t.mutation(internal.paymentSubscriptions.reconcileLifecycle, {
+      eventId,
+      subscriptionId: providerSubscriptionId,
+      customerId: binding.customerId,
+      addressId: binding.addressId,
+      providerStatus: 'canceled',
+      providerUpdatedAt: renewalAt,
+      now: renewalAt,
+    });
+    expect(await current()).toMatchObject({
+      state: 'ended',
+      paidThroughAt: renewalAt,
+      cancellationAt: renewalAt,
+    });
   });
 
   it('records a tiny deferred amount as unpaid then allocates it once on the verified renewal', async () => {

@@ -13,7 +13,7 @@ describe('shared checkout page', () => {
         fetchImplementation={async () => new Response('{}')}
       />,
     );
-    expect(markup).toContain('TOFLER TEST CHECKOUT');
+    expect(markup).toContain('Checkout by Tofler');
     expect(markup).toContain('Loading your checkout');
     expect(markup).not.toContain('Paddle');
   });

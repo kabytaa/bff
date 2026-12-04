@@ -1,0 +1,16 @@
+/* TableCards colors shared by the product and its customer handoff screens. */
+[data-tablecards-paper] {
+  --canvas: #fbf8f2;
+  --ink: #2c241f;
+  --ink-soft: #72665f;
+  --paper: #fffdf9;
+  --mist: #f8f5ef;
+  --cream: #f6efe5;
+  --terracotta: #c7583d;
+  --terracotta-dark: #97412e;
+  --sage: #6f806a;
+  --sage-wash: #edf1e9;
+  --forest: #3f5542;
+  --line: #ded5ca;
+  --shadow: 0 1.2rem 3.5rem rgb(80 54 38 / 10%);
+}

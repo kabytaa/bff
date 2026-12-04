@@ -48,7 +48,8 @@ async function trustedService(request: Request) {
 
 export const readProjectUsage = httpAction(async (ctx, request) => {
   if (
-    tablecardsCustomerAuth.environmentKey !== 'tablecards-development' ||
+    (tablecardsCustomerAuth.environmentKey !== 'tablecards-development' &&
+      tablecardsCustomerAuth.environmentKey !== 'tablecards-production') ||
     !(await trustedService(request))
   )
     return new Response(null, { status: 403 });

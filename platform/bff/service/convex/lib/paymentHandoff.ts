@@ -1,4 +1,9 @@
 import { fail } from './errors';
+import {
+  paddleSetting,
+  paymentConnection,
+  sandboxEnvironmentKey,
+} from './paymentConfiguration';
 
 const encode = new TextEncoder();
 const handoffLifetime = 60 * 60 * 1000;
@@ -20,7 +25,9 @@ function message(
 ) {
   return encode.encode(
     JSON.stringify([
-      'sandbox-billing-handoff/v1',
+      environmentKey === sandboxEnvironmentKey
+        ? 'sandbox-billing-handoff/v1'
+        : 'live-billing-handoff/v1',
       environmentKey,
       order,
       session,
@@ -29,8 +36,9 @@ function message(
   );
 }
 
-async function handoffKey() {
-  const secret = process.env.BFF_PADDLE_SANDBOX_HANDOFF_SECRET;
+async function handoffKey(environmentKey: string) {
+  const { mode } = paymentConnection(environmentKey);
+  const secret = paddleSetting(mode, 'HANDOFF_SECRET');
   if (!secret || !/^[A-Za-z0-9_-]{43,120}$/u.test(secret)) {
     return fail('CONFIGURATION_ERROR', 'The payment handoff is unavailable');
   }
@@ -53,7 +61,7 @@ export async function makeBillingHandoff(
   const signature = new Uint8Array(
     await crypto.subtle.sign(
       'HMAC',
-      await handoffKey(),
+      await handoffKey(environmentKey),
       message(environmentKey, order, session, expiresAt),
     ),
   );
@@ -94,10 +102,15 @@ export async function verifyBillingHandoffDetails(
     atob(mac.replace(/-/gu, '+').replace(/_/gu, '/') + '='),
     (character) => character.charCodeAt(0),
   );
+  try {
+    paymentConnection(environmentKey);
+  } catch {
+    return fail('UNAUTHENTICATED', 'Payment link is invalid or expired');
+  }
   if (
     !(await crypto.subtle.verify(
       'HMAC',
-      await handoffKey(),
+      await handoffKey(environmentKey),
       bytes,
       message(environmentKey, order, session, expiresAt),
     ))

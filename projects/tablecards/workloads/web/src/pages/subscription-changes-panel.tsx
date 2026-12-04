@@ -45,7 +45,9 @@ export function SubscriptionChangesPanel({
   const [quote, setQuote] = useState<SubscriptionChangeQuote | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [confirmingStop, setConfirmingStop] = useState(false);
   const consentKey = useRef('');
+  const stopRequestKey = useRef('');
   const selected = options?.offers.find((offer) => offer.offerKey === offerKey);
 
   function chooseOffer(next: SubscriptionChangeOptions, key: string) {
@@ -110,12 +112,49 @@ export function SubscriptionChangesPanel({
 
   if (!options?.current) return null;
   const current = options.current;
-  const locked = busy || quote?.state === 'processing';
+  const locked = busy || confirmingStop || quote?.state === 'processing';
+  const cancellation = current.cancellation;
+
+  async function stopRenewal() {
+    if (!cancellation) return;
+    stopRequestKey.current ||= crypto.randomUUID();
+    const result = await service.stopRenewal({
+      subscriptionId: cancellation.subscriptionId,
+      expectedPaidThroughAt: current.paidThroughAt,
+      requestKey: stopRequestKey.current,
+    });
+    setConfirmingStop(false);
+    if (result.state === 'rejected') {
+      stopRequestKey.current = '';
+      setMessage(
+        'We could not confirm a cancellation. Review your subscription and try again.',
+      );
+      return;
+    }
+    setQuote(null);
+    setOptions({
+      current: {
+        ...current,
+        ...(result.state === 'confirmed'
+          ? { cancellationAt: result.cancellationAt, cancellation: undefined }
+          : { cancellation: { ...cancellation, state: 'pending' } }),
+      },
+      offers: [],
+    });
+    if (result.state === 'confirmed') onApplied();
+  }
+
   return (
     <section className="usage-section" aria-labelledby="subscription-heading">
       <h2 id="subscription-heading">Subscription</h2>
       <p>Current paid period ends {renewalDate(current.paidThroughAt)}.</p>
-      {current.failure ? (
+      {current.cancellationAt !== undefined ? (
+        <p role="status">
+          Renewal canceled. Your subscription ends{' '}
+          {recoveryDate(current.cancellationAt)}.
+        </p>
+      ) : null}
+      {current.failure && current.cancellationAt === undefined ? (
         <>
           <p role="status">
             The renewal payment failed.{' '}
@@ -143,13 +182,58 @@ export function SubscriptionChangesPanel({
           </button>
         </>
       ) : null}
-      {current.scheduled && !quote ? (
+      {current.scheduled && current.cancellationAt === undefined && !quote ? (
         <p role="status">A change is scheduled for your next renewal.</p>
       ) : null}
       {current.processing && !quote ? (
         <p role="status">
           A subscription change is waiting for payment confirmation.
         </p>
+      ) : null}
+      {cancellation?.state === 'pending' ? (
+        <>
+          <p role="status">Waiting for confirmation that renewal will stop.</p>
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={busy}
+            onClick={() => void act(stopRenewal)}
+          >
+            Check cancellation status
+          </button>
+        </>
+      ) : cancellation?.state === 'available' && confirmingStop ? (
+        <div className="usage-panel">
+          <p>
+            Stop renewing? Your subscription stays active until{' '}
+            {renewalDate(current.paidThroughAt)}.
+          </p>
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={busy}
+            onClick={() => setConfirmingStop(false)}
+          >
+            Keep subscription
+          </button>
+          <button
+            type="button"
+            className="primary-button"
+            disabled={busy}
+            onClick={() => void act(stopRenewal)}
+          >
+            Confirm stop renewal
+          </button>
+        </div>
+      ) : cancellation?.state === 'available' ? (
+        <button
+          type="button"
+          className="secondary-button"
+          disabled={locked}
+          onClick={() => setConfirmingStop(true)}
+        >
+          Stop renewal
+        </button>
       ) : null}
       {options.offers.length > 0 ? (
         <form

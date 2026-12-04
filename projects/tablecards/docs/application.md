@@ -1,7 +1,7 @@
 # TableCards Application
 
 Created: 2026-09-28
-Updated: 2026-10-14
+Updated: 2026-10-25
 Status: Accepted — Build 3 no-charge preview deployed in development and production
 
 This document defines the customer-facing TableCards application experience:
@@ -168,7 +168,7 @@ opens a draft in the configured mail client rather than sending automatically;
 show the address for visitors without a configured client. No anonymous form
 or extra contact-verification/recovery flow is required. The delivered development
 form lives at `/contact` and inside Help; `/support` is not a separate route.
-Help and Feedback are available across pages. Loading, validation, submission,
+Help and Feedback are available across pages. On phones, Contact and the editor place Help in the header to keep it clear of the active controls. Loading, validation, submission,
 confirmation and signed-out fallback states are tested with synthetic data.
 Actual development website/email intake, operator-approved follow-up and emailed
 survey submission also pass. Production publication and real provider checks
@@ -309,6 +309,11 @@ guidance; authenticated new projects show creation guidance, and saved projects
 show an edit heading with unsaved-change guidance. The phone's compact brand
 link retains an accessible destination label even when its wordmark is hidden.
 
+New visitors see when they can preview and when they need to sign in. The
+complete preview action appears once guest data is available. The Review card
+explains that sign-in preserves the draft. On phones the editor puts Help in
+the header to keep it clear of the steps and form controls.
+
 Project name is an editable field directly below the creator heading, before
 the steps, on phone and desktop. It names both new drafts and saved projects;
 it stays visible in Guests, Design and Review. It uses the existing project
@@ -421,8 +426,9 @@ enforce the same project/card/design limits as an ordinary save.
 **Delivered:** [Projects](../workloads/web/src/pages/projects-page.tsx) uses
 responsive project cards, Active/Archived buttons, counts, empty-state Create
 actions and a loading line. Cards show title, card count, design kind and update
-date; predefined cards currently say Included design even for premium artwork.
-Open is available for active projects. Make a copy creates and opens a new
+date. Predefined artwork is labelled Catalog design. Open is the primary
+action on active project cards. Make a copy and Archive stay visible as
+secondary actions. Make a copy creates and opens a new
 editable project; it does not mark the original as a duplicate. Archive
 requires a browser confirmation and reloads the current filter; Restore opens
 the restored project. Pending actions disable that project's buttons. Capacity
@@ -483,7 +489,9 @@ never becomes a freeform canvas editor.
 
 **Delivered:** [Designs](../workloads/web/src/pages/designs-page.tsx) keeps
 predefined examples, custom artwork and reusable presets in distinct sections.
-The predefined library is informational; selection happens in the creator.
+The predefined library is informational. Selection happens in the creator.
+Phones show a compact two-column catalog. Where the account has access,
+**Custom artwork** and **Reusable presets** links jump directly to those tools.
 Event Pass is directed to its saved event for uploads; its assets are labelled
 event-only and no reusable-preset form appears. Planner Pro/Studio can upload
 validated PNG/JPEG artwork, request AI batches, choose reusable assets, and
@@ -523,7 +531,7 @@ deduplicated. The page windows do not impose an account-library size limit.
 Every account member can see:
 
 - selected account name and their role;
-- current offer and whether it is development mock, real or restricted;
+- current offer and available plan actions;
 - active projects used/allowed and maximum cards per project;
 - AI batches remaining and allocation label (lifetime, event or current
   billing cycle);
@@ -533,15 +541,16 @@ Every account member can see:
 Owners see billing/remediation entry points when Build 4 ships. No customer
 sees raw grant IDs, allocation keys, provider IDs or webhook state.
 
-**Delivered:** [Account](../workloads/web/src/pages/account-page.tsx) shows four
-usage tiles for offer/source, active projects/card limit, remaining AI batches
-and lifetime/event/billing-cycle label, and active members/seat allowance with
-the current role. Team's usage includes reserved invitation seats; the Account
-member tile counts active members only. Access loading appears as Loading… or
-dashes rather than a separate blocking page. Read failures appear as alerts.
-Owners can edit Workspace name through the server-authorized Save workspace
-name action. Renaming silently refreshes that account's authoritative SDK
-summary without remounting the page or losing its success message; a later
+[Account](../workloads/web/src/pages/account-page.tsx) identifies the selected
+workspace and role above four usage tiles. **View plans** sits next to the
+current offer. For Studio, the Members tile links to **Manage team** for
+Owners and Admins and **View team** for Members. Team usage includes reserved
+invitation seats. The Account tile counts active members. Usage shows
+**Loading…** or dashes until the data arrives. Read failures appear as alerts.
+
+Owners can edit the workspace name through **Save workspace name**. The
+form reports its outcome beside the button. Renaming refreshes the
+authoritative SDK summary without losing its success message. A later
 response cannot reverse an intervening account switch or sign-out.
 Legacy unnamed workspaces use meaningful My/Shared workspace
 labels rather than raw IDs. View plans opens `/#pricing`; Landing also handles
@@ -640,12 +649,15 @@ publicly inspects the token and shows checking, unavailable and non-pending
 states. A pending invitation can show the account's configured display name
 without revealing its roster. Invalid inspection groups invalid/expired/
 unavailable into one message; a valid non-pending preview shows its state.
-Signed-out recipients have Sign in to accept with the exact invitation return
-path. Signed-in/onboarding recipients can accept, with a Joining… pending
-button and server rejection text for recipient/capacity checks. Success selects
-the joined account and replaces the route with Projects. Retry session and Retry
-invitation address session and reinspection failures. Back to TableCards is
-the general exit. Never copy invitation secrets into documentation or logs.
+The invitation keeps Sign in to accept as the primary action and tells
+signed-out recipients which email to use without displaying the address.
+Sign-in preserves the exact invitation return path. Signed-in recipients can
+accept. If the current account cannot accept, they can sign out on that
+screen and try with the invited email. Success selects the joined account and
+replaces the route with Projects. Retry session and Retry invitation address
+session and reinspection failures. Back to TableCards is the general exit.
+Help uses the invitation route name as context, with the link token reserved
+for inspection, sign-in return and acceptance.
 
 ## Offer-to-interface contract
 
@@ -667,10 +679,59 @@ production.
 
 The table preserves the accepted offer contract. Current monthly allowances
 are no-charge mock renewal, not proof of verified paid cycles. Event Pass's
-90-day access and professional cancellation/read-export/deletion-warning
-lifecycle remain Build 4. Free and Event Pass AI generation is reached from a
+90-day access and professional cancellation/restricted-access lifecycle remain
+Build 4. The [2026-10-24 product revision](product.md#offers-and-working-prices)
+replaces timed deletion on subscription expiry with preserved projects and
+rights-based operation restrictions; it is not delivered paid-expiry behavior.
+Free and Event Pass AI generation is reached from a
 saved project, not the reusable Designs tools. Production deployment is recorded
 in the release review; real paid/subscription state is not claimed.
+
+### TableCards handoff design
+
+TableCards and the shared Tofler checkout and sign-in surfaces use the same
+[paper palette](../../../platform/bff/libs/config/src/tablecards-paper.css).
+The shared quote keeps the TableCards wordmark prominent and credits Tofler
+in the footer. The order summary shows the selected items, savings, tax and
+total. It explains the first bill and renewal cadence separately where
+applicable. Terms and the main payment action appear together. The same
+layout styles cover no-charge simulation, renewal recovery and card replacement.
+Test-card guidance appears on the shared payment screen for the applicable
+states. [Customer screen review](reviews/261204-tablecards-customer-perspective-review.md#customer-screen-design-review).
+
+### Proposed live-purchase branding — 2026-10-24
+
+**Status:** wording examples for Andrew's review, not delivered UI or verified
+legal/provider identity. Product name stays primary through checkout and return.
+
+| Customer surface | Proposed wording and hierarchy |
+| --- | --- |
+| Plans in the product | **TableCards plans**; familiar offer names and real recurring/one-time prices. |
+| Shared order review | **Review your TableCards subscription** (or **Review your TableCards order** for a one-time purchase); selected account/items/quantities, discount, immediate/deferred amount and next renewal total/date. Native changes do not imply a new full-period charge or cash refund. A quiet **Powered by Tofler** identifies the shared platform. |
+| Operator/legal identity | **Operated by Koo Masha Solutions** as a draft secondary disclosure near relevant legal links; confirm exact registered/sole-proprietor identity before publishing. |
+| Entry to Paddle | Explain that Paddle is the authorized reseller/merchant of record; actual checkout legal/display identity must match the approved Paddle account, not an invented per-product merchant. |
+| Return while pending | **Confirming your TableCards payment**; no instruction to pay again solely because a webhook is late. |
+| Return after verified fulfillment | **Your TableCards plan is ready**; actual configured access/quantities and receipt/billing links, not a browser-only success assertion. |
+| Product support email | Product-facing sender/display name such as **TableCards Support** using an authorized domain. Operator/platform attribution stays secondary; provider receipts retain actual Paddle-controlled identity. |
+
+“Powered by” means technical platform attribution, not identification of the
+legal seller. BFF remains an internal term. These examples do not add live
+checkout, sender/domain configuration, email sending or a new corporate entity.
+Shared identity/research boundaries are in the
+[payments discussion](../../../.agent/brainstorms/261015-paddle-payments.md#product-platform-and-operator-naming--2026-10-24).
+
+**Proposed change confirmations — reconciled 2026-10-25, not delivered UI:**
+seat and monthly plan changes keep the subscription/renewal date. Show today's
+prorated amount separately from the new recurring total; if the accepted tiny
+amount is deferred, say it is due next renewal rather than marking it paid.
+Explain only proportional additional AI batches where the periodic allowance
+actually rises, preserving existing remaining batches. Decrease-only requests
+show their future effective date. If a newly accepted upgrade replaces an
+existing scheduled downgrade, confirmation names that cancellation explicitly;
+opening or abandoning a quote does not cancel the old request. Pending/unknown
+provider outcomes show confirmation/recovery, not an instruction to pay again.
+The [product contract](product.md#proposed-payment-extensions--2026-10-24) owns
+commercial scope; these descriptions do not introduce routes or new prices.
 
 ## User stories and acceptance
 

@@ -1,3 +1,4 @@
+import { accountBilling } from './paymentConfiguration';
 import type { Doc } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { fail } from './errors';
@@ -11,11 +12,12 @@ export async function effectiveAccountPolicy(
 ) {
   if (!environment.customerAuth)
     return fail('CONFIGURATION_ERROR', 'Account policy is not configured');
-  if (account.sandboxBilling)
+  const billing = accountBilling(account);
+  if (billing)
     return await sandboxAccountPolicy(ctx, {
       environmentId: environment._id,
       accountId: account._id,
-      contextKey: 'sandbox',
+      contextKey: billing.contextKey,
       now,
     });
   const defaults = environment.customerAuth.accountDefaults;

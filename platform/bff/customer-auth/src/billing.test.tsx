@@ -8,11 +8,12 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { BillingApp } from './billing';
-import type { OpenSandboxCheckout } from './paddleSandbox';
+import type { OpenPaddleCheckout } from './paddleCheckout';
 
 const bffSiteUrl = 'https://bff-dev.example.invalid';
 const handoff = {
@@ -21,6 +22,7 @@ const handoff = {
   proof: 'a'.repeat(43),
 };
 const clientToken = 'test_checkout_fixture_token_0001';
+const paddleMode = 'sandbox';
 const transactionId = `txn_${'a'.repeat(26)}`;
 const quote: BillingOrderStatus = {
   orderId: handoff.orderId,
@@ -62,11 +64,22 @@ describe('shared Sandbox checkout', () => {
     );
     render(
       <BillingApp
-        {...{ bffSiteUrl, handoff, clientToken, fetchImplementation }}
+        {...{
+          bffSiteUrl,
+          handoff,
+          clientToken,
+          paddleMode,
+          fetchImplementation,
+        }}
       />,
     );
-    expect(await screen.findByText('$2.50 first bill')).toBeTruthy();
-    expect(screen.getByText('50% off your first bill')).toBeTruthy();
+    const summary = await screen.findByRole('region', {
+      name: 'Order summary',
+    });
+    expect(within(summary).getByText('First bill total')).toBeTruthy();
+    expect(within(summary).getByText('$2.50')).toBeTruthy();
+    expect(within(summary).getByText('50% off your first bill')).toBeTruthy();
+    expect(screen.getByText('TableCards')).toBeTruthy();
     expect(
       screen.getAllByText(
         'Test mode. Use a Paddle test card. No real money is charged.',
@@ -78,7 +91,7 @@ describe('shared Sandbox checkout', () => {
   });
   it('accepts exact terms, opens only the bound transaction and waits for verified funding', async () => {
     let finishReadback: ((response: Response) => void) | undefined;
-    let providerEvent: Parameters<OpenSandboxCheckout>[2] | undefined;
+    let providerEvent: Parameters<OpenPaddleCheckout>[3] | undefined;
     let reads = 0;
     const fetchImplementation = vi.fn<typeof globalThis.fetch>(
       async (_url, init) => {
@@ -95,8 +108,8 @@ describe('shared Sandbox checkout', () => {
         });
       },
     );
-    const openCheckout = vi.fn<OpenSandboxCheckout>(
-      async (_token, _id, callback) => {
+    const openCheckout = vi.fn<OpenPaddleCheckout>(
+      async (_mode, _token, _id, callback) => {
         providerEvent = callback;
       },
     );
@@ -107,6 +120,7 @@ describe('shared Sandbox checkout', () => {
           bffSiteUrl,
           handoff,
           clientToken,
+          paddleMode,
           fetchImplementation,
           openCheckout,
         }}
@@ -116,7 +130,9 @@ describe('shared Sandbox checkout', () => {
     const accept = await screen.findByRole('button', {
       name: 'Accept terms and open Paddle checkout',
     });
-    expect(screen.getByText('Event Pass × 1')).toBeTruthy();
+    const items = screen.getByRole('list', { name: 'Selected items' });
+    expect(within(items).getByText('Event Pass')).toBeTruthy();
+    expect(within(items).getByText('× 1')).toBeTruthy();
     expect(
       screen.getByRole('link', { name: 'Read the terms' }).getAttribute('href'),
     ).toBe(quote.termsUrl);
@@ -124,6 +140,7 @@ describe('shared Sandbox checkout', () => {
     fireEvent.click(accept);
     await waitFor(() =>
       expect(openCheckout).toHaveBeenCalledExactlyOnceWith(
+        paddleMode,
         clientToken,
         transactionId,
         expect.any(Function),
@@ -167,10 +184,16 @@ describe('shared Sandbox checkout', () => {
 
   it('does not request a scoped quote when the supplied token is not a Sandbox token', async () => {
     const fetchImplementation = vi.fn<typeof globalThis.fetch>();
-    const openCheckout = vi.fn<OpenSandboxCheckout>();
+    const openCheckout = vi.fn<OpenPaddleCheckout>();
     render(
       <BillingApp
-        {...{ bffSiteUrl, handoff, fetchImplementation, openCheckout }}
+        {...{
+          bffSiteUrl,
+          handoff,
+          paddleMode,
+          fetchImplementation,
+          openCheckout,
+        }}
         clientToken="live_fixture_000000000000"
       />,
     );
@@ -180,12 +203,13 @@ describe('shared Sandbox checkout', () => {
       ),
     ).toBeTruthy();
     expect(screen.queryByText(/^Test mode\./u)).toBeNull();
+    expect(screen.queryByText('TableCards')).toBeNull();
     expect(fetchImplementation).not.toHaveBeenCalled();
     expect(openCheckout).not.toHaveBeenCalled();
   });
 
   it('keeps waiting for a later successful collection after a declined attempt', async () => {
-    let providerEvent: Parameters<OpenSandboxCheckout>[2] | undefined;
+    let providerEvent: Parameters<OpenPaddleCheckout>[3] | undefined;
     const declined: BillingOrderStatus = {
       ...quote,
       status: 'checkout_pending',
@@ -196,8 +220,8 @@ describe('shared Sandbox checkout', () => {
     const fetchImplementation = vi.fn<typeof globalThis.fetch>(async () =>
       Response.json(status),
     );
-    const openCheckout = vi.fn<OpenSandboxCheckout>(
-      async (_token, _id, callback) => {
+    const openCheckout = vi.fn<OpenPaddleCheckout>(
+      async (_mode, _token, _id, callback) => {
         providerEvent = callback;
       },
     );
@@ -207,6 +231,7 @@ describe('shared Sandbox checkout', () => {
           bffSiteUrl,
           handoff,
           clientToken,
+          paddleMode,
           fetchImplementation,
           openCheckout,
         }}
@@ -231,4 +256,45 @@ describe('shared Sandbox checkout', () => {
       vi.useRealTimers();
     }
   });
+});
+
+describe('shared Live checkout', () => {
+  it.each(['live', 'sandbox'] as const)(
+    'opens only a matching Live handoff (server mode %s)',
+    async (mode) => {
+      const liveToken = 'live_checkout_fixture_token_0001';
+      const fetchImplementation = vi.fn<typeof globalThis.fetch>(async () =>
+        Response.json({
+          ...quote,
+          status: 'checkout_pending',
+          checkout: { provider: 'paddle', mode, transactionId },
+        }),
+      );
+      const openCheckout = vi.fn<OpenPaddleCheckout>();
+      render(
+        <BillingApp
+          {...{ bffSiteUrl, handoff, fetchImplementation, openCheckout }}
+          paddleMode="live"
+          clientToken={liveToken}
+        />,
+      );
+      expect(screen.queryByText(/^Test mode\./u)).toBeNull();
+      fireEvent.click(
+        await screen.findByRole('button', { name: 'Open Paddle checkout' }),
+      );
+      if (mode === 'live') {
+        await waitFor(() =>
+          expect(openCheckout).toHaveBeenCalledExactlyOnceWith(
+            'live',
+            liveToken,
+            transactionId,
+            expect.any(Function),
+          ),
+        );
+      } else {
+        await screen.findByText(/Checkout is temporarily unavailable\./u);
+        expect(openCheckout).not.toHaveBeenCalled();
+      }
+    },
+  );
 });

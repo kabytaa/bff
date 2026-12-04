@@ -21,7 +21,10 @@ import {
 } from './lib/paymentPromotions';
 import {
   samePaymentProvider,
-  sandboxConnection,
+  accountBilling,
+  activePaymentConnection,
+  paymentConnection,
+  paymentEnvironmentKey,
 } from './lib/paymentConfiguration';
 import { paymentMoney } from './lib/paymentSchema';
 import {
@@ -31,8 +34,7 @@ import {
 } from './productAccess';
 
 const quoteLifetime = 15 * 60 * 1000;
-const developmentOwnerRequired = 'Only a designated Sandbox Owner can purchase';
-const contextKey = 'sandbox' as const;
+const ownerRequired = 'Only the workspace owner can purchase';
 const orderContext = {
   environmentKey: v.string(),
   orderPublicId: v.string(),
@@ -65,6 +67,17 @@ export async function verifySession(
   }
 }
 
+export function canSetUpLiveBilling(context: ResolvedAccountContext) {
+  const { account, environment, membership, user } = context;
+  return (
+    environment.key === paymentEnvironmentKey('live') &&
+    membership.role === 'owner' &&
+    account.ownerUserId === user._id &&
+    user.isTestUser !== true &&
+    !accountBilling(account)
+  );
+}
+
 export async function requireSandboxOwner(
   ctx: MutationCtx | QueryCtx,
   context: ResolvedAccountContext,
@@ -79,15 +92,15 @@ export async function requireSandboxBillingActor(
   requireIntake: boolean,
   allowAdmin: boolean,
 ) {
-  const provider = sandboxConnection(context.environment.key);
+  const provider = paymentConnection(context.environment.key);
   const { account, membership, user } = context;
-  const lane = account.sandboxBilling;
+  const lane = accountBilling(account);
   const allowedRole =
     (membership.role === 'owner' && account.ownerUserId === user._id) ||
     (allowAdmin && membership.role === 'admin');
   const denial = allowAdmin
-    ? 'Only a designated Sandbox Owner or Admin can replace the payment method'
-    : developmentOwnerRequired;
+    ? 'Only an eligible workspace owner or administrator can replace the payment method'
+    : ownerRequired;
   if (
     !lane?.providerBinding ||
     !allowedRole ||
@@ -96,9 +109,15 @@ export async function requireSandboxBillingActor(
     return fail('FORBIDDEN', denial);
   }
   if (requireIntake) {
-    if (lane.lane !== 'active' || user.isTestUser !== true) {
+    if (
+      lane.lane !== 'active' ||
+      (provider.mode === 'sandbox'
+        ? user.isTestUser !== true
+        : user.isTestUser === true)
+    ) {
       return fail('FORBIDDEN', denial);
     }
+    if (provider.mode === 'live') return lane.providerBinding;
     const members = await (
       await queryMemberships(ctx, account.environmentId)
     )
@@ -166,6 +185,7 @@ const quoteContext = {
 
 const availableOfferView = v.object({
   offers: v.array(v.string()),
+  billingLocationRequired: v.optional(v.boolean()),
   personalOffer: v.optional(
     v.object({
       key: v.string(),
@@ -183,12 +203,16 @@ async function availableSandboxOffers(
   ctx: QueryCtx | MutationCtx,
   owner: ResolvedAccountContext,
 ) {
-  return await ctx.db
+  const provider = paymentConnection(owner.environment.key);
+  const offers = await ctx.db
     .query('offerConfigs')
     .withIndex('by_environment_enabled', (q) =>
       q.eq('environmentId', owner.environment._id).eq('enabled', true),
     )
     .take(16);
+  return offers.filter((offer) =>
+    samePaymentProvider(offer.provider, provider),
+  );
 }
 
 async function readAvailability(
@@ -209,6 +233,9 @@ async function readAvailability(
     : undefined;
   return {
     offers: offers.map((offer) => offer.offerKey),
+    ...(offers.length > 0 && canSetUpLiveBilling(owner)
+      ? { billingLocationRequired: true }
+      : {}),
     ...(personalOffer ? { personalOffer } : {}),
   };
 }
@@ -225,7 +252,8 @@ export const available = internalQuery({
     try {
       const owner = await resolveAccountContext(ctx, args);
       await verifySession(ctx, owner, args.sessionPublicId, args.now);
-      await requireSandboxOwner(ctx, owner, true);
+      if (!canSetUpLiveBilling(owner))
+        await requireSandboxOwner(ctx, owner, true);
       const offers = await availableSandboxOffers(ctx, owner);
       return await readAvailability(
         ctx,
@@ -251,7 +279,8 @@ export const recordAuthenticatedReturn = internalMutation({
   handler: async (ctx, args) => {
     const owner = await resolveAccountContext(ctx, args);
     await verifySession(ctx, owner, args.sessionPublicId, args.now);
-    await requireSandboxOwner(ctx, owner, true);
+    if (!canSetUpLiveBilling(owner))
+      await requireSandboxOwner(ctx, owner, true);
     const offers = await availableSandboxOffers(ctx, owner);
     if (args.optOutPromotionKey) {
       await optOutOfPromotionReminder(
@@ -293,9 +322,13 @@ async function quoteInputs(
     returnUrl: string;
     projectPublicId?: string;
   },
+  allowLiveSetup = false,
 ) {
   const context = await resolveAccountContext(ctx, args);
-  const binding = await requireSandboxOwner(ctx, context, true);
+  const binding =
+    allowLiveSetup && canSetUpLiveBilling(context)
+      ? undefined
+      : await requireSandboxOwner(ctx, context, true);
   await verifySession(ctx, context, args.sessionPublicId, args.now);
   const returnUrl = new URL(args.returnUrl);
   if (
@@ -306,8 +339,13 @@ async function quoteInputs(
     return fail('VALIDATION_ERROR', 'The return origin is unregistered');
   }
   const offer = await currentOffer(ctx, context.environment._id, args.offerKey);
-  if (!samePaymentProvider(offer.provider, binding.provider)) {
-    return fail('CONFIGURATION_ERROR', 'The Sandbox offer is unavailable');
+  if (
+    !samePaymentProvider(
+      offer.provider,
+      paymentConnection(context.environment.key),
+    )
+  ) {
+    return fail('CONFIGURATION_ERROR', 'The offer is unavailable');
   }
   const initialItems = offer.items.filter((item) => item.minQuantity > 0);
   const needsResource = initialItems.some((item) =>
@@ -336,8 +374,14 @@ async function quoteInputs(
 export const prepareQuote = internalQuery({
   args: quoteContext,
   handler: async (ctx, args) => {
-    const { context, binding, offer, items } = await quoteInputs(ctx, args);
-    const active = await pendingAccountOrder(ctx, context.account);
+    const { context, binding, offer, items } = await quoteInputs(
+      ctx,
+      args,
+      true,
+    );
+    const active = binding
+      ? await pendingAccountOrder(ctx, context.account)
+      : null;
     if (active) {
       if (
         active.offerConfigId !== offer._id ||
@@ -373,7 +417,7 @@ export const prepareQuote = internalQuery({
       : undefined;
     return {
       kind: 'preview' as const,
-      binding,
+      ...(binding ? { binding } : {}),
       offer,
       items,
       ...(promotion ? { promotion } : {}),
@@ -396,7 +440,7 @@ async function pendingAccountOrder(
         q
           .eq('environmentId', account.environmentId)
           .eq('accountId', account._id)
-          .eq('contextKey', contextKey)
+          .eq('contextKey', accountBilling(account)!.contextKey)
           .eq('state', state),
       )
       .first();
@@ -427,6 +471,7 @@ export const saveQuote = internalMutation({
         })
       : undefined;
     if (
+      !binding ||
       offer._id !== args.offerConfigId ||
       args.discountConfigId !== promotion?.discountConfigId ||
       binding.customerId !== args.bindingCustomerId ||
@@ -447,7 +492,7 @@ export const saveQuote = internalMutation({
           (!Number.isSafeInteger(amount) || amount < 0),
       )
     ) {
-      return fail('VALIDATION_ERROR', 'The Sandbox preview amount is invalid');
+      return fail('VALIDATION_ERROR', 'The preview amount is invalid');
     }
     const expiresAt = Math.min(
       args.now + quoteLifetime,
@@ -456,7 +501,7 @@ export const saveQuote = internalMutation({
     await ctx.db.insert('accountOrders', {
       environmentId: context.environment._id,
       accountId: context.account._id,
-      contextKey,
+      contextKey: binding.provider.mode,
       publicId: args.orderPublicId,
       ownerUserId: context.user._id,
       kind: 'initial',
@@ -498,7 +543,7 @@ async function authorizedOrder(
   },
   requireIntake: boolean,
 ) {
-  sandboxConnection(args.environmentKey);
+  paymentConnection(args.environmentKey);
   const environment = await ctx.db
     .query('businessEnvironments')
     .withIndex('by_key', (q) => q.eq('key', args.environmentKey))
@@ -587,7 +632,7 @@ export const readOrder = internalQuery({
         ? {
             checkout: {
               provider: 'paddle' as const,
-              mode: 'sandbox' as const,
+              mode: checkout.binding.provider.mode,
               transactionId: checkout.providerTransactionId,
             },
           }
@@ -633,7 +678,7 @@ export const loadOrderLookup = internalQuery({
       !environment ||
       !samePaymentProvider(
         order.checkout.binding.provider,
-        sandboxConnection(environment.key),
+        paymentConnection(environment.key),
       )
     )
       return null;
@@ -703,7 +748,7 @@ export const claimAcceptance = internalMutation({
         q
           .eq('environmentId', order.environmentId)
           .eq('accountId', order.accountId)
-          .eq('contextKey', contextKey)
+          .eq('contextKey', order.contextKey)
           .eq('acceptanceKey', args.acceptanceKey),
       )
       .unique();
@@ -719,7 +764,7 @@ export const claimAcceptance = internalMutation({
           q
             .eq('environmentId', order.environmentId)
             .eq('accountId', order.accountId)
-            .eq('contextKey', contextKey)
+            .eq('contextKey', order.contextKey)
             .eq('state', 'active'),
         )
         .first();
@@ -729,7 +774,7 @@ export const claimAcceptance = internalMutation({
           q
             .eq('environmentId', order.environmentId)
             .eq('accountId', order.accountId)
-            .eq('contextKey', contextKey)
+            .eq('contextKey', order.contextKey)
             .eq('state', 'ended')
             .gt('paidThroughAt', args.now),
         )
@@ -865,8 +910,8 @@ export const resolveDispatch = internalMutation({
 export const loadInterruptedDispatch = internalQuery({
   args: { orderPublicId: v.string(), now: v.number() },
   handler: async (ctx, { orderPublicId, now }) => {
-    const environmentKey = 'tablecards-development';
-    const provider = sandboxConnection(environmentKey);
+    const provider = activePaymentConnection();
+    const environmentKey = paymentEnvironmentKey(provider.mode);
     const environment = await ctx.db
       .query('businessEnvironments')
       .withIndex('by_key', (q) => q.eq('key', environmentKey))

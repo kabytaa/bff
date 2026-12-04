@@ -56,7 +56,7 @@ export function createBffPurchaseClient(options: BffPurchaseClientOptions) {
       context: BffBillingRequestContext,
       input: Parameters<typeof billing.recordAccountReturn>[1],
     ): Promise<PurchaseOptions> {
-      const { available, offers, personalOffer } =
+      const { available, offers, personalOffer, billingLocationRequired } =
         await billing.recordAccountReturn(context, input);
       if (available) {
         const supportedOffers = offers?.filter((offer) =>
@@ -73,6 +73,7 @@ export function createBffPurchaseClient(options: BffPurchaseClientOptions) {
             options.projectScopedOffers.includes(offer),
           ),
           promotionsAvailable: true,
+          ...(billingLocationRequired ? { billingLocationRequired } : {}),
           ...(personalOffer && promotionOffers?.length
             ? { personalOffer: { ...personalOffer, offers: promotionOffers } }
             : {}),

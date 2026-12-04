@@ -37,6 +37,7 @@ const mocks = vi.hoisted(() => ({
     getPurchaseOptions: vi.fn(),
     beginPurchase: vi.fn(),
     startPaymentMethodReplacement: vi.fn(),
+    subscriptionChanges: { options: vi.fn(), stopRenewal: vi.fn() },
   },
 }));
 vi.mock('@tofler/bff-auth/react', () => ({ useBffAuth: () => mocks.auth }));
@@ -58,6 +59,10 @@ beforeEach(() => {
   mocks.backend.getPurchaseOptions.mockResolvedValue({
     available: false,
   });
+  mocks.backend.subscriptionChanges.options.mockResolvedValue({
+    current: null,
+    offers: [],
+  });
 });
 afterEach(() => {
   cleanup();
@@ -77,7 +82,151 @@ function mount(entry = '/settings', developmentControlsEnabled = false) {
   return router;
 }
 
+describe('Account workspace details', () => {
+  it.each([
+    ['owner', 'Manage team'],
+    ['admin', 'Manage team'],
+    ['member', 'View team'],
+  ])(
+    'shows the workspace and role-appropriate team entry for %s',
+    async (role, label) => {
+      mocks.auth.state.customer.accounts[0]!.membership.role = role;
+      mocks.backend.getCurrentAccess.mockResolvedValue({
+        offerName: 'Studio',
+        teamAccessEnabled: true,
+        collaborationSeats: 5,
+      });
+      mount();
+      expect(
+        (await screen.findByRole('link', { name: label })).getAttribute('href'),
+      ).toBe('/settings/team');
+      expect(screen.getByText('Review workspace')).toBeTruthy();
+      expect(screen.getByText(`Your role: ${role}`)).toBeTruthy();
+      expect(Boolean(screen.queryByLabelText('Workspace name'))).toBe(
+        role === 'owner',
+      );
+    },
+  );
+});
+
 describe('Account checkout', () => {
+  it('collects the required billing location before the first paid quote', async () => {
+    mocks.backend.getPurchaseOptions.mockResolvedValue({
+      available: true,
+      billingLocationRequired: true,
+      offers: ['planner_pro'],
+    });
+    mocks.backend.beginPurchase.mockResolvedValue({
+      checkoutUrl: '#billing-location-quote',
+    });
+    mount();
+    const country = await screen.findByLabelText('Billing country');
+    fireEvent.change(country, { target: { value: 'AU' } });
+    const postalCode = screen.getByLabelText(
+      'Billing postal code',
+    ) as HTMLInputElement;
+    expect(postalCode.required).toBe(true);
+    fireEvent.change(postalCode, { target: { value: '2000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Review Planner Pro' }));
+    await waitFor(() =>
+      expect(mocks.backend.beginPurchase).toHaveBeenCalledWith({
+        offerKey: 'planner_pro',
+        idempotencyKey: expect.any(String),
+        billingLocation: { country: 'AU', postalCode: '2000' },
+      }),
+    );
+  });
+
+  it('asks before stopping renewal and keeps the paid offer while waiting for confirmation', async () => {
+    const paidThroughAt = Date.UTC(2027, 0, 3, 20, 28);
+    const subscriptionId = 'subscription_current_workspace';
+    mocks.backend.getCurrentAccess.mockResolvedValue({
+      offerName: 'Planner Pro',
+    });
+    mocks.backend.subscriptionChanges.options.mockResolvedValue({
+      current: {
+        offerKey: 'planner_pro',
+        paidThroughAt,
+        cancellation: { subscriptionId, state: 'available' },
+        failure: false,
+        scheduled: false,
+        processing: false,
+        quantities: [{ itemKey: 'plan', quantity: 1 }],
+      },
+      offers: [],
+    });
+    mocks.backend.subscriptionChanges.stopRenewal
+      .mockResolvedValueOnce({ state: 'pending' })
+      .mockResolvedValueOnce({
+        state: 'confirmed',
+        cancellationAt: paidThroughAt,
+      });
+    mount();
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Stop renewal' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Keep subscription' }));
+    expect(
+      mocks.backend.subscriptionChanges.stopRenewal,
+    ).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop renewal' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Confirm stop renewal' }),
+    );
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Check cancellation status' }),
+    );
+    expect(await screen.findByText(/Renewal canceled/u)).toBeTruthy();
+    expect(screen.getByText('Planner Pro')).toBeTruthy();
+    expect(mocks.backend.subscriptionChanges.stopRenewal.mock.calls).toEqual([
+      [
+        {
+          subscriptionId,
+          expectedPaidThroughAt: paidThroughAt,
+          requestKey: expect.any(String),
+        },
+      ],
+      mocks.backend.subscriptionChanges.stopRenewal.mock.calls[0],
+    ]);
+  });
+
+  it('displays verified cancellation while retaining the current paid offer', async () => {
+    const paidThroughAt = Date.UTC(2027, 0, 3, 20, 28);
+    mocks.backend.getCurrentAccess.mockResolvedValue({
+      offerName: 'Planner Pro',
+    });
+    mocks.backend.subscriptionChanges.options.mockResolvedValue({
+      current: {
+        offerKey: 'planner_pro',
+        paidThroughAt,
+        cancellationAt: paidThroughAt,
+        failure: false,
+        scheduled: true,
+        processing: false,
+        quantities: [{ itemKey: 'plan', quantity: 1 }],
+      },
+      offers: [],
+    });
+    mount();
+    expect(await screen.findByText('Planner Pro')).toBeTruthy();
+    expect((await screen.findByRole('status')).textContent).toContain(
+      'Renewal canceled. Your subscription ends',
+    );
+    expect(
+      screen.queryByText(/change is scheduled for your next renewal/u),
+    ).toBeNull();
+  });
+
+  it('shows the verified offer without taking a checkout return parameter as confirmation', async () => {
+    const router = mount('/settings?checkout=success&offer=studio');
+    expect(await screen.findByText('Free')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe(
+      'Your current offer and usage are shown below.',
+    );
+    expect(router.state.location.search).toBe('');
+    expect(mocks.backend.beginPurchase).not.toHaveBeenCalled();
+  });
+
   it.each([false, true])(
     'uses the same checkout with development controls=%s',
     async (development) => {

@@ -9,6 +9,39 @@ applicable. The implementation covers a project-scoped Event Pass, monthly
 subscriptions, funded contiguous renewals, verified cancellation readback,
 source-based product rights and scoped AI holds.
 
+## December 4 Live candidate
+
+The current branch prepares Live through the shared BFF checkout. The first
+customer quote admits an authenticated workspace Owner, reads the billing
+country and postal code when required, verifies the Paddle customer and
+address, then pins the exact terms. A checkout attempt preserves the Free
+opening balance and consumed usage. Paddle callbacks and status readback use the
+same mode-scoped order, payment and benefit checks. The production auth build
+without a client token continues to serve the no-charge preview.
+
+Local evidence used synthetic identities and intercepted provider responses.
+The desktop and phone browser runs opened the bound Live transaction in the
+built payment screen. The advanced-clock tests exercised Sandbox and Live
+signed callbacks for a failed renewal, retry and redelivery. The forged route
+or wrong-secret callback was denied before provider readback. The Live Event
+Pass test applied one source grant to the selected project after duplicate
+delivery. The stop-renewal test verifies an ambiguous provider response never
+dispatches twice and preserves access through the paid date. The signed
+first-quote test also proved that an invalid offer does not contact Paddle and
+that a rejected provider quote does not activate the workspace's billing.
+
+Repository formatting, lint, dependency boundaries, type checking, unit and
+integration suites, builds, production bundle assertions, secret scanning and
+local Playwright suites passed. The Live-token build was checked with a
+synthetic client token.
+
+Live provider credentials, activation, real payment and deployed smoke tests
+were outside this preparation. The retained Sandbox renewal fixture is still
+due January 3 at 20:28 UTC. Live discount configuration supports eligible
+one-time and first-bill promotions, plus in-app returning-account offers. The
+recurring promotion, optional cap and automated promotion email still have the
+gaps recorded in the [schema review](../../../../docs/architecture/261203-payments-development-schema-review.md#task-7-development-promotion-additions).
+
 ## Try the development journeys
 
 Use normal sign-in on the [TableCards development app](https://tablecards-dev.tofler.app).
@@ -150,12 +183,62 @@ provider lookup verification, and saved a funded premium design.
 | Card authentication | Paddle Sandbox opened its authentication challenge. Approving it completed collection and the selected project saved a premium design. |
 | Cancellation at period end | A dedicated Planner Pro subscription received a Sandbox provider cancellation scheduled at its paid-through date. BFF recorded the scheduled cancellation and cleared the future renewal with one original payment. The app retained Planner Pro and saved another premium design before cutoff. |
 
-The initial automatic-renewal fixture is waiting for its provider cycle.
+The retained synthetic monthly subscription was active in the December 4
+operator readback. Its paid-through date and next billing date match at
+2027-01-03 20:28 UTC. No renewal order exists yet. The initial automatic-renewal
+fixture is waiting for its provider cycle. Moving the provider date separately
+would no longer test renewal at the verified paid-through boundary.
 Scheduled execution at renewal, exact automatic renewal funding, recurring
 three-month promotions, and payment recovery authority still have separate
 proof obligations. The public and private promotion tests above use
 single-order or first-bill discounts. Provider-dependent cap shapes remain
 gated. The recorded browser journeys cover test-card entry.
+
+## Renewal rehearsal with an advanced clock
+
+The December 4 BFF integration test advances the application clock to the next
+monthly cutoff. It sends signed test events through the billing webhook and
+supplies local provider readback fixtures. The failure establishes a recovery
+deadline while the original AI allowance expires. A successful retry on the
+same provider transaction clears the failure and creates one renewal order,
+one collection and one funded allowance. Redelivery with another notification
+ID preserves all of those records. The test only makes mocked reads. The
+retained Sandbox subscription stays on its January 3 schedule.
+
+The rehearsal verifies BFF behavior before the billing date. Genuine Sandbox
+collection at the original monthly boundary and a native past-due recovery
+remain unobserved. [Executable rehearsal](../../../../platform/bff/service/convex/paymentCheckout.test.ts), [Paddle billing dates](https://developer.paddle.com/build/subscriptions/change-billing-dates/).
+
+## Signed Sandbox redelivery
+
+On December 4, Paddle replayed the delivered completion event for the synthetic
+Event Pass purchase to the existing development platform webhook. The replay
+kept the event ID and changed only the notification ID. The deployed receiver
+returned HTTP 409 because it compared the hash of the whole signed body. The
+scoped account readback still showed one fulfilled order, one collected payment
+with one allocation, and the same access revision.
+
+The fix keeps byte-exact signature verification and the first body hash as
+evidence. Duplicate delivery compares the retained event type, provider object
+and occurrence time. Valid redelivery returns the original receipt. A change to
+those facts still returns HTTP 409. The test exercises signed delivery through
+the HTTP route with and without a promo, and verifies that the accepted replay
+does not look up or settle the completed payment again.
+[Paddle redelivery contract](https://developer.paddle.com/api-reference/notifications/replay-notification/).
+
+After `pnpm check` and an independent Astra recheck passed, BFF development
+published `dev-payments-261204-a2371000ba7e`. Paddle redelivered the genuine
+event again and recorded HTTP 204. The original order, payment allocation and
+access revision matched the before snapshot. No new checkout or charge was
+started. The release includes the verified adjustment-case logic below and
+requires no schema change. Production and the frontend deployments were
+untouched.
+
+The local TableCards candidate also uses neutral return text and shows the
+workspace's verified current offer. Both desktop Chromium and phone WebKit
+completed the no-charge cancel and upgrade paths against the development
+services. The 144 TableCards web tests passed, including a direct visit with a
+legacy success parameter on a Free workspace.
 
 ## Refund approval and payment evidence
 
@@ -175,6 +258,45 @@ using `billingPayments:refreshPartialRefund`, which observes provider
 state without submitting another request. A signed adjustment webhook
 updates evidence only after a provider lookup. Refund and dispute events do
 not independently change product access.
+
+Verified provider-originated refunds, chargebacks and reversals open or update
+one internal support case per payment where Operator Work and the verified
+account contact are available. Each note records the verified provider status,
+adjustment reference and observation time. Evidence is retained even when a
+case cannot be opened. An exact match to an approved, dispatched refund is
+bound to its operator operation atomically. A provider reversal still reaches
+the case and updates that operation. Case creation runs no bot, customer email,
+refund, restriction or benefit action. Deterministic tests cover replay,
+out-of-order evidence, competing provider adjustment IDs, exact refund matching
+and cross-account denial. Actual Paddle dispute and reversal delivery are
+unverified.
+
+On the updated development service, a separate synthetic Event Pass fixture
+received one provider-originated Sandbox refund. Paddle delivered the genuine
+`adjustment.created` notification while the refund awaited approval. The
+operator readback showed a single linked case with internal notes, no draft or
+delivery, the same collected payment and the same access revision.
+The later provider approval reached that same case with an approved note. The
+case still had zero mail deliveries, the original payment and the same access
+revision.
+
+## Cancellation status readback
+
+Both development backends published `dev-cancellation-status-261204-8da98e2c9fee`
+after `pnpm check` passed. The Account candidate read the status from the
+development services. Desktop Chromium and phone WebKit each showed the verified
+cancellation date alongside the current Planner Pro access, including after
+reload. The provider-scheduled fixture still has exactly one collected payment.
+The focused lifecycle test proved that the paid period cuts off without
+failed-renewal grace on ordinary cancellation. Legacy clients receive the
+previous response shape. TableCards also accepts the existing recovery deadline
+field, so the authenticated renewal screen can display that deadline.
+
+The Account frontend was verified from the local candidate. The owner command
+to initiate cancellation remains open pending approval of the [optional
+subscription claim](../../../../docs/architecture/261203-payments-development-schema-review.md#proposed-owner-initiated-stop-renewal).
+The separate monthly renewal fixture was rechecked and remains active with zero
+renewal orders before January 3.
 
 ## Payment-method replacement
 
@@ -207,6 +329,11 @@ The compatibility suite passed 37 cases on its first pass and skipped the
 two opt-in live-AI cases. The desktop focus case and longer mobile team
 journey both passed on focused recheck after synchronizing keyboard input
 with route focus and giving the multi-user journey more time.
+
+The December 4 rerun passed all 39 hosted desktop and phone cases after the
+legacy checkout test clicked the visible Review action and checked the current
+offer. The two opt-in live-AI cases were skipped. The suite used the published
+frontends and the BFF development release during rollout.
 
 Both hosted development Convex services reported `24bf7ae` for the Admin,
 decline/retry and authentication browser checks. Repository validation passed

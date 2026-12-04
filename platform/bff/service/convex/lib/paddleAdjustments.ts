@@ -1,8 +1,9 @@
 import { z } from 'zod';
 
 import {
-  createPaddleSandboxRequest,
-  PADDLE_SANDBOX_API_KEY,
+  createPaddleRequest,
+  paddleApiSettings,
+  type PaddleMode,
 } from './paddleTransport';
 
 const transactionId = z.string().regex(/^txn_[a-z0-9]{26}$/u);
@@ -49,11 +50,14 @@ const pagination = z.object({
 export type PaddleAdjustment = z.output<typeof adjustment>;
 export type RefundTransaction = z.output<typeof transaction>;
 
-export function paddleAdjustments(fetcher?: typeof fetch) {
-  const request = createPaddleSandboxRequest(
-    process.env[PADDLE_SANDBOX_API_KEY],
+export function paddleAdjustments(
+  fetcher?: typeof fetch,
+  mode: PaddleMode = 'sandbox',
+) {
+  const request = createPaddleRequest({
+    ...paddleApiSettings(mode, process.env),
     fetcher,
-  );
+  });
   return {
     getTransaction(id: string) {
       return request(

@@ -1,3 +1,4 @@
+import { accountBilling } from './paymentConfiguration';
 import { queryMemberships } from './membershipStorage';
 import { MAX_ACCOUNT_SEAT_LIMIT } from '@bff/contracts';
 import type { Doc, Id } from '../_generated/dataModel';
@@ -58,8 +59,7 @@ async function accountFor(
   if (
     !account ||
     account.environmentId !== scope.environmentId ||
-    !account.sandboxBilling ||
-    account.sandboxBilling.contextKey !== scope.contextKey
+    accountBilling(account)?.contextKey !== scope.contextKey
   ) {
     return fail('FORBIDDEN', 'The billing account context is unavailable');
   }
@@ -218,14 +218,17 @@ async function advanceRevision(
   now: number,
 ) {
   const account = await accountFor(ctx, scope);
-  const billing = account.sandboxBilling!;
-  await ctx.db.patch(account._id, {
-    sandboxBilling: {
-      ...billing,
-      accessRevision: integer(billing.accessRevision + 1, 'access revision'),
-      updatedAt: now,
-    },
-  });
+  const billing = accountBilling(account)!;
+  const revision = {
+    accessRevision: integer(billing.accessRevision + 1, 'access revision'),
+    updatedAt: now,
+  };
+  await ctx.db.patch(
+    account._id,
+    billing.contextKey === 'live'
+      ? { liveBilling: { ...billing, ...revision } }
+      : { sandboxBilling: { ...billing, ...revision } },
+  );
 }
 
 /** Rebuilds one exact scope; callers must not use this projection to spend units. */
@@ -282,7 +285,7 @@ export async function rebuildBenefitSummary(
     contextKey: args.contextKey,
     scope: args.scope,
     scopeKey,
-    sourceRevision: account.sandboxBilling!.accessRevision,
+    sourceRevision: accountBilling(account)!.accessRevision,
     asOf: args.now,
     validBefore: boundaries.length ? Math.min(...boundaries) : undefined,
     totals: [...totals.values()].sort((a, b) =>

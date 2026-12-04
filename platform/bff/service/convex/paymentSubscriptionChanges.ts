@@ -21,11 +21,16 @@ import {
 } from './paymentOrders';
 import { fail } from './lib/errors';
 import {
+  cancellationPending,
   failedCurrentRenewal,
   verifiedGraceDeadline,
 } from './lib/paymentGrace';
 import { grantSubscriptionChangeBenefits } from './lib/paymentBenefits';
-import { samePaymentProvider } from './lib/paymentConfiguration';
+import {
+  accountBilling,
+  paymentConnection,
+  samePaymentProvider,
+} from './lib/paymentConfiguration';
 import { matchesQuotedMoney } from './lib/paymentEvidence';
 import {
   acceptedOfferItem,
@@ -92,9 +97,11 @@ function connectionMatches(
   subscription: Subscription,
   context: ResolvedAccountContext,
 ) {
-  const binding = context.account.sandboxBilling?.providerBinding;
+  const billing = accountBilling(context.account);
+  const binding = billing?.providerBinding;
   return (
     !!binding &&
+    billing.contextKey === subscription.contextKey &&
     samePaymentProvider(binding.provider, subscription.binding.provider) &&
     binding.customerId === subscription.binding.customerId &&
     binding.addressId === subscription.binding.addressId
@@ -123,6 +130,7 @@ function stillEditable(subscription: Subscription, now: number) {
   return (
     subscription.state === 'active' &&
     !subscription.activeChangeOrderId &&
+    !cancellationPending(subscription) &&
     !subscription.renewalFailure &&
     subscription.cancellationAt === undefined &&
     subscription.nextBillingAt === subscription.paidThroughAt &&
@@ -141,7 +149,7 @@ async function currentSubscription(
       q
         .eq('environmentId', context.environment._id)
         .eq('accountId', context.account._id)
-        .eq('contextKey', 'sandbox')
+        .eq('contextKey', paymentConnection(context.environment.key).mode)
         .eq('state', 'active'),
     )
     .unique();
@@ -157,14 +165,35 @@ async function currentSubscription(
   return subscription;
 }
 
+function canStopRenewal(subscription: Subscription, now: number) {
+  const replacement = subscription.paymentMethodReplacement?.state;
+  return (
+    stillEditable(subscription, now) &&
+    replacement !== 'dispatching' &&
+    replacement !== 'bound' &&
+    replacement !== 'unknown'
+  );
+}
+
 export const options = internalQuery({
-  args: contextArgs,
+  args: {
+    ...contextArgs,
+    includeCancellation: v.optional(v.boolean()),
+    includeCancellationControls: v.optional(v.boolean()),
+  },
   returns: v.object({
     current: v.union(
       v.null(),
       v.object({
         offerKey: v.string(),
         paidThroughAt: v.number(),
+        cancellationAt: v.optional(v.number()),
+        cancellation: v.optional(
+          v.object({
+            subscriptionId: v.string(),
+            state: v.union(v.literal('available'), v.literal('pending')),
+          }),
+        ),
         failure: v.boolean(),
         recoveryUntil: v.optional(v.number()),
         scheduled: v.boolean(),
@@ -197,7 +226,7 @@ export const options = internalQuery({
         q
           .eq('environmentId', context.environment._id)
           .eq('accountId', context.account._id)
-          .eq('contextKey', 'sandbox')
+          .eq('contextKey', paymentConnection(context.environment.key).mode)
           .eq('state', 'active'),
       )
       .unique();
@@ -211,10 +240,17 @@ export const options = internalQuery({
       effectiveOffer.environmentId !== subscription.environmentId
     )
       return fail('CONFLICT', 'Subscription configuration is unavailable');
-    const available =
-      stillEditable(subscription, args.now) &&
-      context.account.sandboxBilling?.lane === 'active' &&
-      context.user.isTestUser;
+    const activeBilling =
+      accountBilling(context.account)?.lane === 'active' &&
+      (subscription.binding.provider.mode === 'sandbox'
+        ? context.user.isTestUser === true
+        : context.user.isTestUser !== true);
+    const available = activeBilling && stillEditable(subscription, args.now);
+    const stopRenewal = cancellationPending(subscription)
+      ? ('pending' as const)
+      : canStopRenewal(subscription, args.now)
+        ? ('available' as const)
+        : null;
     const candidates = available
       ? await ctx.db
           .query('offerConfigs')
@@ -229,6 +265,19 @@ export const options = internalQuery({
       current: {
         offerKey: effectiveOffer.offerKey,
         paidThroughAt: subscription.paidThroughAt,
+        // Older SDKs strictly validate the response without this field.
+        ...(args.includeCancellation &&
+        subscription.cancellationAt !== undefined
+          ? { cancellationAt: subscription.cancellationAt }
+          : {}),
+        ...(args.includeCancellationControls && activeBilling && stopRenewal
+          ? {
+              cancellation: {
+                subscriptionId: subscription.publicId,
+                state: stopRenewal,
+              },
+            }
+          : {}),
         failure: failedCurrentRenewal(subscription) !== undefined,
         recoveryUntil: verifiedGraceDeadline(subscription),
         scheduled: subscription.scheduledChangeOrderId !== undefined,
@@ -260,6 +309,149 @@ export const options = internalQuery({
   },
 });
 
+export const claimStopRenewal = internalMutation({
+  args: {
+    ...contextArgs,
+    subscriptionPublicId: v.string(),
+    expectedPaidThroughAt: v.number(),
+    requestKey: v.string(),
+  },
+  returns: v.union(
+    v.object({ kind: v.literal('confirmed'), cancellationAt: v.number() }),
+    v.object({ kind: v.literal('rejected') }),
+    v.object({
+      kind: v.union(v.literal('dispatch'), v.literal('lookup')),
+      subscription: subscriptionDoc,
+      requestKey: v.string(),
+    }),
+  ),
+  handler: async (ctx, args) => {
+    const context = await owner(ctx, args);
+    const subscription = await ctx.db
+      .query('accountSubscriptions')
+      .withIndex('by_environment_account_context_state', (q) =>
+        q
+          .eq('environmentId', context.environment._id)
+          .eq('accountId', context.account._id)
+          .eq('contextKey', paymentConnection(context.environment.key).mode)
+          .eq('state', 'active'),
+      )
+      .unique();
+    if (
+      !subscription ||
+      !connectionMatches(subscription, context) ||
+      subscription.publicId !== args.subscriptionPublicId ||
+      subscription.paidThroughAt !== args.expectedPaidThroughAt
+    )
+      return fail('CONFLICT', 'The subscription or paid period changed');
+    if (subscription.cancellationAt === args.expectedPaidThroughAt)
+      return {
+        kind: 'confirmed' as const,
+        cancellationAt: subscription.cancellationAt,
+      };
+    const prior = subscription.cancellationClaim;
+    if (prior && cancellationPending(subscription)) {
+      if (prior.expectedPaidThroughAt !== args.expectedPaidThroughAt)
+        return fail('CONFLICT', 'Another cancellation needs verification');
+      return {
+        kind: 'lookup' as const,
+        subscription,
+        requestKey: prior.requestKey,
+      };
+    }
+    if (prior?.requestKey === args.requestKey)
+      return { kind: 'rejected' as const };
+    if (!canStopRenewal(subscription, args.now))
+      return fail(
+        'CONFLICT',
+        'The subscription cannot be canceled in its current state',
+      );
+    await ctx.db.patch(subscription._id, {
+      cancellationClaim: {
+        requestKey: args.requestKey,
+        requesterUserId: context.user._id,
+        expectedPaidThroughAt: args.expectedPaidThroughAt,
+        requestedAt: args.now,
+        state: 'dispatching',
+      },
+      updatedAt: args.now,
+    });
+    return {
+      kind: 'dispatch' as const,
+      subscription,
+      requestKey: args.requestKey,
+    };
+  },
+});
+
+export const resolveStopRenewal = internalMutation({
+  args: {
+    subscriptionId: v.id('accountSubscriptions'),
+    requestKey: v.string(),
+    now: v.number(),
+    result: v.union(
+      v.object({ state: v.literal('pending') }),
+      v.object({ state: v.literal('rejected') }),
+      v.object({
+        state: v.literal('confirmed'),
+        cancellationAt: v.number(),
+        providerUpdatedAt: v.number(),
+      }),
+    ),
+  },
+  returns: v.union(
+    v.object({ state: v.literal('pending') }),
+    v.object({ state: v.literal('rejected') }),
+    v.object({ state: v.literal('confirmed'), cancellationAt: v.number() }),
+  ),
+  handler: async (ctx, { subscriptionId, requestKey, now, result }) => {
+    const subscription = await ctx.db.get(subscriptionId);
+    const claim = subscription?.cancellationClaim;
+    if (!subscription || !claim || claim.requestKey !== requestKey)
+      return { state: 'pending' as const };
+    if (
+      claim.state === 'confirmed' &&
+      subscription.cancellationAt === claim.expectedPaidThroughAt
+    )
+      return {
+        state: 'confirmed' as const,
+        cancellationAt: subscription.cancellationAt,
+      };
+    if (claim.state === 'rejected') return { state: 'rejected' as const };
+    if (
+      result.state === 'confirmed' &&
+      result.cancellationAt === claim.expectedPaidThroughAt &&
+      subscription.paidThroughAt === result.cancellationAt &&
+      result.providerUpdatedAt >=
+        (subscription.lifecycleObservedAt ?? subscription.providerOccurredAt)
+    ) {
+      await ctx.db.patch(subscriptionId, {
+        cancellationAt: result.cancellationAt,
+        cancellationClaim: { ...claim, state: 'confirmed' },
+        lifecycleObservedAt: result.providerUpdatedAt,
+        nextBillingAt: undefined,
+        updatedAt: now,
+      });
+      return {
+        state: 'confirmed' as const,
+        cancellationAt: result.cancellationAt,
+      };
+    }
+    if (result.state === 'rejected') {
+      await ctx.db.patch(subscriptionId, {
+        cancellationClaim: { ...claim, state: 'rejected' },
+        updatedAt: now,
+      });
+      return { state: 'rejected' as const };
+    }
+    await ctx.db.patch(subscriptionId, {
+      cancellationClaim: { ...claim, state: 'unknown' },
+      updatedAt: now,
+    });
+    return { state: 'pending' as const };
+  },
+});
+
 export const recoveryTarget = internalQuery({
   args: contextArgs,
   returns: v.union(v.null(), subscriptionDoc),
@@ -271,7 +463,7 @@ export const recoveryTarget = internalQuery({
         q
           .eq('environmentId', context.environment._id)
           .eq('accountId', context.account._id)
-          .eq('contextKey', 'sandbox')
+          .eq('contextKey', paymentConnection(context.environment.key).mode)
           .eq('state', 'active'),
       )
       .unique();
@@ -342,14 +534,14 @@ export const authorizedRecoveryTarget = internalQuery({
     )
       return null;
     const context = { account, environment, user, membership };
-    await requireSandboxOwner(ctx, context, false);
+    const binding = await requireSandboxOwner(ctx, context, false);
     const subscription = await ctx.db
       .query('accountSubscriptions')
       .withIndex('by_environment_account_context_state', (q) =>
         q
           .eq('environmentId', environment._id)
           .eq('accountId', account._id)
-          .eq('contextKey', 'sandbox')
+          .eq('contextKey', binding.provider.mode)
           .eq('state', 'active'),
       )
       .unique();
@@ -575,7 +767,7 @@ export const saveQuote = internalMutation({
     await ctx.db.insert('accountOrders', {
       environmentId: context.environment._id,
       accountId: context.account._id,
-      contextKey: 'sandbox',
+      contextKey: prepared.subscription.contextKey,
       publicId: args.orderPublicId,
       ownerUserId: context.user._id,
       kind: 'subscription_change',
@@ -626,7 +818,7 @@ async function orderForOwner(
     !order.subscriptionChange ||
     order.accountId !== context.account._id ||
     order.ownerUserId !== context.user._id ||
-    order.contextKey !== 'sandbox'
+    order.contextKey !== accountBilling(context.account)?.contextKey
   )
     return fail('NOT_FOUND', 'The subscription change was not found');
   const subscription = await ctx.db.get(order.subscriptionId);
@@ -634,6 +826,7 @@ async function orderForOwner(
     !subscription ||
     subscription.accountId !== order.accountId ||
     subscription.environmentId !== order.environmentId ||
+    subscription.contextKey !== order.contextKey ||
     !connectionMatches(subscription, context)
   )
     return fail('NOT_FOUND', 'The subscription change was not found');
@@ -777,7 +970,8 @@ export const loadDispatch = internalQuery({
     if (
       !subscription ||
       subscription.accountId !== order.accountId ||
-      subscription.environmentId !== order.environmentId
+      subscription.environmentId !== order.environmentId ||
+      subscription.contextKey !== order.contextKey
     )
       return null;
     return { order, subscription };
@@ -902,12 +1096,18 @@ export const claimScheduled = internalMutation({
       ctx.db.get(order.accountId),
       ctx.db.get(order.ownerUserId),
     ]);
+    const billing = account && accountBilling(account);
     if (
       !subscription ||
       !account ||
-      !user?.isTestUser ||
+      !user ||
+      (order.contextKey === 'sandbox'
+        ? user.isTestUser !== true
+        : user.isTestUser === true) ||
       account.ownerUserId !== user._id ||
-      account.sandboxBilling?.lane !== 'active' ||
+      billing?.lane !== 'active' ||
+      billing.contextKey !== order.contextKey ||
+      subscription.contextKey !== order.contextKey ||
       subscription.scheduledChangeOrderId !== order._id ||
       subscription.paidThroughAt !== change.renewalAt
     )

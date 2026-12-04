@@ -7,7 +7,7 @@ import { ContactPage, SupportSurveyPage, TableCardsHelpRoot } from './help';
 
 function RouteError() {
   return (
-    <main className="route-state">
+    <main className="route-state" id="public-content" tabIndex={-1}>
       <p className="eyebrow">TableCards</p>
       <h1>This page is unavailable.</h1>
       <p>The address may be outdated, or the page could not be loaded.</p>
@@ -35,6 +35,7 @@ export const tableCardsRouter = createBrowserRouter([
             path: 'invite/:invitationToken',
             lazy: () => import('./pages/invitation-page'),
           },
+          { path: '*', element: <RouteError /> },
         ],
       },
       {

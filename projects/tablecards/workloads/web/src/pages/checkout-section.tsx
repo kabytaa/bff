@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 
 import {
   billingPromotionInputSchema,
+  billingLocationSchema,
+  billingCountryCodes,
+  billingPostalCodeRequired,
   type BillingPromotionInput,
 } from '@bff/contracts';
 
@@ -21,6 +24,11 @@ const purchaseOffers = [
   ['studio', OFFER_CATALOG.studio.name],
   ['ai_credit_pack', 'AI credit pack'],
 ] as const satisfies readonly (readonly [PurchasableOffer, string])[];
+
+const regionNames = new Intl.DisplayNames(['en'], { type: 'region' });
+const countryOptions = billingCountryCodes
+  .map((code) => ({ code, name: regionNames.of(code) ?? code }))
+  .sort((a, b) => a.name.localeCompare(b.name, 'en'));
 
 export function isPurchasableOffer(
   value: string | null,
@@ -42,6 +50,8 @@ export function CheckoutSection({
   readonly linkedPromotion?: BillingPromotionInput;
 }) {
   const [projectId, setProjectId] = useState('');
+  const [billingCountry, setBillingCountry] = useState('');
+  const [billingPostalCode, setBillingPostalCode] = useState('');
   const [selectedOffer, setSelectedOffer] = useState(requestedOffer);
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -66,7 +76,12 @@ export function CheckoutSection({
   const selectedProject = activeProjects.find(
     (project) => project.id === projectId,
   );
-  const { personalOffer, promotionsAvailable, projectScopedOffers } = options;
+  const {
+    personalOffer,
+    promotionsAvailable,
+    projectScopedOffers,
+    billingLocationRequired,
+  } = options;
   const eligible = purchaseOffers.filter(
     ([offer]) =>
       options.offers?.includes(offer) &&
@@ -125,13 +140,32 @@ export function CheckoutSection({
       setError('Enter a valid promo code to review the offer.');
       return;
     }
+    const location = billingLocationSchema.optional().safeParse(
+      billingLocationRequired
+        ? {
+            country: billingCountry,
+            ...(billingPostalCode.trim()
+              ? { postalCode: billingPostalCode }
+              : {}),
+          }
+        : undefined,
+    );
+    if (!location.success) {
+      setError('Check your billing country and postal code.');
+      return;
+    }
     checkoutStarted.current = true;
     setError(null);
     setOpening(true);
     try {
       const offerKey = chosen[0];
       const projectId = projectRequired ? selectedProject?.id : undefined;
-      const details = JSON.stringify([offerKey, projectId, parsed.data]);
+      const details = JSON.stringify([
+        offerKey,
+        projectId,
+        parsed.data,
+        location.data,
+      ]);
       if (attempt.current?.details !== details)
         attempt.current = { details, key: crypto.randomUUID() };
       const { checkoutUrl } = await backend.beginPurchase({
@@ -139,6 +173,7 @@ export function CheckoutSection({
         idempotencyKey: attempt.current.key,
         ...(projectId ? { projectId } : {}),
         ...(parsed.data ? { promotion: parsed.data } : {}),
+        ...(location.data ? { billingLocation: location.data } : {}),
       });
       if (!signal.aborted) window.location.assign(checkoutUrl);
     } catch (caught) {
@@ -247,6 +282,36 @@ export function CheckoutSection({
             {activeProjects.length === 0 ? (
               <p>Save a project to use Event Pass.</p>
             ) : null}
+          </>
+        ) : null}
+        {billingLocationRequired ? (
+          <>
+            <label htmlFor="checkout-billing-country">Billing country</label>
+            <select
+              id="checkout-billing-country"
+              value={billingCountry}
+              autoComplete="billing country"
+              required
+              disabled={opening}
+              onChange={(event) => setBillingCountry(event.target.value)}
+            >
+              <option value="">Select a country</option>
+              {countryOptions.map(({ code, name }) => (
+                <option key={code} value={code}>
+                  {name}
+                </option>
+              ))}
+            </select>
+            <label htmlFor="checkout-billing-postal">Billing postal code</label>
+            <input
+              id="checkout-billing-postal"
+              value={billingPostalCode}
+              autoComplete="billing postal-code"
+              maxLength={20}
+              required={billingPostalCodeRequired(billingCountry)}
+              disabled={opening}
+              onChange={(event) => setBillingPostalCode(event.target.value)}
+            />
           </>
         ) : null}
         {promotionsAvailable ? (

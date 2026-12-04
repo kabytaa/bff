@@ -1,3 +1,4 @@
+import { accountBilling, configuredPaymentMode } from './paymentConfiguration';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { findAccessGrant } from '../productAccess';
@@ -11,11 +12,20 @@ export type PromotionSelection = {
   value: string;
 };
 type ReadCtx = QueryCtx | MutationCtx;
-type PromotionAccount = Pick<Doc<'accounts'>, '_id' | 'environmentId'>;
+type PromotionAccount = Pick<
+  Doc<'accounts'>,
+  '_id' | 'environmentId' | 'liveBilling' | 'sandboxBilling'
+>;
 type PromotionOffer = Pick<
   Doc<'offerConfigs'>,
   'offerKey' | 'cadence' | 'currency'
 >;
+
+function promotionContext(account: PromotionAccount) {
+  return (
+    accountBilling(account)?.contextKey ?? configuredPaymentMode() ?? 'sandbox'
+  );
+}
 
 export function activeReturningPromotion(
   ctx: ReadCtx,
@@ -43,7 +53,7 @@ async function accountPromotionClaim(
       q
         .eq('environmentId', account.environmentId)
         .eq('accountId', account._id)
-        .eq('contextKey', 'sandbox')
+        .eq('contextKey', promotionContext(account))
         .eq('discountKey', discountKey),
     )
     .unique();
@@ -102,19 +112,20 @@ export async function issueReturningPromotion(
 
   const validBefore = Math.min(config.validBefore, now + rule.claimDays * DAY);
   const due = validBefore - (rule.reminderLeadHours ?? 24) * HOUR;
-  const reminderDueAt = due > now ? due : undefined;
+  const mode = promotionContext(account);
+  const reminderDueAt = mode === 'sandbox' && due > now ? due : undefined;
   const authorizationId = await ctx.db.insert(
     'accountCommercialAuthorizations',
     {
       environmentId: account.environmentId,
       accountId: account._id,
-      contextKey: 'sandbox',
+      contextKey: mode,
       discountConfigId: config._id,
       discountKey: config.discountKey,
       recipientUserId: userId,
       issuedAt: now,
       validBefore,
-      delivery: 'fixture_capture',
+      delivery: mode === 'sandbox' ? 'fixture_capture' : 'in_app',
       ...(reminderDueAt ? { reminderDueAt } : {}),
     },
   );
@@ -194,7 +205,7 @@ export async function accountHasPaid(ctx: ReadCtx, account: PromotionAccount) {
         q
           .eq('environmentId', account.environmentId)
           .eq('accountId', account._id)
-          .eq('contextKey', 'sandbox')
+          .eq('contextKey', promotionContext(account))
           .eq('state', 'collected'),
       )
       .first(),
@@ -230,7 +241,7 @@ async function assertPromotionEligible(
     if (
       authorization.environmentId !== account.environmentId ||
       authorization.accountId !== account._id ||
-      authorization.contextKey !== 'sandbox' ||
+      authorization.contextKey !== promotionContext(account) ||
       authorization.recipientUserId !== userId ||
       authorization.discountConfigId !== config._id ||
       now >= authorization.validBefore
@@ -259,7 +270,7 @@ async function assertPromotionEligible(
           q
             .eq('environmentId', account.environmentId)
             .eq('accountId', account._id)
-            .eq('contextKey', 'sandbox')
+            .eq('contextKey', promotionContext(account))
             .eq('discountKey', config.discountKey)
             .eq('state', state),
         )
@@ -272,7 +283,7 @@ async function assertPromotionEligible(
           .withIndex('by_environment_discount_state', (q) =>
             q
               .eq('environmentId', account.environmentId)
-              .eq('contextKey', 'sandbox')
+              .eq('contextKey', promotionContext(account))
               .eq('discountKey', config.discountKey)
               .eq('state', state),
           )
@@ -316,7 +327,7 @@ export async function resolveOrderPromotion(
               q
                 .eq('environmentId', account.environmentId)
                 .eq('accountId', account._id)
-                .eq('contextKey', 'sandbox')
+                .eq('contextKey', promotionContext(account))
                 .eq('discountKey', selection.value),
             )
             .unique()
@@ -395,14 +406,14 @@ export async function visibleAccountPromotion(
       q
         .eq('environmentId', account.environmentId)
         .eq('accountId', account._id)
-        .eq('contextKey', 'sandbox'),
+        .eq('contextKey', promotionContext(account)),
     )
     .take(4);
   for (const authorization of authorizations) {
     const config = await ctx.db.get(authorization.discountConfigId);
     if (
       !config ||
-      authorization.delivery !== 'fixture_capture' ||
+      authorization.delivery === 'operator' ||
       authorization.recipientUserId !== userId ||
       authorization.validBefore <= now
     )

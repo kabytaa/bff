@@ -1,4 +1,4 @@
-import { v } from 'convex/values';
+import { v, type Infer } from 'convex/values';
 
 import { internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
@@ -8,11 +8,13 @@ import {
   internalQuery,
   mutation,
   type ActionCtx,
+  type MutationCtx,
   type QueryCtx,
 } from './_generated/server';
 import { requireOperator } from './lib/authorization';
-import { randomPublicIdentifier } from './lib/customerCrypto';
+import { randomPublicIdentifier, sha256Base64Url } from './lib/customerCrypto';
 import { fail } from './lib/errors';
+import { appendEntry, systemActor } from './lib/operationsCore';
 import { providerAdjustmentEvidence } from './lib/paymentAdjustmentSchema';
 import {
   paddleAdjustments,
@@ -22,9 +24,9 @@ import {
   type PaddleAdjustment,
 } from './lib/paddleAdjustments';
 import {
+  activePaymentConnection,
+  paymentEnvironmentKey,
   samePaymentProvider,
-  sandboxConnection,
-  sandboxEnvironmentKey,
 } from './lib/paymentConfiguration';
 
 const approvalLifetime = 15 * 60_000;
@@ -32,12 +34,13 @@ const maxAdjustments = 25;
 const openStates = ['dispatching', 'unknown', 'pending_approval'];
 
 async function environment(ctx: QueryCtx) {
-  const provider = sandboxConnection(sandboxEnvironmentKey);
+  const provider = activePaymentConnection();
+  const environmentKey = paymentEnvironmentKey(provider.mode);
   const business = await ctx.db
     .query('businessEnvironments')
-    .withIndex('by_key', (q) => q.eq('key', sandboxEnvironmentKey))
+    .withIndex('by_key', (q) => q.eq('key', environmentKey))
     .unique();
-  if (!business) return fail('NOT_FOUND', 'Sandbox environment is unavailable');
+  if (!business) return fail('NOT_FOUND', 'Billing environment is unavailable');
   return { provider, environmentId: business._id };
 }
 
@@ -59,7 +62,7 @@ async function operationAndPayment(ctx: QueryCtx, publicId: string) {
     payment.state !== 'collected' ||
     !samePaymentProvider(payment.binding.provider, provider)
   )
-    return fail('NOT_FOUND', 'The Sandbox refund operation was not found');
+    return fail('NOT_FOUND', 'The refund operation was not found');
   return { operation, payment };
 }
 
@@ -130,7 +133,7 @@ export const proposePartialRefund = mutation({
       payment.money.currency !== currency ||
       amountMinor >= payment.money.totalMinor
     )
-      return fail('NOT_FOUND', 'No matching refundable Sandbox payment');
+      return fail('NOT_FOUND', 'No matching refundable payment');
     if (args.conversationId) {
       const conversation = await ctx.db.get(args.conversationId);
       if (
@@ -148,7 +151,7 @@ export const proposePartialRefund = mutation({
       publicId,
       environmentId,
       accountId: account._id,
-      contextKey: 'sandbox',
+      contextKey: payment.contextKey,
       conversationId: args.conversationId,
       paymentId: payment._id,
       kind: 'partial_refund',
@@ -237,55 +240,78 @@ const observation = v.object({
   observedAt: v.optional(v.number()),
 });
 
+async function recordRefundObservation(
+  ctx: MutationCtx,
+  operation: Doc<'accountOperations'>,
+  payment: Doc<'accountPayments'>,
+  next: Infer<typeof observation>,
+  now: number,
+) {
+  const adjustments = payment.adjustments ?? [];
+  const current = adjustments.find(
+    (item) => item.operationId === operation._id,
+  );
+  if (!current) return fail('CONFLICT', 'The refund was never dispatched');
+  if (
+    (current.providerAdjustmentId &&
+      current.providerAdjustmentId !== next.providerAdjustmentId) ||
+    (current.observedAt !== undefined &&
+      (next.observedAt ?? 0) <= current.observedAt) ||
+    adjustments.some(
+      (item) =>
+        item.operationId !== current.operationId &&
+        next.providerAdjustmentId !== undefined &&
+        item.providerAdjustmentId === next.providerAdjustmentId,
+    )
+  )
+    return { state: operation.state };
+  if (
+    (current.state === 'approved' && next.state !== 'reversed') ||
+    current.state === 'reversed' ||
+    current.state === 'rejected'
+  )
+    return { state: operation.state };
+  const state: Doc<'accountOperations'>['state'] =
+    next.state === 'approved'
+      ? 'succeeded'
+      : next.state === 'rejected' || next.state === 'reversed'
+        ? 'failed'
+        : next.state === 'unknown'
+          ? 'review'
+          : 'in_progress';
+  await ctx.db.patch(payment._id, {
+    adjustments: adjustments.map((item) =>
+      item.operationId === operation._id ? { ...item, ...next } : item,
+    ),
+    updatedAt: now,
+  });
+  await ctx.db.patch(operation._id, { state, updatedAt: now });
+  return { state };
+}
+
 export const recordAdjustment = internalMutation({
   args: { operationId: v.string(), observation },
+  returns: v.object({
+    state: v.union(
+      v.literal('proposed'),
+      v.literal('in_progress'),
+      v.literal('review'),
+      v.literal('succeeded'),
+      v.literal('failed'),
+    ),
+  }),
   handler: async (ctx, args) => {
     const { operation, payment } = await operationAndPayment(
       ctx,
       args.operationId,
     );
-    const adjustments = payment.adjustments ?? [];
-    const current = adjustments.find(
-      (item) => item.operationId === operation._id,
+    return await recordRefundObservation(
+      ctx,
+      operation,
+      payment,
+      args.observation,
+      Date.now(),
     );
-    const next = args.observation;
-    if (!current) return fail('CONFLICT', 'The refund was never dispatched');
-    if (
-      (current.providerAdjustmentId &&
-        current.providerAdjustmentId !== next.providerAdjustmentId) ||
-      (current.observedAt !== undefined &&
-        (next.observedAt ?? 0) <= current.observedAt) ||
-      adjustments.some(
-        (item) =>
-          item.operationId !== current.operationId &&
-          next.providerAdjustmentId !== undefined &&
-          item.providerAdjustmentId === next.providerAdjustmentId,
-      )
-    )
-      return { state: operation.state };
-    if (
-      (current.state === 'approved' && next.state !== 'reversed') ||
-      current.state === 'reversed' ||
-      current.state === 'rejected'
-    )
-      return { state: operation.state };
-    const now = Date.now();
-    const state: Doc<'accountOperations'>['state'] =
-      next.state === 'approved'
-        ? 'succeeded'
-        : next.state === 'rejected' || next.state === 'reversed'
-          ? 'failed'
-          : next.state === 'unknown'
-            ? 'review'
-            : 'in_progress';
-    await ctx.db.patch(payment._id, {
-      adjustments: adjustments.map((item) =>
-        item.operationId === operation._id ? { ...item, ...next } : item,
-      ),
-      updatedAt: now,
-    });
-    await ctx.db.patch(operation._id, { state, updatedAt: now });
-    return { state };
   },
 });
 
@@ -295,7 +321,9 @@ export const loadAdjustment = internalQuery({
     await operationAndPayment(ctx, operationId),
 });
 
-function reconciliationReason(operation: Doc<'accountOperations'>) {
+function reconciliationReason(
+  operation: Pick<Doc<'accountOperations'>, 'publicId'>,
+) {
   return `TableCards operator refund ${operation.publicId}`;
 }
 
@@ -343,7 +371,7 @@ export const approveAndDispatchPartialRefund = action({
     args,
   ): Promise<{ state: Doc<'accountOperations'>['state'] }> => {
     const actor = await requireOperator(ctx);
-    const client = paddleAdjustments();
+    const client = paddleAdjustments(undefined, activePaymentConnection().mode);
     const { operation, payment } = await ctx.runMutation(
       internal.billingPayments.claimPartialRefund,
       { ...args, actor: actor.tokenIdentifier },
@@ -426,9 +454,10 @@ export const refreshPartialRefund = action({
       (item) => item.operationId === operation._id,
     );
     if (!current) return { state: operation.state };
-    const result = await paddleAdjustments().list(
-      payment.providerTransactionId,
-    );
+    const result = await paddleAdjustments(
+      undefined,
+      payment.binding.provider.mode,
+    ).list(payment.providerTransactionId);
     if (!result.ok) return { state: operation.state };
     const matching = result.data.filter(
       (entry) =>
@@ -441,14 +470,119 @@ export const refreshPartialRefund = action({
   },
 });
 
+const adjustmentLabels = new Map([
+  ['refund', 'Refund'],
+  ['chargeback', 'Chargeback'],
+  ['chargeback_reverse', 'Chargeback reversal'],
+  ['chargeback_warning', 'Chargeback warning'],
+  ['chargeback_warning_reverse', 'Chargeback warning reversal'],
+  ['credit_reverse', 'Credit reversal'],
+]);
+
+type AdjustmentEvidence = NonNullable<
+  Doc<'accountPayments'>['adjustmentEvidence']
+>[number];
+
+async function updateAdjustmentCase(
+  ctx: MutationCtx,
+  payment: Doc<'accountPayments'>,
+  evidence: AdjustmentEvidence,
+  now: number,
+) {
+  const label = adjustmentLabels.get(evidence.action);
+  if (!label) return;
+  // One payment can have multiple provider adjustment IDs, including reversals.
+  const publicId = `conversation_${await sha256Base64Url(`payment-adjustments:${payment._id}`)}`;
+  const existing = await ctx.db
+    .query('conversations')
+    .withIndex('by_environment_public_id', (q) =>
+      q.eq('environmentId', payment.environmentId).eq('publicId', publicId),
+    )
+    .unique();
+  if (
+    existing &&
+    (existing.kind !== 'support' ||
+      existing.accountId !== payment.accountId ||
+      existing.messageStorage !== 'messages')
+  )
+    return;
+
+  const idempotencyKey = `adjustment:${evidence.providerAdjustmentId}:${evidence.observedAt}`;
+  if (existing) {
+    const note = await ctx.db
+      .query('conversationMessages')
+      .withIndex('by_conversation_idempotency', (q) =>
+        q
+          .eq('conversationId', existing._id)
+          .eq('idempotencyKey', idempotencyKey),
+      )
+      .unique();
+    if (note) return;
+  }
+
+  let conversation = existing;
+  if (!conversation) {
+    const [environment, account] = await Promise.all([
+      ctx.db.get(payment.environmentId),
+      ctx.db.get(payment.accountId),
+    ]);
+    if (
+      !environment?.operatorWork?.enabled ||
+      account?.environmentId !== environment._id
+    )
+      return;
+    const owner = await ctx.db.get(account.ownerUserId);
+    if (owner?.environmentId !== environment._id || !owner.verifiedEmail)
+      return;
+    const conversationId = await ctx.db.insert('conversations', {
+      environmentId: environment._id,
+      publicId,
+      kind: 'support',
+      botKey: environment.operatorWork.support.botKey,
+      messageStorage: 'messages',
+      userId: owner._id,
+      accountId: account._id,
+      subject: `Payment adjustment review for ${payment.publicId}`,
+      contactEmail: owner.verifiedEmail,
+      status: 'open',
+      waitingSince: now,
+      createdAt: now,
+      updatedAt: now,
+    });
+    conversation = await ctx.db.get(conversationId);
+  }
+  if (!conversation) return;
+  await appendEntry(ctx, conversation, {
+    kind: 'operator_note',
+    actor: systemActor,
+    visibility: 'internal',
+    idempotencyKey,
+    createdAt: now,
+    text: `Paddle verified a payment adjustment. ${label}: ${evidence.state.replace('_', ' ')}. Amount: ${evidence.amountMinor} ${evidence.currency} minor units. Payment: ${payment.publicId}. Adjustment: ${evidence.providerAdjustmentId}. Provider updated at ${new Date(evidence.observedAt).toISOString()}.`,
+  });
+  if (existing)
+    await ctx.db.patch(existing._id, {
+      status: 'open',
+      waitingSince: existing.waitingSince ?? now,
+      updatedAt: now,
+    });
+}
+
 export const storeProviderAdjustmentEvidence = internalMutation({
   args: {
     eventId: v.id('paymentProviderEvents'),
     transactionId: v.string(),
     customerId: v.string(),
     evidence: providerAdjustmentEvidence,
+    operatorRefund: v.optional(
+      v.object({ operationPublicId: v.string(), itemId: v.string() }),
+    ),
   },
-  handler: async (ctx, { eventId, transactionId, customerId, evidence }) => {
+  returns: v.union(v.null(), v.literal('limit'), v.literal('recorded')),
+  handler: async (
+    ctx,
+    { eventId, transactionId, customerId, evidence, operatorRefund },
+  ) => {
     const event = await ctx.db.get(eventId);
     if (
       !event ||
@@ -469,16 +603,61 @@ export const storeProviderAdjustmentEvidence = internalMutation({
     if (
       !payment ||
       payment.environmentId !== event.environmentId ||
+      !samePaymentProvider(payment.binding.provider, event.provider) ||
       payment.binding.customerId !== customerId ||
       payment.money.currency !== evidence.currency
     )
       return null;
+    const operation =
+      operatorRefund && evidence.action === 'refund'
+        ? await ctx.db
+            .query('accountOperations')
+            .withIndex('by_environment_public_id', (q) =>
+              q
+                .eq('environmentId', payment.environmentId)
+                .eq('publicId', operatorRefund.operationPublicId),
+            )
+            .unique()
+        : null;
+    const dispatch =
+      operation &&
+      payment.adjustments?.find((entry) => entry.operationId === operation._id);
+    const linkedOperation =
+      operation &&
+      dispatch &&
+      evidence.action === 'refund' &&
+      operation.environmentId === payment.environmentId &&
+      operation.accountId === payment.accountId &&
+      operation.contextKey === payment.contextKey &&
+      operation.paymentId === payment._id &&
+      operation.approvedBy !== undefined &&
+      operation.proposal.amountMinor === evidence.amountMinor &&
+      operation.proposal.currency === evidence.currency &&
+      operatorRefund?.itemId === operation.proposal.itemId &&
+      (dispatch.providerAdjustmentId === evidence.providerAdjustmentId ||
+        (dispatch.providerAdjustmentId === undefined &&
+          openStates.includes(dispatch.state) &&
+          !payment.adjustments?.some(
+            (entry) =>
+              entry.providerAdjustmentId === evidence.providerAdjustmentId,
+          )))
+        ? operation
+        : null;
     const previous = payment.adjustmentEvidence ?? [];
     const matching = previous.find(
       (entry) => entry.providerAdjustmentId === evidence.providerAdjustmentId,
     );
     if (!matching && previous.length >= maxAdjustments) return 'limit' as const;
-    if (!matching || matching.observedAt < evidence.observedAt) {
+    const now = Date.now();
+    const newObservation =
+      !matching || matching.observedAt < evidence.observedAt;
+    const exactReplay =
+      matching?.observedAt === evidence.observedAt &&
+      matching.amountMinor === evidence.amountMinor &&
+      matching.action === evidence.action &&
+      matching.currency === evidence.currency &&
+      matching.state === evidence.state;
+    if (newObservation) {
       await ctx.db.patch(payment._id, {
         adjustmentEvidence: [
           ...previous.filter(
@@ -487,14 +666,32 @@ export const storeProviderAdjustmentEvidence = internalMutation({
           ),
           evidence,
         ],
-        updatedAt: Date.now(),
+        updatedAt: now,
       });
+    }
+    if (newObservation || exactReplay) {
+      if (linkedOperation)
+        // Bind the first verified ID before another receipt can claim the dispatch.
+        await recordRefundObservation(
+          ctx,
+          linkedOperation,
+          payment,
+          {
+            state: evidence.state,
+            providerAdjustmentId: evidence.providerAdjustmentId,
+            observedAt: evidence.observedAt,
+          },
+          now,
+        );
+      if (!linkedOperation || evidence.state === 'reversed')
+        // An equal replay may be the first observation with operator support configured.
+        await updateAdjustmentCase(ctx, payment, evidence, now);
     }
     await ctx.db.patch(event._id, {
       paymentId: payment._id,
-      updatedAt: Date.now(),
+      updatedAt: now,
     });
-    return payment;
+    return 'recorded' as const;
   },
 });
 
@@ -507,21 +704,34 @@ export async function reconcilePaymentAdjustment(
   | 'provider_unavailable'
   | 'provider_evidence_invalid'
 > {
-  const result = await paddleAdjustments().getAdjustment(
-    event.providerObjectId,
-  );
+  const result = await paddleAdjustments(
+    undefined,
+    event.provider.mode,
+  ).getAdjustment(event.providerObjectId);
   if (!result.ok)
     return result.code === 'provider_unavailable'
       ? 'provider_unavailable'
       : 'provider_evidence_invalid';
   const data = result.data;
   if (!Number.isFinite(data.updated_at)) return 'provider_evidence_invalid';
-  const payment = await ctx.runMutation(
+  const operationPublicId =
+    /^TableCards operator refund (operation_[A-Za-z\d_-]{16,128})$/u.exec(
+      data.reason,
+    )?.[1];
+  const [item] = data.items;
+  const stored = await ctx.runMutation(
     internal.billingPayments.storeProviderAdjustmentEvidence,
     {
       eventId: event._id,
       transactionId: data.transaction_id,
       customerId: data.customer_id,
+      ...(operationPublicId &&
+      data.reason === reconciliationReason({ publicId: operationPublicId }) &&
+      data.action === 'refund' &&
+      data.items.length === 1 &&
+      item?.totals.total === data.totals.total
+        ? { operatorRefund: { operationPublicId, itemId: item.item_id } }
+        : {}),
       evidence: {
         providerAdjustmentId: data.id,
         amountMinor: data.totals.total,
@@ -532,37 +742,7 @@ export async function reconcilePaymentAdjustment(
       },
     },
   );
-  if (!payment) return 'unmatched';
-  if (payment === 'limit') return 'provider_evidence_invalid';
-  const id =
-    /^TableCards operator refund (operation_[a-z\d_-]{16,128})$/iu.exec(
-      data.reason,
-    )?.[1];
-  if (id) {
-    const operation = await ctx.runQuery(
-      internal.billingPayments.findAdjustment,
-      { operationId: id },
-    );
-    if (
-      operation &&
-      payment.adjustments?.some((item) => item.operationId === operation._id) &&
-      matches(data, operation, payment)
-    ) {
-      await persist(ctx, operation.publicId, 'unknown', data);
-    }
-  }
+  if (!stored) return 'unmatched';
+  if (stored === 'limit') return 'provider_evidence_invalid';
   return 'adjustment_seen';
 }
-
-export const findAdjustment = internalQuery({
-  args: { operationId: v.string() },
-  handler: async (ctx, { operationId }) => {
-    const { environmentId } = await environment(ctx);
-    return await ctx.db
-      .query('accountOperations')
-      .withIndex('by_environment_public_id', (q) =>
-        q.eq('environmentId', environmentId).eq('publicId', operationId),
-      )
-      .unique();
-  },
-});

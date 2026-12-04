@@ -1,8 +1,108 @@
 # Provider accounts, access and secrets
 
-Updated: 2026-10-14.
+Updated: 2026-10-24.
 
 This is the manual handoff for [ADR 0001 — Convex-first BFF stack](../architecture/adr/0001-convex-first-bff-stack.md). It records which accounts are needed, when they are needed and how access should be supplied. It must never contain credential values.
+
+## Temporary Paddle sandbox credential handoff — 2026-10-24
+
+Andrew reports creating a separate sandbox account and sandbox API key after
+initially finding a live key. Neither key was supplied in chat.
+He authorizes a temporary protected HTTPS page on the existing VPS and requests
+its one-use link by email. Recipient and existing TableCards support sender are
+explicitly confirmed. Resend accepts one transactional send with an operation-
+specific idempotency key at approximately 11:51 UTC; message ID
+`01a16dbf-abae-7be9-96e6-4bb593487d20`. The email contains the private handoff link,
+never the Paddle key; the link is deliberately absent from this repository.
+
+The page was configured to expire at 2026-10-24 12:14 UTC and closed earlier after
+successful acceptance. It accepts only a sandbox API-key prefix,
+then makes a fixed-host, no-redirect, read-only `GET /event-types` against
+`sandbox-api.paddle.com`. Successful authentication precedes exclusive atomic
+0600 credential publication in the 0700 directory
+`/root/.local/share/bff-secrets/`, outside the repository. The page makes no
+payment, subscription, refund or live API calls. At 11:51:04 UTC the sandbox key
+is accepted and successfully verified; the receipt metadata and private file's
+0600 mode are checked without reading the key into output. The live key is never
+supplied or used. No substantive sandbox billing experiment has started.
+At the initial authentication checkpoint, the sandbox API-root check returns HTTP 200 and the required
+catalog, transaction, subscription, adjustment, client-token and webhook-setting
+read/write permissions. The key is broadly scoped; this is not permission to
+exercise every capability. No additional customer setup is identified for the
+initial experiment. Keep actual actions within the bounded sandbox proof and
+revoke/restrict this setup key afterwards.
+
+**Subsequent authorized sandbox proof completed at 12:31 UTC:** see the
+[dated research/evidence](../research/261015-paddle-payments.md#latest-evidence-bounded-sandbox-proof--2026-10-24).
+The separate test agent temporarily configures only this sandbox's checkout URL
+and isolated test webhook destinations; exact cleanup restores the original null
+URL and original HTTPS routes, revokes its client token, disables its destinations
+and cancels its two test subscriptions. Receiver and timer are inactive, all test
+refunds approved. The originally supplied sandbox API key stays private and
+untouched, not revoked. No live provider or deployed BFF application changes.
+The accepted key is intended only for the bounded sandbox experiment and should
+be revoked/removed when that work is finished; page expiry does not revoke it.
+
+Runtime/control files are in `/tmp/bff-paddle-handoff.rX222W`; the private link
+must not be copied into repository documents. Browser authentication is a random
+one-use fragment token, immediately removed from browser history and sent only
+in a same-origin POST header. No third-party page assets, browser persistence,
+request-body logging or Caddy access logging are enabled. The localhost-only
+backend enforces exact host/origin/content type, bounded requests, token checks,
+sandbox validation and concurrent-submit exclusion. Existing Caddy routes are
+unchanged except a uniquely identified temporary route; its file configuration,
+product apps and BFF database schema are untouched.
+
+An independent systemd timer removes only that route and stops the temporary
+service after 30 minutes, including if the backend fails. On acceptance, the
+backend additionally removes its route and exits after a 20-second success-page
+window. The timer and service were verified active before delivery. After
+acceptance, actual readback confirms the temporary route is absent and the
+backend service is inactive. Explicit idempotent cleanup additionally removes
+the private link file; the independent expiry timer remains a failsafe. A private
+`active-config-path` pointer locates the current
+runtime config for exact cleanup/status checks. Do not print the private link
+or read a stored credential into tool output.
+
+Verification: synthetic missing/wrong-token, foreign-origin/host, malformed/
+oversized/live-key, failed-provider and expired requests are refused; simultaneous
+submissions publish once, replay is refused, and file/directory permissions pass.
+An independent security source review passes after correcting a post-commit
+metadata-error case. Real public HTTPS smoke at 390×844 confirms fragment removal,
+authorized form availability, missing-token disabling, CSP-compatible JavaScript
+and no horizontal overflow. No real key or Paddle write was used in verification.
+Email domain is verified with sending enabled and click/open tracking disabled;
+no provider configuration was changed.
+
+Sources: [Paddle sandbox](https://developer.paddle.com/sdks/sandbox/),
+[Paddle CLI](https://developer.paddle.com/sdks/cli/),
+[Paddle MCP authentication](https://developer.paddle.com/sdks/ai/paddle-mcp/).
+The CLI is recommended for the VPS experiment; ChatGPT's custom MCP form cannot
+directly supply the sandbox Bearer API key. No CLI installation, saved CLI login,
+connector setup or paid billing implementation is part of this handoff yet.
+
+## Internal explainer narration lookup — 2026-10-22
+
+Andrew requests an OpenRouter credential lookup for narrated internal videos,
+identifying the local Hermes agent as its existing holder. A targeted read of
+Hermes configuration finds the credential; a read-only OpenRouter key-metadata
+request returns HTTP 200. No secret is displayed/copied to the repository, and
+no provider settings, speech generation, paid request or BFF runtime changes occur
+during that initial lookup.
+Key metadata reports no per-key spending limit; account balance/global controls
+and speech-model access are not proven by that check. Establish a bounded
+generation budget before using it for narration, without altering Hermes's
+configuration. Telegram is configured in Hermes; any file delivery needs its
+destination and existing delivery mechanism checked, not a second update consumer.
+
+Andrew subsequently authorizes the narrated ERD/Paddle chapters and outbound
+delivery through Victor. All 81 speech requests return audio, with a reserved
+character-based estimate of $0.55176 before account fees under a $2 local run
+guard; this is not an invoice reconciliation or provider-level account cap.
+Credentials remain in memory only. The bot and current private session user/chat
+are verified; the configured home destination differs and is deliberately unused.
+No top-up, Hermes setting, incoming-update consumer or BFF runtime change occurs.
+See [media evidence](../../.agent/brainstorms/assets/261015-paddle-payments/videos/README.md).
 
 ## Operator production extension — 2026-10-14
 
@@ -382,16 +482,39 @@ Do not add Apple credential names or placeholders until Apple login is activated
 
 ### Paddle
 
-Create separate sandbox and live values.
+Development uses the Sandbox connection with `tablecards-development` and
+`auth-dev.tofler.app`. Production uses the Live connection with
+`tablecards-production` and `auth.tofler.app`. Both use the same order, payment
+and entitlement path. Without a configured Live connection and enabled offers,
+the public site stays on the no-charge preview.
 
-| Name                        | Exposure                   | Purpose                        |
-| --------------------------- | -------------------------- | ------------------------------ |
-| `VITE_PADDLE_CLIENT_TOKEN`  | Public                     | Initializes Paddle.js checkout |
-| `PADDLE_API_KEY`            | Secret, Convex environment | Server-side Paddle API calls   |
-| `PADDLE_WEBHOOK_SECRET_KEY` | Secret, Convex environment | Verifies Paddle notifications  |
-| `PADDLE_ENVIRONMENT`        | Public configuration       | Selects sandbox or production  |
+| Setting | Where it belongs | Purpose |
+| --- | --- | --- |
+| `BFF_PADDLE_LIVE_CONNECTION` | Production BFF Convex environment | Stable connection name used to bind offers, orders and provider events. Set after the rest of the Live connection is ready. |
+| `BFF_PADDLE_LIVE_API_KEY` | Production BFF Convex secret | Paddle API authentication. Use a scoped key with the required transaction, discount, subscription, adjustment, customer and address permissions. |
+| `BFF_PADDLE_LIVE_API_ORIGIN` | Production BFF Convex environment, optional | Defaults to `https://api.paddle.com`. Only the official Live origin is accepted. |
+| `BFF_PADDLE_LIVE_WEBHOOK_SECRET` | Production BFF Convex secret | Signs notifications for `/v1/billing/webhooks/paddle-live` on the production BFF Convex site. |
+| `BFF_PADDLE_LIVE_HANDOFF_SECRET` | Production BFF Convex secret | Independent random base64url secret (at least 43 characters) for signed order and payment handoffs. |
+| `VITE_PADDLE_CLIENT_TOKEN` | Production customer-auth build, public GitHub environment variable | A Paddle.js token with the `live_` prefix. With it unset, the build ships no paid checkout. |
+| `BFF_CHECKOUT_SERVICE_SECRETS_JSON`, `BFF_CHECKOUT_SERVICE_TOKEN` | Production BFF and TableCards Convex secrets, respectively | Matching trusted-service authorization scoped to the `tablecards-production` entry in the BFF map. |
 
-Use a least-privilege, expiring, rotatable Paddle API key. Never use an API key in frontend code. The client-side token is the only Paddle credential intended for frontend exposure.
+Development uses the corresponding `BFF_PADDLE_SANDBOX_*` settings,
+`/v1/billing/webhooks/paddle-sandbox` and a `test_` Paddle.js token. The production
+browser build and backend both reject Sandbox configuration. Never put a server
+API key or webhook secret in an environment variable that starts with `VITE_`.
+
+Before accepting payment, complete Paddle seller onboarding and confirm the
+production checkout domain and the default payment link. Register the Live
+notification destination and publish the enabled offer revisions with their
+Live price IDs. The existing inline price flow for supported subscription
+changes follows the same provider mode. Run an authorized end-to-end live
+purchase and verify the resulting order, payment and access in TableCards.
+Renewal and failed-payment recovery require separate provider evidence. Check
+the links from actual Paddle emails as part of that proof. The TableCards
+Account screen has an authenticated recovery path and the BFF checkout page
+only opens a transaction after it verifies the handoff.
+[Paddle go-live checklist](https://developer.paddle.com/build/go-live-checklist/)
+and [payment recovery](https://developer.paddle.com/build/subscriptions/update-payment-details/).
 
 ### PostHog, only when needed
 

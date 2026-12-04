@@ -14,7 +14,12 @@
     },
     "build": {
       "executor": "nx:run-commands",
-      "inputs": ["production", "^production", { "env": "VITE_BFF_SITE_URL" }],
+      "inputs": [
+        "production",
+        "^production",
+        { "env": "VITE_BFF_SITE_URL" },
+        { "env": "VITE_PADDLE_CLIENT_TOKEN" }
+      ],
       "options": {
         "command": "vite build --config platform/bff/customer-auth/vite.config.ts"
       },

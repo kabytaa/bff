@@ -1,8 +1,6 @@
 import { z } from 'zod';
 import { boundedBytes } from './operationsTransport';
 
-const sandboxOrigin = 'https://sandbox-api.paddle.com';
-const sandboxKey = /^pdl_sdbx_apikey_[a-z\d]{26}_[a-zA-Z\d]{22}_[a-zA-Z\d]{3}$/;
 const maximumResponseBytes = 256 * 1024;
 const timeoutMilliseconds = 15_000;
 const responseEnvelope = z.object({
@@ -11,6 +9,27 @@ const responseEnvelope = z.object({
 });
 
 export const PADDLE_SANDBOX_API_KEY = 'BFF_PADDLE_SANDBOX_API_KEY';
+export const PADDLE_LIVE_API_KEY = 'BFF_PADDLE_LIVE_API_KEY';
+export const PADDLE_SANDBOX_API_ORIGIN = 'BFF_PADDLE_SANDBOX_API_ORIGIN';
+export const PADDLE_LIVE_API_ORIGIN = 'BFF_PADDLE_LIVE_API_ORIGIN';
+
+export type PaddleMode = 'sandbox' | 'live';
+
+const endpoint = {
+  sandbox: {
+    apiKeyVariable: PADDLE_SANDBOX_API_KEY,
+    originVariable: PADDLE_SANDBOX_API_ORIGIN,
+    origin: 'https://sandbox-api.paddle.com',
+    keyPrefix: 'pdl_sdbx_apikey_',
+  },
+  live: {
+    apiKeyVariable: PADDLE_LIVE_API_KEY,
+    originVariable: PADDLE_LIVE_API_ORIGIN,
+    origin: 'https://api.paddle.com',
+    keyPrefix: 'pdl_live_apikey_',
+  },
+} as const;
+const keySuffix = /^[a-z\d]{26}_[a-zA-Z\d]{22}_[a-zA-Z\d]{3}$/u;
 
 export type PaddleResult<T> =
   | { ok: true; data: T }
@@ -25,20 +44,49 @@ export type PaddleResult<T> =
       status?: number;
     };
 
-export class PaddleSandboxConfigurationError extends Error {
-  constructor() {
-    super('A valid Paddle Sandbox API key is required.');
-    this.name = 'PaddleSandboxConfigurationError';
+export class PaddleConfigurationError extends Error {
+  constructor(mode: PaddleMode = 'sandbox', setting: 'key' | 'origin' = 'key') {
+    super(
+      `A valid Paddle ${mode === 'sandbox' ? 'Sandbox' : 'Live'} API ${setting} is required.`,
+    );
+    this.name = 'PaddleConfigurationError';
   }
 }
 
-/** Callers supply fixed API paths with validated IDs. This transport never follows redirects. */
-export function createPaddleSandboxRequest(
-  apiKey: string | undefined,
-  fetcher: typeof fetch = fetch,
+export { PaddleConfigurationError as PaddleSandboxConfigurationError };
+
+export function paddleApiSettings(
+  mode: PaddleMode,
+  environment: Readonly<Record<string, string | undefined>>,
 ) {
-  if (!apiKey || !sandboxKey.test(apiKey))
-    throw new PaddleSandboxConfigurationError();
+  const { apiKeyVariable, originVariable } = endpoint[mode];
+  return {
+    mode,
+    apiKey: environment[apiKeyVariable],
+    apiOrigin: environment[originVariable],
+  };
+}
+
+/** Callers supply fixed API paths with validated IDs. This transport never follows redirects. */
+export function createPaddleRequest({
+  mode,
+  apiKey,
+  apiOrigin,
+  fetcher = fetch,
+}: {
+  mode: PaddleMode;
+  apiKey: string | undefined;
+  apiOrigin?: string;
+  fetcher?: typeof fetch;
+}) {
+  const { keyPrefix, origin } = endpoint[mode];
+  if (
+    !apiKey?.startsWith(keyPrefix) ||
+    !keySuffix.test(apiKey.slice(keyPrefix.length))
+  )
+    throw new PaddleConfigurationError(mode);
+  if (apiOrigin && apiOrigin !== origin && apiOrigin !== `${origin}/`)
+    throw new PaddleConfigurationError(mode, 'origin');
   const authorization = `Bearer ${apiKey}`;
 
   return async function request<S extends z.ZodType, T>(
@@ -49,6 +97,7 @@ export function createPaddleSandboxRequest(
       body?: object;
       method?: 'GET' | 'POST' | 'PATCH';
       createsTransaction?: boolean;
+      conflictRejects?: boolean;
     } = {},
   ): Promise<PaddleResult<T>> {
     const invalid = options.createsTransaction
@@ -56,7 +105,7 @@ export function createPaddleSandboxRequest(
       : 'provider_response_invalid';
     let response: Response;
     try {
-      response = await fetcher(`${sandboxOrigin}${path}`, {
+      response = await fetcher(`${origin}${path}`, {
         method: options.method ?? (options.body ? 'POST' : 'GET'),
         headers: {
           Authorization: authorization,
@@ -77,9 +126,9 @@ export function createPaddleSandboxRequest(
       };
     }
     if (!response.ok) {
-      const rejected = [400, 401, 403, 404, 405, 415, 422].includes(
-        response.status,
-      );
+      const rejected =
+        [400, 401, 403, 404, 405, 415, 422].includes(response.status) ||
+        (options.conflictRejects && response.status === 409);
       return {
         ok: false,
         code: rejected

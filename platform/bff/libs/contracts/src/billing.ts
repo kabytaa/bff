@@ -16,6 +16,7 @@ export const billingAvailabilitySchema = z
   .object({
     available: z.boolean(),
     offers: z.array(productAccessKeySchema).max(16).optional(),
+    billingLocationRequired: z.boolean().optional(),
     personalOffer: z
       .object({
         key: productAccessKeySchema,
@@ -91,6 +92,43 @@ export const billingPromotionInputSchema = z.discriminatedUnion('kind', [
 ]);
 export type BillingPromotionInput = z.infer<typeof billingPromotionInputSchema>;
 
+// Source: https://developer.paddle.com/concepts/sell/supported-countries-locales/
+export const billingCountryCodes =
+  'AD AE AG AI AL AM AO AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BZ CA CC CG CH CI CK CL CM CN CO CR CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HU ID IE IL IM IN IO IQ IS IT JE JM JO JP KE KG KH KI KM KN KR KW KY KZ LA LB LC LI LK LR LS LT LU LV MA MC MD ME MF MG MH MK MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RW SA SB SC SE SG SH SI SJ SK SL SM SN SR ST SV SX SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VG VI VN VU WF WS XK YT ZA ZM'.split(
+    ' ',
+  );
+const countriesWithPostalCodes = new Set(
+  'AU CA DE ES FR GB IN IT NL US'.split(' '),
+);
+
+export function billingPostalCodeRequired(country: string) {
+  return countriesWithPostalCodes.has(country);
+}
+
+export const billingLocationSchema = z
+  .object({
+    country: z.string().refine((value) => billingCountryCodes.includes(value)),
+    postalCode: z
+      .string()
+      .trim()
+      .min(1)
+      .max(20)
+      .regex(/^[\p{L}\p{N} -]+$/u)
+      .transform((value) => value.toUpperCase())
+      .optional(),
+  })
+  .strict()
+  .refine(
+    (location) =>
+      Boolean(location.postalCode) ||
+      !billingPostalCodeRequired(location.country),
+    {
+      path: ['postalCode'],
+      message: 'A billing postal code is required for this country',
+    },
+  );
+export type BillingLocation = z.infer<typeof billingLocationSchema>;
+
 // Only the trusted Business server may submit the project reference, after it
 // verifies that the current authenticated account owns that exact resource.
 export const billingPreviewRequestSchema = z
@@ -100,6 +138,7 @@ export const billingPreviewRequestSchema = z
     returnUrl: billingUrlSchema,
     resource: billingResourceSchema.optional(),
     promotion: billingPromotionInputSchema.optional(),
+    billingLocation: billingLocationSchema.optional(),
   })
   .strict();
 
@@ -142,10 +181,12 @@ export const billingAcceptRequestSchema = z
   })
   .strict();
 
-const paddleSandboxHandoffSchema = z
+export const paddleModeSchema = z.enum(['sandbox', 'live']);
+
+const paddleHandoffSchema = z
   .object({
     provider: z.literal('paddle'),
-    mode: z.literal('sandbox'),
+    mode: paddleModeSchema,
     transactionId: z.string().regex(/^txn_[a-z0-9]{26}$/u),
   })
   .strict();
@@ -191,7 +232,7 @@ export const billingOrderStatusSchema = z
       .enum(['awaiting', 'declined', 'mismatch', 'unknown', 'collected'])
       .optional(),
     returnUrl: billingUrlSchema,
-    checkout: paddleSandboxHandoffSchema.optional(),
+    checkout: paddleHandoffSchema.optional(),
   })
   .strict()
   .superRefine((value, context) => {

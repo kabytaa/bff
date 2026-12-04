@@ -1,15 +1,18 @@
 import { z } from 'zod';
 
 import {
-  createPaddleSandboxRequest,
-  PADDLE_SANDBOX_API_KEY,
+  createPaddleRequest,
+  paddleApiSettings,
+  type PaddleMode,
   type PaddleResult,
 } from './paddleTransport';
 export {
+  PADDLE_LIVE_API_KEY,
   PADDLE_SANDBOX_API_KEY,
+  PaddleConfigurationError,
   PaddleSandboxConfigurationError,
 } from './paddleTransport';
-export type { PaddleResult } from './paddleTransport';
+export type { PaddleMode, PaddleResult } from './paddleTransport';
 const maxItems = 8;
 
 const priceId = z.string().regex(/^pri_[a-z\d]{26}$/);
@@ -185,6 +188,53 @@ const transactionInput = z
   .strict();
 
 const reconciliationKey = z.string().regex(/^[a-zA-Z\d_:-]{1,128}$/);
+const emailAddress = z.email().max(320);
+const activeCustomer = z.object({
+  id: customerId,
+  email: emailAddress,
+  status: z.literal('active'),
+});
+const addressInput = z.object({
+  customerId,
+  countryCode: z.string().regex(/^[A-Z]{2}$/u),
+  postalCode: z
+    .string()
+    .trim()
+    .max(200)
+    .regex(/^[\p{Letter}\p{Number}][\p{Letter}\p{Number} -]*$/u)
+    .optional(),
+  reference: reconciliationKey.optional(),
+});
+const activeAddress = z.object({
+  id: addressId,
+  customer_id: customerId,
+  country_code: addressInput.shape.countryCode,
+  postal_code: z.string().max(200).nullable(),
+  status: z.literal('active'),
+  custom_data: z.unknown().optional(),
+});
+const listPagination = z.object({
+  pagination: z.object({ has_more: z.boolean() }),
+});
+
+function matchesAddress(
+  address: z.output<typeof activeAddress>,
+  input: z.output<typeof addressInput>,
+) {
+  if (
+    address.customer_id !== input.customerId ||
+    address.country_code !== input.countryCode ||
+    address.postal_code?.trim().toUpperCase() !==
+      input.postalCode?.toUpperCase()
+  )
+    return false;
+  if (!input.reference) return true;
+  const marker = z
+    .object({ bff_address_ref: reconciliationKey })
+    .safeParse(address.custom_data);
+  return marker.success && marker.data.bff_address_ref === input.reference;
+}
+
 const createInput = transactionInput.extend({
   reconciliationKey: reconciliationKey.optional(),
 });
@@ -349,17 +399,135 @@ function transactionBody(input: PaddleTransactionInput) {
   };
 }
 
-/** Use the modern Sandbox key format and a pinned origin. All calls are server-side. */
-export function createPaddleSandboxClient({
+/** Use the modern key format and a pinned origin. All calls are server-side. */
+export function createPaddleClient({
+  mode,
   apiKey,
-  fetcher = fetch,
+  apiOrigin,
+  fetcher,
 }: {
+  mode: PaddleMode;
   apiKey: string | undefined;
+  apiOrigin?: string;
   fetcher?: typeof fetch;
 }) {
-  const request = createPaddleSandboxRequest(apiKey, fetcher);
+  const request = createPaddleRequest({ mode, apiKey, apiOrigin, fetcher });
 
   return {
+    /** Search only by the authenticated buyer's verified email. */
+    async findCustomerByEmail(
+      email: string,
+    ): Promise<PaddleResult<{ customerId: string } | null>> {
+      if (!emailAddress.safeParse(email).success)
+        return { ok: false, code: 'invalid_input' };
+      const params = new URLSearchParams({
+        email,
+        status: 'active',
+        per_page: '2',
+      });
+      const result = await request(
+        `/customers?${params}`,
+        z.array(activeCustomer).max(1),
+        (customers, meta) => {
+          const pagination = listPagination.safeParse(meta);
+          if (!pagination.success || pagination.data.pagination.has_more)
+            return null;
+          const customer = customers[0];
+          if (customer && customer.email !== email) return null;
+          return { customer: customer ? { customerId: customer.id } : null };
+        },
+      );
+      return result.ok ? { ok: true, data: result.data.customer } : result;
+    },
+    async createCustomer(
+      email: string,
+    ): Promise<PaddleResult<{ customerId: string }>> {
+      if (!emailAddress.safeParse(email).success)
+        return { ok: false, code: 'invalid_input' };
+      return request(
+        '/customers',
+        activeCustomer,
+        (value) => (value.email === email ? { customerId: value.id } : null),
+        { body: { email }, createsTransaction: true, conflictRejects: true },
+      );
+    },
+    async listAddresses(
+      id: string,
+      countryCode: string,
+      postalCode?: string,
+      reference?: string,
+    ): Promise<PaddleResult<{ addressId: string }[]>> {
+      const parsed = addressInput.safeParse({
+        customerId: id,
+        countryCode,
+        postalCode,
+        reference,
+      });
+      if (!parsed.success) return { ok: false, code: 'invalid_input' };
+      const params = new URLSearchParams({ status: 'active', per_page: '50' });
+      const matches: { addressId: string }[] = [];
+      const seen = new Set<string>();
+      for (let page = 0; page < 6; page++) {
+        const result = await request(
+          `/customers/${id}/addresses?${params}`,
+          z.array(activeAddress).max(50),
+          (addresses, meta) => {
+            const pagination = listPagination.safeParse(meta);
+            return pagination.success &&
+              addresses.every((address) => address.customer_id === id)
+              ? { addresses, hasMore: pagination.data.pagination.has_more }
+              : null;
+          },
+        );
+        if (!result.ok) return result;
+        for (const address of result.data.addresses) {
+          if (seen.has(address.id))
+            return { ok: false, code: 'provider_response_invalid' };
+          seen.add(address.id);
+          if (matchesAddress(address, parsed.data))
+            matches.push({ addressId: address.id });
+        }
+        if (!result.data.hasMore) return { ok: true, data: matches };
+        const cursor = result.data.addresses.at(-1)?.id;
+        if (!cursor) break;
+        params.set('after', cursor);
+      }
+      return { ok: false, code: 'provider_response_invalid' };
+    },
+    async createAddress(
+      id: string,
+      countryCode: string,
+      postalCode?: string,
+      reference?: string,
+    ): Promise<PaddleResult<{ addressId: string }>> {
+      const parsed = addressInput.safeParse({
+        customerId: id,
+        countryCode,
+        postalCode,
+        reference,
+      });
+      if (!parsed.success) return { ok: false, code: 'invalid_input' };
+      return request(
+        `/customers/${id}/addresses`,
+        activeAddress,
+        (address) =>
+          matchesAddress(address, parsed.data)
+            ? { addressId: address.id }
+            : null,
+        {
+          createsTransaction: true,
+          body: {
+            country_code: parsed.data.countryCode,
+            ...(parsed.data.postalCode
+              ? { postal_code: parsed.data.postalCode }
+              : {}),
+            ...(parsed.data.reference
+              ? { custom_data: { bff_address_ref: parsed.data.reference } }
+              : {}),
+          },
+        },
+      );
+    },
     async previewTransaction(
       input: PaddleTransactionInput,
     ): Promise<PaddleResult<PaddlePreviewObservation>> {
@@ -432,13 +600,28 @@ export function createPaddleSandboxClient({
   };
 }
 
-/** The caller authorizes the development environment/connection before reading its managed key. */
+export function createPaddleSandboxClient(input: {
+  apiKey: string | undefined;
+  fetcher?: typeof fetch;
+}) {
+  return createPaddleClient({ ...input, mode: 'sandbox' });
+}
+
+/** Callers authorize the environment and connection before selecting its managed credentials. */
+export function paddleClientFromEnvironment(
+  mode: PaddleMode,
+  environment: Readonly<Record<string, string | undefined>>,
+  fetcher?: typeof fetch,
+) {
+  return createPaddleClient({
+    ...paddleApiSettings(mode, environment),
+    fetcher,
+  });
+}
+
 export function paddleSandboxClientFromEnvironment(
   environment: Readonly<Record<string, string | undefined>>,
   fetcher?: typeof fetch,
 ) {
-  return createPaddleSandboxClient({
-    apiKey: environment[PADDLE_SANDBOX_API_KEY],
-    fetcher,
-  });
+  return paddleClientFromEnvironment('sandbox', environment, fetcher);
 }

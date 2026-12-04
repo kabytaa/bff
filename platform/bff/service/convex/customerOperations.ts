@@ -1,3 +1,4 @@
+import { accountBilling } from './lib/paymentConfiguration';
 import { queryMemberships, insertMembership } from './lib/membershipStorage';
 import { effectiveAccountPolicy } from './lib/accountPolicy';
 import {
@@ -233,17 +234,17 @@ async function operatorAccountView(
       memberInvitationsEnabled: effective.memberInvitationsEnabled,
     },
     policySources: {
-      seatLimit: account.sandboxBilling
+      seatLimit: accountBilling(account)
         ? ('billing_benefit' as const)
         : account.policyOverrides?.seatLimit === undefined
           ? ('business_default' as const)
           : ('account_override' as const),
-      adminRoleEnabled: account.sandboxBilling
+      adminRoleEnabled: accountBilling(account)
         ? ('billing_benefit' as const)
         : account.policyOverrides?.adminRoleEnabled === undefined
           ? ('business_default' as const)
           : ('account_override' as const),
-      memberInvitationsEnabled: account.sandboxBilling
+      memberInvitationsEnabled: accountBilling(account)
         ? ('billing_benefit' as const)
         : account.policyOverrides?.memberInvitationsEnabled === undefined
           ? ('business_default' as const)
@@ -401,8 +402,8 @@ export const updateAccountPolicy = internalMutation({
       accountPublicId,
     );
     if (!account) return fail('NOT_FOUND', 'Account was not found');
-    if (account.sandboxBilling)
-      return fail('FORBIDDEN', 'Sandbox billing controls this account policy');
+    if (accountBilling(account))
+      return fail('FORBIDDEN', 'Benefits control this account policy');
     const owner = await ctx.db.get(account.ownerUserId);
     if (!owner || owner.environmentId !== environment._id) {
       return fail('CONFIGURATION_ERROR', 'Account owner is invalid');
@@ -574,8 +575,8 @@ export const checkConfigurationAccountsPage = internalQuery({
       .paginate(boundedPagination(args.paginationOpts));
     const conflicts: string[] = [];
     for (const account of page.page) {
-      // Migrated Sandbox rights no longer depend on mutable auth defaults.
-      if (account.sandboxBilling) continue;
+      // Provider-backed rights are independent of auth defaults.
+      if (accountBilling(account)) continue;
       const seatLimit =
         account.policyOverrides?.seatLimit ??
         configuration.accountDefaults.seatLimit;

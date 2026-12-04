@@ -6,6 +6,7 @@ import {
   SUBSCRIPTION_CHANGE_ACCEPT_PATH,
   SUBSCRIPTION_CHANGE_STATUS_PATH,
   SUBSCRIPTION_RENEWAL_RECOVERY_PATH,
+  SUBSCRIPTION_STOP_RENEWAL_PATH,
   SUBSCRIPTION_METHOD_REPLACEMENT_PATH,
   billingAvailabilitySchema,
   billingAccountReturnSchema,
@@ -18,6 +19,8 @@ import {
   subscriptionChangeStatusRequestSchema,
   subscriptionChangeQuoteSchema,
   subscriptionRenewalRecoverySchema,
+  subscriptionStopRenewalRequestSchema,
+  subscriptionStopRenewalResponseSchema,
   subscriptionMethodLaunchSchema,
   productAccessErrorResponseSchema,
   type BillingAvailability,
@@ -29,6 +32,8 @@ import {
   type SubscriptionChangePreviewRequest,
   type SubscriptionChangeAcceptRequest,
   type SubscriptionChangeQuote,
+  type SubscriptionStopRenewalRequest,
+  type SubscriptionStopRenewalResponse,
 } from '@bff/contracts';
 import type { ZodType } from 'zod';
 import type { z } from 'zod';
@@ -78,6 +83,10 @@ export interface BffBillingClient {
     context: BffBillingRequestContext,
     expectedAccountId: string,
   ): Promise<z.output<typeof subscriptionRenewalRecoverySchema>>;
+  stopSubscriptionRenewal(
+    context: BffBillingRequestContext,
+    input: SubscriptionStopRenewalRequest,
+  ): Promise<SubscriptionStopRenewalResponse>;
   paymentMethodReplacement(
     context: BffBillingRequestContext,
     expectedAccountId: string,
@@ -219,7 +228,7 @@ export function createBffBillingClient(
     subscriptionOptions: (context, expectedAccountId) =>
       request(
         context,
-        `${SUBSCRIPTION_CHANGE_OPTIONS_PATH}?${new URLSearchParams({ expectedAccountId })}`,
+        `${SUBSCRIPTION_CHANGE_OPTIONS_PATH}?${new URLSearchParams({ expectedAccountId, includeCancellation: '1', includeCancellationControls: '1' })}`,
         subscriptionChangeOptionsSchema,
       ),
     previewSubscriptionChange: (context, input) =>
@@ -247,6 +256,13 @@ export function createBffBillingClient(
         context,
         `${SUBSCRIPTION_RENEWAL_RECOVERY_PATH}?${new URLSearchParams({ expectedAccountId })}`,
         subscriptionRenewalRecoverySchema,
+      ),
+    stopSubscriptionRenewal: (context, input) =>
+      request(
+        context,
+        SUBSCRIPTION_STOP_RENEWAL_PATH,
+        subscriptionStopRenewalResponseSchema,
+        JSON.stringify(subscriptionStopRenewalRequestSchema.parse(input)),
       ),
     paymentMethodReplacement: (context, expectedAccountId) =>
       request(

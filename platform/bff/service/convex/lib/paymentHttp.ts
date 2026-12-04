@@ -7,7 +7,11 @@ import {
   billingHandoffSchema,
   billingPreviewRequestSchema,
 } from '@bff/contracts';
-import type { AccountContextClaims, BillingAvailability } from '@bff/contracts';
+import type {
+  AccountContextClaims,
+  BillingAvailability,
+  BillingLocation,
+} from '@bff/contracts';
 import type { HttpRouter } from 'convex/server';
 import { internal } from '../_generated/api';
 import { httpAction, type ActionCtx } from '../_generated/server';
@@ -29,7 +33,7 @@ import {
 } from './customerHttp';
 import { fail } from './errors';
 import {
-  paddleSandboxClientFromEnvironment,
+  paddleClientFromEnvironment,
   type PaddleDiscountObservation,
 } from './paddle';
 import {
@@ -37,8 +41,11 @@ import {
   verifyPaddleWebhook,
 } from './paddleWebhook';
 import {
-  sandboxConnection,
-  sandboxEnvironmentKey,
+  paddleSetting,
+  paymentConnection,
+  paymentEnvironmentKey,
+  type PaymentMode,
+  type PaymentProvider,
 } from './paymentConfiguration';
 import {
   exactInitialOffer,
@@ -79,7 +86,7 @@ export function exactNativeDiscount(
 }
 
 async function nativePromotionValid(
-  paddle: ReturnType<typeof paddleSandboxClientFromEnvironment>,
+  paddle: ReturnType<typeof paddleClientFromEnvironment>,
   promotion: Doc<'accountOrders'>['promotion'],
   items: Doc<'accountOrders'>['items'],
   now: number,
@@ -113,13 +120,116 @@ async function handoffResponse(
   return jsonResponse({ checkoutUrl: url.href, expiresAt }, status, headers);
 }
 
+type BillingSetupScope = {
+  environmentKey: string;
+  accountPublicId: string;
+  membershipPublicId: string;
+  userPublicId: string;
+  sessionPublicId: string;
+  now: number;
+};
+
+async function provisionLiveBilling(
+  ctx: ActionCtx,
+  scope: BillingSetupScope,
+  provider: PaymentProvider,
+  location: BillingLocation,
+) {
+  const identity = await ctx.runQuery(
+    internal.paymentSetup.liveBillingSetup,
+    scope,
+  );
+  if (!identity) return;
+  const paddle = paddleClientFromEnvironment(provider.mode, process.env);
+  let customer = await paddle.findCustomerByEmail(identity.email);
+  if (customer.ok && !customer.data) {
+    const created = await paddle.createCustomer(identity.email);
+    customer = created.ok
+      ? created
+      : await paddle.findCustomerByEmail(identity.email);
+  }
+  if (!customer.ok || !customer.data)
+    return fail(
+      'CONFIGURATION_ERROR',
+      'The payment customer could not be verified',
+    );
+  const customerId = customer.data.customerId;
+  const addressKey = await sha256Base64Url(
+    JSON.stringify([
+      provider.connectionKey,
+      identity.accountId,
+      location.country,
+      location.postalCode ?? '',
+    ]),
+  );
+  const addresses = await paddle.listAddresses(
+    customerId,
+    location.country,
+    location.postalCode,
+    addressKey,
+  );
+  if (!addresses.ok)
+    return fail(
+      'CONFIGURATION_ERROR',
+      'The billing address could not be verified',
+    );
+  // Equal referenced addresses have the same location and are interchangeable
+  // until the workspace binds one. Recovery always selects the same ID.
+  let address = addresses.data.toSorted((a, b) =>
+    a.addressId.localeCompare(b.addressId),
+  )[0];
+  if (!address) {
+    const claim = { ...scope, addressKey, now: Date.now() };
+    if (
+      !(await ctx.runMutation(
+        internal.paymentSetup.claimLiveBillingAddress,
+        claim,
+      ))
+    )
+      return fail(
+        'CONFLICT',
+        'Billing location verification is pending. Try again shortly.',
+      );
+    const created = await paddle.createAddress(
+      customerId,
+      location.country,
+      location.postalCode,
+      addressKey,
+    );
+    if (!created.ok) {
+      if (
+        created.code === 'invalid_input' ||
+        created.code === 'provider_rejected'
+      ) {
+        await ctx.runMutation(
+          internal.paymentSetup.releaseLiveBillingAddress,
+          claim,
+        );
+        return fail(
+          'VALIDATION_ERROR',
+          'Check the billing country and postal code and try again',
+        );
+      }
+      return fail(
+        'CONFIGURATION_ERROR',
+        'Billing location verification is pending. Try again shortly.',
+      );
+    }
+    address = created.data;
+  }
+  return {
+    addressKey,
+    binding: { provider, customerId, addressId: address.addressId },
+  };
+}
+
 async function previewOrder(ctx: ActionCtx, request: Request) {
   return withAuthenticatedCustomerRequest(
     ctx,
     request,
     async (claims, headers) => {
       const account = accountContext(claims);
-      sandboxConnection(account.environmentKey);
+      const provider = paymentConnection(account.environmentKey);
       if (
         !(await verifyCheckoutServiceAuthorization(
           account.environmentKey,
@@ -170,14 +280,46 @@ async function previewOrder(ctx: ActionCtx, request: Request) {
           200,
         );
       }
-      const { binding, offer, items, promotion } = prepared;
-      const paddle = paddleSandboxClientFromEnvironment(process.env);
+      const { offer, items, promotion } = prepared;
+      const paddle = paddleClientFromEnvironment(provider.mode, process.env);
       if (!(await nativePromotionValid(paddle, promotion, items, now))) {
         return fail(
           'VALIDATION_ERROR',
           'The selected promotion is unavailable',
         );
       }
+      const setupScope = {
+        environmentKey: args.environmentKey,
+        accountPublicId: args.accountPublicId,
+        membershipPublicId: args.membershipPublicId,
+        userPublicId: args.userPublicId,
+        sessionPublicId: args.sessionPublicId,
+        now,
+      };
+      if (
+        prepared.binding &&
+        payload.billingLocation &&
+        provider.mode === 'live'
+      )
+        return fail(
+          'CONFLICT',
+          'Billing details changed. Refresh checkout and try again.',
+        );
+      const setup =
+        !prepared.binding && payload.billingLocation && provider.mode === 'live'
+          ? await provisionLiveBilling(
+              ctx,
+              setupScope,
+              provider,
+              payload.billingLocation,
+            )
+          : undefined;
+      const binding = prepared.binding ?? setup?.binding;
+      if (!binding)
+        return fail(
+          'VALIDATION_ERROR',
+          'Enter the billing country and postal code.',
+        );
       const response = await paddle.previewTransaction({
         customerId: binding.customerId,
         addressId: binding.addressId,
@@ -204,15 +346,22 @@ async function previewOrder(ctx: ActionCtx, request: Request) {
       )
         return fail(
           'CONFIGURATION_ERROR',
-          'The Sandbox preview is unavailable',
+          'The payment preview is unavailable',
         );
       const money = observedMoney(response.data);
       if (!money)
         return fail(
           'CONFIGURATION_ERROR',
-          'The Sandbox preview is unavailable',
+          'The payment preview is unavailable',
         );
 
+      if (setup) {
+        await ctx.runMutation(internal.paymentSetup.attachLiveBilling, {
+          ...setupScope,
+          ...setup,
+          now: Date.now(),
+        });
+      }
       const orderPublicId = randomPublicIdentifier('order');
       const { expiresAt } = await ctx.runMutation(
         internal.paymentOrders.saveQuote,
@@ -269,16 +418,19 @@ async function orderAvailability(ctx: ActionCtx, request: Request) {
       ) {
         return fail('FORBIDDEN', 'The Business account does not match');
       }
-      let options: Pick<BillingAvailability, 'offers' | 'personalOffer'> = {
+      let options: Pick<
+        BillingAvailability,
+        'offers' | 'personalOffer' | 'billingLocationRequired'
+      > = {
         offers: [],
       };
-      if (
-        process.env.BFF_PADDLE_SANDBOX_HANDOFF_SECRET &&
-        process.env.BFF_PADDLE_SANDBOX_WEBHOOK_SECRET
-      ) {
-        try {
-          sandboxConnection(account.environmentKey);
-          paddleSandboxClientFromEnvironment(process.env);
+      try {
+        const { mode } = paymentConnection(account.environmentKey);
+        if (
+          paddleSetting(mode, 'HANDOFF_SECRET') &&
+          paddleSetting(mode, 'WEBHOOK_SECRET')
+        ) {
+          paddleClientFromEnvironment(mode, process.env);
           const scope = {
             environmentKey: account.environmentKey,
             accountPublicId: account.accountId,
@@ -301,9 +453,9 @@ async function orderAvailability(ctx: ActionCtx, request: Request) {
                 ...scope,
                 includePersonalOffer: expected.length === 1,
               });
-        } catch {
-          options = { offers: [] };
         }
+      } catch {
+        options = { offers: [] };
       }
       if (!input && options.personalOffer) {
         const { key, label, validBefore, offers } = options.personalOffer;
@@ -339,7 +491,7 @@ async function withBillingHandoff(
         proof: request.headers.get('authorization')?.replace(/^Bearer /u, ''),
       },
     );
-    sandboxConnection(environmentKey);
+    const provider = paymentConnection(environmentKey);
     const now = Date.now();
     const sessionPublicId = await verifyBillingHandoff(
       environmentKey,
@@ -366,7 +518,7 @@ async function withBillingHandoff(
         );
     }
     if (payload) {
-      const paddle = paddleSandboxClientFromEnvironment(process.env);
+      const paddle = paddleClientFromEnvironment(provider.mode, process.env);
       const claim = await ctx.runMutation(
         internal.paymentOrders.claimAcceptance,
         {
@@ -461,10 +613,14 @@ async function withBillingHandoff(
   }
 }
 
-async function ingestPaddleWebhook(ctx: ActionCtx, request: Request) {
+async function ingestPaddleWebhook(
+  ctx: ActionCtx,
+  request: Request,
+  mode: PaymentMode,
+) {
   try {
-    const provider = sandboxConnection(sandboxEnvironmentKey);
-    const secret = process.env.BFF_PADDLE_SANDBOX_WEBHOOK_SECRET;
+    const provider = paymentConnection(paymentEnvironmentKey(mode));
+    const secret = paddleSetting(mode, 'WEBHOOK_SECRET');
     if (!secret) return new Response(null, { status: 503 });
     const body = await readBoundedPaddleWebhookBody(request);
     if (!body.ok) return new Response(null, { status: body.status });
@@ -552,9 +708,11 @@ export function registerPaymentRoutes(http: HttpRouter) {
       }),
     });
   }
-  http.route({
-    path: '/v1/billing/webhooks/paddle-sandbox',
-    method: 'POST',
-    handler: httpAction(ingestPaddleWebhook),
-  });
+  for (const mode of ['sandbox', 'live'] as const) {
+    http.route({
+      path: `/v1/billing/webhooks/paddle-${mode}`,
+      method: 'POST',
+      handler: httpAction((ctx, req) => ingestPaddleWebhook(ctx, req, mode)),
+    });
+  }
 }

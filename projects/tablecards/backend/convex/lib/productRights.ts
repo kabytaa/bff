@@ -1,12 +1,10 @@
+import { providerProductAccess } from '@bff/contracts';
 import type { OfferDefinition } from '@tablecards/core';
 import type { BffProductAccessClient } from '@tofler/bff-auth/server';
 import { makeFunctionReference } from 'convex/server';
 
 import type { ActionCtx } from '../_generated/server';
-import {
-  tablecardsCheckoutServiceToken,
-  tablecardsCustomerAuth,
-} from '../environment';
+import { tablecardsCheckoutServiceToken } from '../environment';
 import { fail } from './productErrors';
 
 type Access = Awaited<ReturnType<BffProductAccessClient['getAccess']>>;
@@ -54,12 +52,9 @@ export async function getAuthorizedProductAccess(
     : await client.getAccess(context);
   if (access.accountId !== accountId)
     fail('FORBIDDEN', 'The account context does not match');
-  if (
-    access.sandbox &&
-    (tablecardsCustomerAuth.environmentKey !== 'tablecards-development' ||
-      access.sandbox.validBefore <= Date.now())
-  )
-    fail('FORBIDDEN', 'The development access snapshot is unavailable');
+  const billing = providerProductAccess(access);
+  if (billing && billing.validBefore <= Date.now())
+    fail('FORBIDDEN', 'The account access snapshot expired');
   return access;
 }
 
@@ -68,7 +63,7 @@ export function benefitEnabled(access: Access, key: string) {
 }
 
 export function requireProductWrites(access: Access): void {
-  if (access.sandbox?.restricted)
+  if (providerProductAccess(access)?.restricted)
     fail('FORBIDDEN', 'Restore the account plan or reduce seats to resume');
 }
 
@@ -81,19 +76,19 @@ export function benefitLimit(access: Access, key: string) {
 
 export function projectRights(access: Access, offer: OfferDefinition) {
   return {
-    maximumActiveProjects: access.sandbox
+    maximumActiveProjects: providerProductAccess(access)
       ? benefitLimit(access, 'maximum_active_projects')
       : offer.numericLimits.maximum_active_projects,
-    maximumCards: access.sandbox
+    maximumCards: providerProductAccess(access)
       ? benefitLimit(access, 'maximum_cards_per_project')
       : offer.numericLimits.maximum_cards_per_project,
-    allowUploadedDesigns: access.sandbox
+    allowUploadedDesigns: providerProductAccess(access)
       ? benefitEnabled(access, 'custom_artwork')
       : offer.featureFlags.custom_artwork,
-    allowAiDesigns: access.sandbox
+    allowAiDesigns: providerProductAccess(access)
       ? benefitEnabled(access, 'ai_backgrounds')
       : offer.featureFlags.ai_backgrounds,
-    allowPremiumDesigns: access.sandbox
+    allowPremiumDesigns: providerProductAccess(access)
       ? benefitEnabled(access, 'premium_designs')
       : offer.designTier === 'premium',
   };

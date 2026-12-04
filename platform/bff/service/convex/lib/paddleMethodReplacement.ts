@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import {
-  createPaddleSandboxRequest,
-  PADDLE_SANDBOX_API_KEY,
+  createPaddleRequest,
+  paddleApiSettings,
+  type PaddleMode,
 } from './paddleTransport';
 
 const subscriptionId = z.string().regex(/^sub_[a-z\d]{26}$/u);
@@ -62,11 +63,12 @@ export type ZeroMethodReplacement = NonNullable<
 export function paddleMethodReplacementFromEnvironment(
   environment: Readonly<Record<string, string | undefined>>,
   fetcher?: typeof fetch,
+  mode: PaddleMode = 'sandbox',
 ) {
-  const request = createPaddleSandboxRequest(
-    environment[PADDLE_SANDBOX_API_KEY],
+  const request = createPaddleRequest({
+    ...paddleApiSettings(mode, environment),
     fetcher,
-  );
+  });
   return {
     // Despite its HTTP method, this endpoint can allocate a new transaction.
     async allocate(id: string) {

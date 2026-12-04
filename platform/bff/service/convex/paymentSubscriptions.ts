@@ -12,12 +12,15 @@ import { queryMemberships } from './lib/membershipStorage';
 import { grantOrderBenefits } from './lib/paymentBenefits';
 import {
   calculateRenewalGraceEnd,
+  cancellationPending,
   failedCurrentRenewal,
   renewalGraceDays,
 } from './lib/paymentGrace';
 import {
+  accountBilling,
+  paymentConnection,
+  paymentEnvironmentKey,
   samePaymentProvider,
-  sandboxConnection,
   sandboxEnvironmentKey,
 } from './lib/paymentConfiguration';
 import { paymentMoney, paymentProvider } from './lib/paymentSchema';
@@ -32,7 +35,12 @@ async function boundSubscription(
   provider: Doc<'paymentProviderEvents'>['provider'],
   subscriptionId: string,
 ) {
-  if (!samePaymentProvider(provider, sandboxConnection(sandboxEnvironmentKey)))
+  if (
+    !samePaymentProvider(
+      provider,
+      paymentConnection(paymentEnvironmentKey(provider.mode)),
+    )
+  )
     return null;
   return await ctx.db
     .query('accountSubscriptions')
@@ -260,17 +268,21 @@ export const recordFailedRenewal = internalMutation({
     ) {
       const { paidThroughAt, renewalFailure } = subscription;
       const account = await ctx.db.get(subscription.accountId);
+      const billing = account && accountBilling(account);
       if (
         !account ||
         account.environmentId !== subscription.environmentId ||
-        account.sandboxBilling?.contextKey !== subscription.contextKey
+        billing?.contextKey !== subscription.contextKey
       )
         return false;
       const existingEpisode =
         renewalFailure?.coveredThroughAt === paidThroughAt
           ? renewalFailure
           : undefined;
-      const queueNotice = !existingEpisode && renewalNoticeCaptureEnabled();
+      const queueNotice =
+        event.provider.mode === 'sandbox' &&
+        !existingEpisode &&
+        renewalNoticeCaptureEnabled();
       const notice = queueNotice
         ? { state: 'queued' as const, recipientUserId: account.ownerUserId }
         : existingEpisode?.notice;
@@ -284,7 +296,11 @@ export const recordFailedRenewal = internalMutation({
             existingEpisode?.graceEndsAt ??
             calculateRenewalGraceEnd(
               paidThroughAt,
-              renewalGraceDays(account.sandboxBilling.renewalGraceDays),
+              renewalGraceDays(
+                billing.renewalGraceDays,
+                undefined,
+                event.provider.mode,
+              ),
             ),
         },
         updatedAt: args.now,
@@ -347,6 +363,12 @@ export const reconcileLifecycle = internalMutation({
     const latest =
       subscription.lifecycleObservedAt ?? subscription.providerOccurredAt;
     if (args.providerUpdatedAt >= latest && subscription.state !== 'ended') {
+      const claim = subscription.cancellationClaim;
+      const confirmedCancellationAt =
+        args.cancellationAt ??
+        (args.providerStatus === 'canceled'
+          ? subscription.cancellationAt
+          : undefined);
       if (args.providerStatus === 'canceled') {
         const { scheduled, deferred } = await renewalSourceOrders(
           ctx,
@@ -372,7 +394,14 @@ export const reconcileLifecycle = internalMutation({
       }
       await ctx.db.patch(subscription._id, {
         lifecycleObservedAt: args.providerUpdatedAt,
-        cancellationAt: args.cancellationAt,
+        cancellationAt: confirmedCancellationAt,
+        ...(claim &&
+        cancellationPending(subscription) &&
+        (confirmedCancellationAt === claim.expectedPaidThroughAt ||
+          (args.providerStatus === 'canceled' &&
+            args.providerUpdatedAt >= claim.expectedPaidThroughAt))
+          ? { cancellationClaim: { ...claim, state: 'confirmed' as const } }
+          : {}),
         ...(args.providerStatus === 'canceled'
           ? {
               state: 'ended' as const,
@@ -491,7 +520,8 @@ export const applyRenewal = internalMutation({
       ctx.db.get(applied?.offerConfigId ?? subscription.effectiveOfferConfigId),
     ]);
     if (
-      !account?.sandboxBilling ||
+      !account ||
+      accountBilling(account)?.contextKey !== contextKey ||
       account.environmentId !== environmentId ||
       !offer ||
       offer.environmentId !== environmentId
@@ -623,6 +653,16 @@ export const applyRenewal = internalMutation({
       paidThroughAt: args.endsAt,
       nextBillingAt: args.endsAt,
       renewalFailure: undefined,
+      ...(subscription.cancellationClaim &&
+      cancellationPending(subscription) &&
+      subscription.cancellationClaim.expectedPaidThroughAt === args.startsAt
+        ? {
+            cancellationClaim: {
+              ...subscription.cancellationClaim,
+              state: 'rejected' as const,
+            },
+          }
+        : {}),
       scheduledChangeOrderId: undefined,
       deferredChangeOrderIds: undefined,
       ...(applied

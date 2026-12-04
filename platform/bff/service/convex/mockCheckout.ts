@@ -1,3 +1,4 @@
+import { accountBilling } from './lib/paymentConfiguration';
 import { queryMemberships } from './lib/membershipStorage';
 import { MAX_ACCOUNT_SEAT_LIMIT } from '@bff/contracts';
 import type { Doc } from './_generated/dataModel';
@@ -11,7 +12,7 @@ export async function testCheckoutAvailable(
   context: ResolvedAccountContext,
 ): Promise<boolean> {
   if (
-    context.account.sandboxBilling !== undefined ||
+    accountBilling(context.account) !== undefined ||
     context.user.isTestUser !== true ||
     context.membership.role !== 'owner' ||
     context.account.ownerUserId !== context.user._id

@@ -9,4 +9,4 @@ interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
 
-declare const __BFF_SANDBOX_BILLING__: boolean;
+declare const __BFF_PADDLE_MODE__: 'sandbox' | 'live' | null;

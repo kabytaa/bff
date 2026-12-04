@@ -1,3 +1,4 @@
+import { providerProductAccess } from '@bff/contracts';
 import { v, type Infer } from 'convex/values';
 
 import { fail } from './productErrors';
@@ -5,7 +6,7 @@ import type { getAuthorizedProductAccess } from './productRights';
 import { createPublicId } from './publicIds';
 
 export const sandboxJobAuthorization = v.object({
-  contextKey: v.literal('sandbox'),
+  contextKey: v.union(v.literal('sandbox'), v.literal('live')),
   authorizationId: v.string(),
   accessRevision: v.number(),
   projectPublicId: v.optional(v.string()),
@@ -19,14 +20,15 @@ export function pinSandboxJobAuthorization(
   access: Awaited<ReturnType<typeof getAuthorizedProductAccess>>,
   projectPublicId?: string,
 ): SandboxJobAuthorization | undefined {
-  if (!access.sandbox) return undefined;
+  const billing = providerProductAccess(access);
+  if (!billing) return undefined;
   const authorization: SandboxJobAuthorization = {
-    contextKey: access.sandbox.contextKey,
+    contextKey: billing.contextKey,
     authorizationId: createPublicId('job_access'),
-    accessRevision: access.sandbox.accessRevision,
+    accessRevision: billing.accessRevision,
     ...(projectPublicId === undefined ? {} : { projectPublicId }),
     authorizedAt: Date.now(),
-    validBefore: access.sandbox.validBefore,
+    validBefore: billing.validBefore,
   };
   requireSandboxJobAuthorization(authorization, projectPublicId);
   return authorization;
@@ -40,10 +42,7 @@ export function requireSandboxJobAuthorization(
     authorization &&
     !sandboxJobAuthorizationIsCurrent(authorization, projectPublicId)
   )
-    fail(
-      'FORBIDDEN',
-      'The development action authorization expired or changed',
-    );
+    fail('FORBIDDEN', 'The product access authorization expired or changed');
 }
 
 export function sandboxJobAuthorizationIsCurrent(

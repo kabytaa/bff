@@ -1,6 +1,6 @@
 # TableCards MVP Product Specification
 
-Updated: 2026-10-14.
+Updated: 2026-10-25.
 
 Status: Accepted MVP scope; Build 3 no-charge production preview deployed, not a paying-customer launch.
 
@@ -195,9 +195,32 @@ Free exports one clean, watermark-free project containing up to 25 cards and inc
 
 Event Pass completes one event containing up to 500 cards, including premium designs, uploaded-artwork validation, constrained name styling, two AI batches and edits/re-exports for 90 days. Previously downloaded PDFs remain the customer's files. Planner Pro adds up to 25 active projects, reusable custom presets, duplication and ten monthly AI batches. Studio adds up to 100 active shared projects, shared presets, invitations, Owner/Admin/Member roles, five members and thirty shared monthly AI batches. Archived professional projects do not count toward the active-project limit.
 
-After a professional subscription ends, projects remain readable and exportable for 30 days, then inaccessible for another 60 days and are deleted after advance warnings. The subscription belongs to the account/workspace rather than directly to an individual identity. Do not add annual offers, per-seat charges, extra team tiers or email-domain joining in version one.
+**2026-10-24 simplification:** do not automatically delete projects because a
+professional subscription ends. Preserve saved data and restrict operations
+according to the account's effective rights. Andrew delegates the simple
+TableCards behavior rather than further product brainstorming: existing projects
+remain viewable, while creation/editing that exceeds active limits or requires
+expired paid capabilities is blocked. Downloading already-created customer PDFs
+does not expire; creating a new export must still satisfy current card/design
+rights. Preserve an authorized way to archive/reduce usage and restore billing.
+This replaces the earlier thirty-day read/export, sixty-day inaccessible and
+automatic-deletion schedule; it is not a promise of perpetual storage or an
+exception to separately required privacy/customer-requested deletion. The full
+paid-expiry restriction lifecycle is not implemented yet.
 
-Binding each Event Pass purchase to one event for 90 days and the professional cancellation/access/deletion policy are accepted requirements for Build 4, not verified behavior of the current mock. Current development enforcement covers card/project limits, design capabilities and account scope; one active project does not establish purchase-to-event binding or a real purchase's lifetime/retention lifecycle. Build 4 must also reject a voluntary downgrade until usage fits, and preserve members/data with Owner/Admin remediation access when failed payment or expiry forces a restricted account. It must never remove team members automatically to satisfy a lower limit.
+The subscription belongs to the account/workspace rather than directly to an
+individual identity. Annual offers, per-seat charges, extra team tiers and
+email-domain joining remain outside the accepted version-one catalog unless
+the proposed extensions below are separately selected.
+
+Binding each Event Pass purchase to one event for 90 days and the revised
+professional cancellation/access policy are requirements for Build 4, not
+verified behavior of the current mock. Current development enforcement covers
+card/project limits, design capabilities and account scope; one active project
+does not establish purchase-to-event binding or a real purchase's lifetime.
+Build 4 must reject a voluntary downgrade until usage fits, and preserve members/
+data with Owner/Admin remediation access when expiry forces a restricted account.
+It must never remove team members automatically to satisfy a lower limit.
 
 Build 3 uses a deterministic no-charge checkout owned by the shared BFF to
 exercise Event Pass/subscription gates and the account-owned typed AI-unit
@@ -212,8 +235,10 @@ Its fresh authenticated production round-trip is not claimed by that deployment.
 test users, regardless of deployment. The Owner and all workspace members must
 be designated test users; test workspaces cannot admit normal users or replace
 provider-paid access. Removing designation blocks future/pending purchases and
-preserves completed access/data. This revision is deployed to development only;
-the published production preview above describes the earlier release.
+preserves completed access/data. This revision was subsequently deployed with
+the [2026-10-14 production checkpoint](reviews/261014-operator-work-production.md).
+Positive test-user journeys are development evidence; production release/smoke
+and unauthenticated-denial checks do not claim a new authenticated purchase test.
 Build 4 supplies real checkout for normal customers, without changing the
 TableCards handoff. Only
 verified provider events may grant real paid access. The unit balance supports
@@ -222,6 +247,177 @@ The monthly mock intentionally simulates a successful renewal every cycle;
 real monthly allowances advance only from verified provider
 subscription/paid-through state, and a missing, failed or expired payment never
 creates the next allowance.
+
+### Proposed payment extensions — 2026-10-24
+
+**Status:** Andrew asks to use TableCards to exercise the new shared payment
+capabilities and review additions beyond the existing four offers. This section
+contains proposed extensions and the accepted direction marked below, not
+accepted new prices, permission for exact schema changes or delivered behavior. The existing four
+offers and the version-one exclusions above remain authoritative until explicitly
+revised. Shared policy/ERD discussion remains in the
+[payments brainstorm](../../../.agent/brainstorms/261015-paddle-payments.md).
+
+**Real promotion capability clarified — 2026-10-24:** Andrew wants usable
+customer-facing promotions in TableCards, not only sandbox demonstrations.
+A public campaign code/link could be shared in a relevant community, for example
+Reddit, and accepted by actual TableCards checkout after the billing work ships.
+This selects real promotion capability as a product direction; the campaign,
+code, percentage/fixed saving, claim window, eligible offers/accounts and launch
+timing are unselected. Sandbox proof verifies the infrastructure first; no live
+campaign, publication, unsolicited posting, bot promotion or provider/product
+implementation is authorized by this clarification. Keep marketing/operator
+affiliation truthful rather than imply an independent discovery by our own bot.
+
+**Marketing-ready handoff required — 2026-10-24:** Andrew explicitly wants the
+promotion machinery prepared for real TableCards use before the Marketing work
+chooses and runs campaigns. Marketing should choose an approved offer, audience,
+saving and dates, then receive a usable code/shareable link rather than redesign
+billing or require new application code per campaign. Preserve the promotion
+through sign-in/account selection, show truthful final terms, enforce eligibility
+in checkout and verify the resulting paid access. Operators configure supported
+values through validated automation; the product exposes redemption and readable
+status, not an unnecessary campaign-builder interface. Backoffice shows essential
+state. This is a Payments-to-Marketing acceptance requirement, not proof that
+promotions are built or permission to publish a Reddit post, send marketing,
+buy ads or choose discount values. Any community post must respect its rules;
+Reddit prohibits repeated/unsolicited promotional spam, including bot-driven
+mass promotion. [Reddit guidance](https://support.reddithelp.com/hc/en-us/articles/360043504051-Spam).
+
+**Simple unpaid-account promotion rule accepted — 2026-10-24:** Andrew adds one
+bounded rule to the current intended scope: after a configurable interval from
+account creation, an account that has never paid may receive a predefined,
+time-limited offer/discount by permitted marketing email and/or see that same
+offer when returning to the product. This is real activation/monetization
+capability, not only a sandbox example. It narrows the earlier blanket deferral
+of automatic targeting/delivery; model-driven selection, multi-step campaigns
+and a generic automation builder remain deferred.
+
+Operator-approved configuration chooses the existing offer/discount, delay,
+real claim duration and channels before activation. Andrew subsequently selects
+**50% off the monthly subscription for the first three months, then the regular
+price**, with subscription-led messaging rather than prioritizing the one-time
+Event Pass. Exact eligible subscription offers, account-age delay, claim deadline,
+calendar-month/billing-period wording and activation are still to confirm before
+publication. Andrew proposes personal offers remain claimable for **at most seven
+days after first sending**; reminder/login/resend must not restart that window.
+One reminder is proposed, 24 hours or two days before expiry; exact lead time
+remains unselected, not two separate reminders. Suppress it after payment,
+redemption, expiry or opt-out. Three months describes the introductory price, not a three-month
+delay before sending or the redemption window. Preserve original accepted promo
+anchors through changes; the existing customer-favorable precision rule does not
+permit restarting three months on every login or plan edit.
+
+An email may contain several predefined offer choices; the simple-rule boundary
+means one bounded campaign/issuance, not a hard limit of one offer card per email.
+The intended first campaign emphasizes subscription choices. Customers choose
+one option, with one accepted promotion per order/quote and no stacking. A later
+provider collection may settle deferred changes and renewal together; this must
+not apply their accepted discounts twice or create another redemption. No bot-
+invented variants, multi-step marketing flow or new discount stacking is implied.
+Recommended simple behavior is one issuance/account/rule with one preserved
+claim deadline shared by email and the
+in-app presentation; retries/repeated logins do not restart it or resend endlessly.
+Recheck real payment history before issuance, delivery and redemption; suppress
+new unpaid-customer nudges once paid. Returning former payers are not treated as
+never-paid accounts merely because their current access is Free. Keep email
+preferences/suppression and permitted recipient selection separate from buying
+eligibility; sign-in alone is not evidence of marketing consent.
+
+Marketing email must be treated as promotional rather than a service receipt,
+with truthful sender/content, required sender information and working opt-out;
+verify the applicable consent/permission basis before activation. An in-app offer
+does not itself authorize an email. Rules differ by market; no international
+legal clearance is claimed. [FTC commercial-email guidance](https://www.ftc.gov/business-guidance/resources/can-spam-act-compliance-guide-business),
+[ICO electronic-mail rules](https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/guidance-on-direct-marketing-using-electronic-mail/how-do-we-comply-with-the-pecr-electronic-mail-marketing-rules/).
+Use validated operator configuration and essential backoffice state, not AI-made
+prices or a new campaign dashboard. Support reply approvals are unchanged;
+the separately approved, activated rule may automate only its declared effects.
+This later scope addition needs to be included in the final review/plan; the four
+earlier Astra reviews do not establish that this automation was reviewed or built.
+The later targeted review and actual provider proof, with their limits, are
+recorded in the [current consolidated contract](../../../.agent/brainstorms/261015-paddle-payments.md#current-proposed-erd-and-contract--2026-10-24).
+
+**Accepted test-scope refinement — 2026-10-24:** Andrew explicitly includes
+adjustable Studio seats to exercise the shared infrastructure, rather than
+deferring that test. Use a configured seat quantity within the one recurring
+plan, not another subscription or per-person paid tier. Seat rate, included
+quantity, bounds, public availability and a commercial launch change remain
+unselected. Existing deployed Studio still has five members; sandbox fixture
+rates are not customer pricing. This acceptance does not authorize product
+implementation, schema changes or a production release.
+
+| Candidate | Customer example | Existing behavior reused | Decisions still needed |
+| --- | --- | --- | --- |
+| Public promotion codes/links — real product direction; private packages remain proposed | A relevant community campaign shares a usable TableCards code/link; support may propose an existing special package and send an approved purchase link | Current pricing/checkout handoff, account identity and human-reviewed support | First actual campaign/package, genuine reference price, claim window/duration, eligibility and discount cap. No autonomous posting/targeting or AI-invented pricing. |
+| One-time prepaid AI batch pack | A planner exhausts included batches and buys more without changing the subscription | Existing four-choice batch generation and reserve/commit/release units | Batch quantity/price, expiry, eligible accounts, source-spending priority, refund terms, and usable behavior after plan expiry/provider-budget exhaustion. One batch remains four image choices, not one image. |
+| Configurable extra Studio seats — included in test scope | A five-member Studio requests seven seats through support and reviews the configured plan change | Existing Studio membership/invitations and shared account limits | Commercial release scope, per-item quantity bounds/pricing and change quote remain unselected. It stays one recurring plan, not separately billed member tiers or extra recurring subscriptions. |
+
+**Earlier breadth recommendation, partly adopted above:** retain the four public
+offers and add promotion/private-offer support and a modest prepaid AI pack.
+Andrew now explicitly requests usable public promotions and the narrow activation
+rule, and includes adjustable seats in test scope. Private-package/AI-pack terms
+and commercial seat pricing remain unselected; this does not silently expand the
+currently deployed five-member plan.
+No fifth public tier, arbitrary storage product,
+annual plan, gift-card wallet, postpaid account, guest-seat tier or SSO is proposed
+just to exercise the infrastructure.
+
+Placement: customers see their actual eligible offer, honest final totals and
+quantities on shared billing/checkout, with any selected top-up flow discoverable
+in the product. Operators configure supported definitions through validated
+automation; backoffice/support presents existing options and human-approved
+actions. A private link must not bypass backend account eligibility. No generic
+marketing/automation system is implied beyond the explicitly included narrow
+never-paid-account activation rule above.
+
+**Illustrative creator campaign, not a selected promotion:** an approved creator
+post links to a TableCards campaign page explaining the actual product/package,
+what the customer receives and the promotion's conditions. The page carries the
+code/offer context into sign-in and shared order review, where backend eligibility
+is checked for the selected account. Show the genuine reference price where
+applicable, actual saving, payable total, any recurring normal-price transition
+and the material Usage policy before acceptance. Payment entry belongs to Paddle;
+the return page waits for verified payment and then shows the granted rights.
+The link must survive sign-in without making possession override account rules.
+This describes a proposed journey, not existing routes, approved discounts,
+creator recruitment, ad spend, email marketing or permission to publish/send.
+Review compensation/disclosure obligations for the actual creator arrangement.
+
+**Accepted shared change policy — reconciled 2026-10-25:** same-interval plan
+and seat changes retain the subscription and renewal date, with native proration,
+not full-period replacement plus an unused-time cash refund. A seat-only edit
+does not refill AI batches. Preserve existing consumption/reservations and expiry;
+an increased periodic allowance adds only its proportional positive increase,
+rounded up for each independently accepted change. Replays grant nothing extra;
+the small split-change generosity is accepted. Pure decreases wait for renewal;
+an accepted upgrade explicitly supersedes an earlier scheduled downgrade, as
+shown in confirmation. Unknown/failed updates do not prove the new configuration
+is effective. When payment confirmation is delayed, preserve what the customer
+already earned and check the original transaction before asking them to pay
+again. Native tiny-charge deferral may activate the accepted upgrade now
+with truthful collection-next-renewal disclosure; loss of those tiny amounts on
+cancellation is accepted without a bespoke recovery system.
+
+Before selecting prices or claiming readiness, assess actual batch cost and
+repeated-change economics under this incremental policy, not the superseded
+full-allowance/refund model. Do not silently change the agreed customer-friendly
+rules or mistake deployment AI budget guards for a complete commercial policy.
+Paid pack fulfillment must also specify what customers see when AI is capped or
+unavailable rather than promising immediate generation under all conditions.
+
+The shared [current model](../../../.agent/brainstorms/261015-paddle-payments.md#current-proposed-erd-and-contract--2026-10-24)
+owns order/subscription/source-benefit structures. Separate discount redemption
+is one claim referenced by eligible later orders, not another claim per renewal.
+Examples of configurable seats, credits and rates are teaching fixtures; they
+do not alter the deployed five-member Studio or select pack terms.
+
+Source-composition acceptance examples: Planner has 25 active-project capacity,
+not Free 1 plus Planner 25; Event Pass keeps its exact purchased event/90-day
+scope; an account-wide professional lifecycle must not delete resources supported
+by an independently valid paid source. Support-only gifts, purchased units and
+subscription allowances retain distinct histories and truthful actual balances.
+These are required consistency checks, not approval to add a max aggregator.
 
 ## Teams
 
@@ -246,7 +442,7 @@ Support and feedback are launch requirements, not post-launch polish, but they a
 
 On 2026-10-09 Andrew accepts the signed-in form plus public email-link boundary,
 after Astra's simplicity review. This supersedes the earlier anonymous-form
-scope; dated reasoning remains in the [Operator work brainstorm](../../../.agent/brainstorms/261008-customer-operations-backoffice.md#signed-out-contact--resolved-2026-10-09).
+scope; dated reasoning remains in the [Operator work brainstorm](../../../.agent/brainstorms/261008-customer-operations-backoffice.md#cases-contact-and-email-trust).
 A public form can be reconsidered if observed friction justifies it. These are
 accepted requirements. Their development/mock implementation does not establish
 a monitored real mailbox or production support.
@@ -268,7 +464,7 @@ the authentication required for account features.
 
 Andrew accepted this channel/UI boundary on 2026-10-08, replacing the earlier
 in-product reply-thread promise while retaining website ticket submission.
-[Build 5](../../../docs/factory/mvp-delivery-plan.md#build-5--customer-support-conversation)
+[Build 5](../../../docs/factory/mvp-delivery-plan.md#build-5--operator-work)
 owns the shared workflow. Andrew subsequently chooses BFF as the authoritative
 home for tickets and conversations, with Resend selected as email transport.
 The integration/schema direction is approved and implemented in development;
@@ -278,7 +474,7 @@ Both deployments have linked privacy, terms and contact pages that explicitly ex
 
 On 2026-10-07 Andrew requested that legal-document applicability and user
 agreement be included in the remaining delivery work, not implemented now.
-[Build 4](../../../docs/factory/mvp-delivery-plan.md#build-4--paidteam-flow-and-operations)
+[Build 4](../../../docs/factory/mvp-delivery-plan.md#build-4--payments)
 owns real-purchase disclosures and any required checkout agreement;
 [Legal](../../../docs/factory/mvp-delivery-plan.md#legal-documents-and-agreement-readiness)
 verifies the complete published-document/interaction boundary. Relevant privacy
@@ -299,7 +495,7 @@ answer correctness and approved disclosure, including confidential business and
 implementation information. Supply only approved knowledge, not the raw repository.
 An on-demand Codex review/improvement workflow should inspect bounded questions,
 answers and drafts, test improvements and report evidence rather than require
-Andrew to do routine analysis. [The customer-operations brainstorm](../../../.agent/brainstorms/261008-customer-operations-backoffice.md#approved-knowledge-and-an-on-demand-codex-improvement-workflow--2026-10-08)
+Andrew to do routine analysis. [The customer-operations brainstorm](../../../.agent/brainstorms/261008-customer-operations-backoffice.md#evaluation-and-improvement-workflow)
 owns its design. On 2026-10-09 Andrew adds shared bot-interaction/outcome
 measurement for helpers, support and other configured variants: useful questions/
 topics, observed actions/handoffs, explicit usefulness feedback and operator

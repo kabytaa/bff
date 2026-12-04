@@ -1,6 +1,8 @@
+import { providerProductAccess } from '@bff/contracts';
 import {
   productAccessIdempotencyKeySchema,
   type BillingPromotionInput,
+  type BillingLocation,
   type CreateCheckoutRequest,
 } from '@bff/contracts';
 import { makeFunctionReference } from 'convex/server';
@@ -150,7 +152,7 @@ function view(
   balance: Awaited<ReturnType<typeof client.getUnitBalance>>,
 ) {
   const rights = projectRights(access, offer);
-  const sandbox = access.sandbox !== undefined;
+  const sourceBacked = providerProductAccess(access) !== undefined;
   return {
     id: offer.id,
     name: offer.name,
@@ -161,18 +163,20 @@ function view(
     customArtwork: rights.allowUploadedDesigns,
     premiumDesigns: rights.allowPremiumDesigns,
     aiBackgrounds: rights.allowAiDesigns,
-    reusablePresets: sandbox
+    reusablePresets: sourceBacked
       ? benefitEnabled(access, 'reusable_presets')
       : offer.featureFlags.reusable_presets,
-    teamAccess: sandbox
+    teamAccess: sourceBacked
       ? benefitEnabled(access, 'team_access')
       : offer.featureFlags.team_access,
-    collaborationSeats: sandbox
+    collaborationSeats: sourceBacked
       ? (access.numericLimits.find(
           (limit) => limit.key === 'collaboration_seats',
         )?.value ?? 1)
       : offer.collaborationSeats,
-    aiAllowance: sandbox ? balance.allowance : offer.aiUnitPolicy.allowance,
+    aiAllowance: sourceBacked
+      ? balance.allowance
+      : offer.aiUnitPolicy.allowance,
     aiBatchesRemaining: balance.available,
     aiAllocationLabel:
       offer.aiUnitPolicy.period === 'monthly'
@@ -202,7 +206,7 @@ async function effectiveOffer(
     resource,
   );
   if (
-    !access.sandbox &&
+    !providerProductAccess(access) &&
     access.source === 'default' &&
     access.unitGrants.length === 0
   ) {
@@ -223,7 +227,7 @@ async function effectiveOffer(
         ],
       },
     );
-    if (resource || access.sandbox)
+    if (resource || providerProductAccess(access))
       access = await getAuthorizedProductAccess(
         client,
         accessToken,
@@ -386,13 +390,16 @@ export const current = action({
         true,
       );
       const balance = await client.getUnitBalance(
-        productAccessContext(args.accessToken, access.sandbox !== undefined),
+        productAccessContext(
+          args.accessToken,
+          providerProductAccess(access) !== undefined,
+        ),
         {
           unitType: offer.aiUnitPolicy.unitType,
-          ...(resource && access.sandbox ? { resource } : {}),
+          ...(resource && providerProductAccess(access) ? { resource } : {}),
         },
       );
-      if (access.sandbox && balance.accountId !== auth.accountId)
+      if (providerProductAccess(access) && balance.accountId !== auth.accountId)
         fail('FORBIDDEN', 'The account context does not match');
       const availability = await checkoutClient
         .getAvailability({ contextToken: args.accessToken })
@@ -475,6 +482,7 @@ export const startCheckout = action({
 const purchaseAvailability = {
   available: v.boolean(),
   offers: v.optional(v.array(v.string())),
+  billingLocationRequired: v.optional(v.boolean()),
   personalOffer: v.optional(
     v.object({
       key: v.string(),
@@ -590,6 +598,9 @@ export const beginPurchase = action({
     idempotencyKey: v.string(),
     projectId: v.optional(v.string()),
     promotion: promotionSelection,
+    billingLocation: v.optional(
+      v.object({ country: v.string(), postalCode: v.optional(v.string()) }),
+    ),
   },
   returns: v.object({ checkoutUrl: v.string(), expiresAt: v.number() }),
   handler: withBffAccountAction(
@@ -602,6 +613,7 @@ export const beginPurchase = action({
         idempotencyKey: string;
         projectId?: string;
         promotion?: BillingPromotionInput;
+        billingLocation?: BillingLocation;
       },
       auth,
     ) => {
@@ -623,6 +635,9 @@ export const beginPurchase = action({
               expectedAccountId: auth.accountId,
               returnUrl: checkoutReturnUrl(),
               ...(args.promotion ? { promotion: args.promotion } : {}),
+              ...(args.billingLocation
+                ? { billingLocation: args.billingLocation }
+                : {}),
             },
             projectSelected: args.projectId !== undefined,
             resolveProject: () =>
@@ -802,7 +817,8 @@ export const saveProject = action({
         // A valid Event Pass grants edits to this exact project independently
         // of the account-wide subscription's active-project limit.
         enforceActiveProjectLimitOnEdit:
-          access.sandbox !== undefined && offer.id !== 'event_pass',
+          providerProductAccess(access) !== undefined &&
+          offer.id !== 'event_pass',
       });
     },
   ),
@@ -912,7 +928,7 @@ export const createPreset = action({
       );
       requireProductWrites(access);
       if (
-        !(access.sandbox
+        !(providerProductAccess(access)
           ? benefitEnabled(access, 'reusable_presets')
           : offer.featureFlags.reusable_presets)
       ) {
@@ -953,7 +969,7 @@ export const updatePreset = action({
       );
       requireProductWrites(access);
       if (
-        !(access.sandbox
+        !(providerProductAccess(access)
           ? benefitEnabled(access, 'reusable_presets')
           : offer.featureFlags.reusable_presets)
       ) {
@@ -985,7 +1001,7 @@ export const deletePreset = action({
       );
       requireProductWrites(access);
       if (
-        !(access.sandbox
+        !(providerProductAccess(access)
           ? benefitEnabled(access, 'reusable_presets')
           : offer.featureFlags.reusable_presets)
       ) {

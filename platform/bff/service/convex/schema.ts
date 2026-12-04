@@ -8,7 +8,11 @@ import { v } from 'convex/values';
 
 import { storedCustomerAuthConfigurationValidator } from './lib/customerConfiguration';
 import { messageTables, messageDraftValidator } from './lib/messageSchema';
-import { paymentTables, sandboxBilling } from './lib/paymentSchema';
+import {
+  liveBilling,
+  paymentTables,
+  sandboxBilling,
+} from './lib/paymentSchema';
 import { paymentPromotionTables } from './lib/paymentPromotionSchema';
 import {
   actorValidator,
@@ -490,6 +494,13 @@ export default defineSchema({
     ownerUserId: v.id('businessUsers'),
     policyOverrides: v.optional(accountPolicyOverrides),
     sandboxBilling: v.optional(sandboxBilling),
+    liveBilling: v.optional(liveBilling),
+    liveBillingAddressClaim: v.optional(
+      v.object({
+        addressKey: v.string(),
+        claimedAt: v.number(),
+      }),
+    ),
     activeMembershipCount: v.number(),
     pendingInvitationCount: v.number(),
     createdAt: v.number(),

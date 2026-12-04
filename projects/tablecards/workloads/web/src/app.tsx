@@ -433,6 +433,14 @@ export function SheetPreview({
 
 function AuthGate() {
   const { client, state } = useBffAuth();
+  if (state.status === 'signed_out') {
+    return (
+      <p className="auth-note">
+        Sign in to save or export a PDF. Your guest list and design will be here
+        when you return.
+      </p>
+    );
+  }
   if (state.status === 'loading')
     return <p className="auth-note">Checking your session…</p>;
   if (state.status === 'recoverable_error') {
@@ -1531,11 +1539,9 @@ export function Creator({
       data-active-step={activeStep}
     >
       <div className="section-intro">
-        <p className="eyebrow">
-          {state.status === 'authenticated'
-            ? 'Your place cards'
-            : 'Try it before you sign in'}
-        </p>
+        {state.status === 'authenticated' ? (
+          <p className="eyebrow">Your place cards</p>
+        ) : null}
         <h2 id="creator-title">
           {initialProjectId || savedProject
             ? 'Edit your sheet'
@@ -1556,11 +1562,16 @@ export function Creator({
             }}
           />
         </div>
-        <p>
-          {initialProjectId || savedProject
-            ? 'Changes stay in this tab until you save or export an updated PDF.'
-            : 'Guest-list content stays in this tab until you choose to save or export.'}
-        </p>
+        {state.status === 'signed_out' ? (
+          <p>
+            Preview your cards before signing in. Your guest list stays in this
+            tab until you save or export.
+          </p>
+        ) : initialProjectId || savedProject ? (
+          <p>
+            Changes stay in this tab until you save or export an updated PDF.
+          </p>
+        ) : null}
         <p className="save-state" role="status">
           {projectLoading
             ? 'Loading saved project…'
@@ -1570,20 +1581,18 @@ export function Creator({
                 ? 'Unsaved changes — save or export to keep this version'
                 : savedProject
                   ? 'Saved to this workspace'
-                  : 'Not saved yet'}
+                  : null}
         </p>
-        <button
-          className="secondary-button complete-preview-action"
-          type="button"
-          disabled={
-            currentInput.length === 0 ||
-            Boolean(fileTable) ||
-            customArtworkState !== undefined
-          }
-          onClick={() => setPreviewOpen(true)}
-        >
-          Open complete preview
-        </button>
+        {currentInput.length > 0 ? (
+          <button
+            className="secondary-button complete-preview-action"
+            type="button"
+            disabled={Boolean(fileTable) || customArtworkState !== undefined}
+            onClick={() => setPreviewOpen(true)}
+          >
+            Open complete preview
+          </button>
+        ) : null}
         {currentInput.length > 0 && fitIssues.length === 0 ? (
           <p className="preview-count">
             <strong>{currentInput.length}</strong> cards ·{' '}

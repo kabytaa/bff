@@ -10,8 +10,9 @@ import { fail } from './lib/errors';
 import { grantOrderBenefits } from './lib/paymentBenefits';
 import {
   samePaymentProvider,
-  sandboxConnection,
-  sandboxEnvironmentKey,
+  accountBilling,
+  activePaymentConnection,
+  paymentEnvironmentKey,
 } from './lib/paymentConfiguration';
 import { matchesQuotedMoney } from './lib/paymentEvidence';
 import { paymentMoney, paymentProvider } from './lib/paymentSchema';
@@ -47,15 +48,20 @@ export const receive = internalMutation({
   },
   returns: eventId,
   handler: async (ctx, { now, ...receipt }) => {
-    const provider = sandboxConnection(sandboxEnvironmentKey);
+    const provider = activePaymentConnection();
     if (!samePaymentProvider(provider, receipt.provider))
-      return fail('FORBIDDEN', 'Unknown Sandbox connection');
+      return fail('FORBIDDEN', 'Unknown payment connection');
     const environment = await ctx.db
       .query('businessEnvironments')
-      .withIndex('by_key', (q) => q.eq('key', sandboxEnvironmentKey))
+      .withIndex('by_key', (q) =>
+        q.eq('key', paymentEnvironmentKey(provider.mode)),
+      )
       .unique();
     if (!environment)
-      return fail('CONFIGURATION_ERROR', 'Sandbox is unavailable');
+      return fail(
+        'CONFIGURATION_ERROR',
+        'Payment provider billing is unavailable',
+      );
     const existing = await ctx.db
       .query('paymentProviderEvents')
       .withIndex('by_provider_connection_mode_traffic_event', (q) =>
@@ -67,9 +73,13 @@ export const receive = internalMutation({
       )
       .unique();
     if (existing) {
+      // Paddle replays the same event with a new notification ID. Keep the
+      // first signed body digest and compare the event facts used for lookup.
       if (
-        existing.payloadDigest !== receipt.payloadDigest ||
-        existing.environmentId !== environment._id
+        existing.environmentId !== environment._id ||
+        existing.kind !== receipt.kind ||
+        existing.providerObjectId !== receipt.providerObjectId ||
+        existing.providerOccurredAt !== receipt.providerOccurredAt
       ) {
         return fail('CONFLICT', 'The event identity has already been received');
       }
@@ -102,7 +112,7 @@ async function matchingOrder(
     )
     .unique();
   return order?.environmentId === event.environmentId &&
-    order.contextKey === 'sandbox'
+    order.contextKey === event.provider.mode
     ? order
     : null;
 }
@@ -117,10 +127,12 @@ function isPending(event: Doc<'paymentProviderEvents'>) {
 export const ready = internalQuery({
   args: { now: v.number() },
   handler: async (ctx, { now }) => {
-    const provider = sandboxConnection(sandboxEnvironmentKey);
+    const provider = activePaymentConnection();
     const environment = await ctx.db
       .query('businessEnvironments')
-      .withIndex('by_key', (q) => q.eq('key', sandboxEnvironmentKey))
+      .withIndex('by_key', (q) =>
+        q.eq('key', paymentEnvironmentKey(provider.mode)),
+      )
       .unique();
     if (!environment) return [];
     const groups = await Promise.all(
@@ -152,10 +164,7 @@ export const load = internalQuery({
     if (
       !event ||
       !isPending(event) ||
-      !samePaymentProvider(
-        event.provider,
-        sandboxConnection(sandboxEnvironmentKey),
-      )
+      !samePaymentProvider(event.provider, activePaymentConnection())
     )
       return null;
     const order = await matchingOrder(ctx, event);
@@ -234,7 +243,7 @@ export const settle = internalMutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const activeProvider = sandboxConnection(sandboxEnvironmentKey);
+    const activeProvider = activePaymentConnection();
     if (args.eventId && args.orderId)
       return fail('VALIDATION_ERROR', 'Ambiguous evidence source');
     const event = args.eventId ? await ctx.db.get(args.eventId) : null;
@@ -264,7 +273,9 @@ export const settle = internalMutation({
     const account = await ctx.db.get(order.accountId);
     const offer = await ctx.db.get(order.offerConfigId);
     if (
-      !account?.sandboxBilling ||
+      !account ||
+      accountBilling(account)?.contextKey !== order.contextKey ||
+      order.contextKey !== activeProvider.mode ||
       !offer ||
       offer.environmentId !== order.environmentId
     ) {

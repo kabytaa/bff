@@ -1,3 +1,4 @@
+import { accountBilling } from './lib/paymentConfiguration';
 import { queryMemberships, insertMembership } from './lib/membershipStorage';
 import { z } from 'zod';
 import { v } from 'convex/values';
@@ -107,17 +108,17 @@ export async function toAccountSummary(
         memberInvitationsEnabled: effective.memberInvitationsEnabled,
       },
       sources: {
-        seatLimit: account.sandboxBilling
+        seatLimit: accountBilling(account)
           ? ('billing_benefit' as const)
           : overrides?.seatLimit === undefined
             ? ('business_default' as const)
             : ('account_override' as const),
-        adminRoleEnabled: account.sandboxBilling
+        adminRoleEnabled: accountBilling(account)
           ? ('billing_benefit' as const)
           : overrides?.adminRoleEnabled === undefined
             ? ('business_default' as const)
             : ('account_override' as const),
-        memberInvitationsEnabled: account.sandboxBilling
+        memberInvitationsEnabled: accountBilling(account)
           ? ('billing_benefit' as const)
           : overrides?.memberInvitationsEnabled === undefined
             ? ('business_default' as const)
@@ -299,8 +300,8 @@ export async function applyAccountPolicyOverrides(
     return fail('FORBIDDEN', 'Only the Owner can change account policy');
   }
 
-  if (account.sandboxBilling)
-    return fail('FORBIDDEN', 'Sandbox billing controls this account policy');
+  if (accountBilling(account))
+    return fail('FORBIDDEN', 'Benefits control this account policy');
   const effectiveSeatLimit =
     policyOverrides.seatLimit ??
     environment.customerAuth.accountDefaults.seatLimit;

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { publicIdentifierSchema } from './auth';
-import { parseBillingHandoffFragment } from './billing';
+import { paddleModeSchema, parseBillingHandoffFragment } from './billing';
 import {
   productAccessIdempotencyKeySchema,
   productAccessKeySchema,
@@ -19,6 +19,8 @@ export const SUBSCRIPTION_RENEWAL_RECOVERY_PATH =
   '/v1/billing/subscription-renewal/recovery';
 export const SUBSCRIPTION_RENEWAL_HANDOFF_PATH =
   '/v1/billing/subscription-renewal/handoff';
+export const SUBSCRIPTION_STOP_RENEWAL_PATH =
+  '/v1/billing/subscription-renewal/stop';
 export const SUBSCRIPTION_METHOD_REPLACEMENT_PATH =
   '/v1/billing/subscription-payment-method';
 export const SUBSCRIPTION_METHOD_HANDOFF_PATH =
@@ -119,12 +121,20 @@ const option = z
     items: z.array(optionItem).min(1).max(8),
   })
   .strict();
+const cancellationOptionSchema = z
+  .object({
+    subscriptionId: publicIdentifierSchema,
+    state: z.enum(['available', 'pending']),
+  })
+  .strict();
 export const subscriptionChangeOptionsSchema = z
   .object({
     current: z
       .object({
         offerKey: productAccessKeySchema,
         paidThroughAt: when,
+        cancellationAt: when.optional(),
+        cancellation: cancellationOptionSchema.optional(),
         failure: z.boolean(),
         recoveryUntil: when.optional(),
         quantities: z.array(subscriptionChangeQuantitySchema).min(1).max(8),
@@ -136,6 +146,28 @@ export const subscriptionChangeOptionsSchema = z
     offers: z.array(option).max(16),
   })
   .strict();
+export const subscriptionStopRenewalRequestSchema = z
+  .object({
+    expectedAccountId: publicIdentifierSchema,
+    subscriptionId: publicIdentifierSchema,
+    expectedPaidThroughAt: when,
+    requestKey: productAccessIdempotencyKeySchema,
+  })
+  .strict();
+export const subscriptionStopRenewalResponseSchema = z.discriminatedUnion(
+  'state',
+  [
+    z.object({ state: z.literal('confirmed'), cancellationAt: when }).strict(),
+    z.object({ state: z.literal('pending') }).strict(),
+    z.object({ state: z.literal('rejected') }).strict(),
+  ],
+);
+export type SubscriptionStopRenewalRequest = z.infer<
+  typeof subscriptionStopRenewalRequestSchema
+>;
+export type SubscriptionStopRenewalResponse = z.infer<
+  typeof subscriptionStopRenewalResponseSchema
+>;
 export const subscriptionRenewalRecoverySchema = z.discriminatedUnion(
   'available',
   [
@@ -165,6 +197,7 @@ export const subscriptionRenewalRecoverySchema = z.discriminatedUnion(
 );
 export const subscriptionRenewalHandoffSchema = z
   .object({
+    mode: paddleModeSchema,
     providerTransactionId: z.string().regex(/^txn_[a-z\d]{26}$/u),
     dueMinor: moneyMinor,
     currency: z.string().regex(/^[A-Z]{3}$/u),
@@ -208,6 +241,7 @@ export const subscriptionMethodHandoffSchema = z.discriminatedUnion('state', [
   z
     .object({
       state: z.literal('ready'),
+      mode: paddleModeSchema,
       dueMinor: z.literal(0),
       providerTransactionId: z.string().regex(/^txn_[a-z\d]{26}$/u),
     })

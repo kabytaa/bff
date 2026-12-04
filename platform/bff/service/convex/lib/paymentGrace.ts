@@ -2,47 +2,54 @@ import type { Doc } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { fail } from './errors';
 import type { BillingBenefitScope } from './paymentBenefits';
-import { sandboxEnvironmentKey } from './paymentConfiguration';
+import {
+  paymentEnvironmentKey,
+  type PaymentMode,
+} from './paymentConfiguration';
 
 const millisecondsPerDay = 86_400_000;
 const defaultRenewalGraceDays = 3;
 
 export function renewalGraceDays(
   override?: number,
-  configured = process.env.BFF_PADDLE_SANDBOX_RENEWAL_GRACE_DAYS,
+  configured?: string,
+  mode: PaymentMode = 'sandbox',
 ) {
+  const configuredDays =
+    configured ??
+    process.env[`BFF_PADDLE_${mode.toUpperCase()}_RENEWAL_GRACE_DAYS`];
   if (
     override === undefined &&
-    configured !== undefined &&
-    !/^\d{1,2}$/u.test(configured)
+    configuredDays !== undefined &&
+    !/^\d{1,2}$/u.test(configuredDays)
   )
-    return fail(
-      'CONFIGURATION_ERROR',
-      'The development renewal grace duration is invalid',
-    );
+    return fail('CONFIGURATION_ERROR', 'The renewal grace duration is invalid');
   const days =
     override ??
-    (configured === undefined ? defaultRenewalGraceDays : Number(configured));
+    (configuredDays === undefined
+      ? defaultRenewalGraceDays
+      : Number(configuredDays));
   if (!Number.isSafeInteger(days) || days < 0 || days > 90)
-    return fail(
-      'CONFIGURATION_ERROR',
-      'The development renewal grace duration is invalid',
-    );
+    return fail('CONFIGURATION_ERROR', 'The renewal grace duration is invalid');
   return days;
 }
 
 export function calculateRenewalGraceEnd(paidThroughAt: number, days: number) {
   const deadline = paidThroughAt + millisecondsPerDay * days;
   if (!Number.isSafeInteger(deadline) || deadline < paidThroughAt)
-    return fail(
-      'CONFIGURATION_ERROR',
-      'The development renewal grace deadline is invalid',
-    );
+    return fail('CONFIGURATION_ERROR', 'The renewal grace deadline is invalid');
   return deadline;
 }
 
 type Benefit = Doc<'accountBenefits'>;
 type Subscription = Doc<'accountSubscriptions'>;
+
+export function cancellationPending(subscription: Subscription) {
+  return (
+    subscription.cancellationClaim?.state === 'dispatching' ||
+    subscription.cancellationClaim?.state === 'unknown'
+  );
+}
 
 export function failedCurrentRenewal(subscription: Subscription) {
   const failure = subscription.renewalFailure;
@@ -107,7 +114,11 @@ export async function effectiveSourcesDuringRenewalGrace(
   )
     return sources;
   const environment = await ctx.db.get(scope.environmentId);
-  if (environment?.key !== sandboxEnvironmentKey) return sources;
+  if (
+    subscription.binding.provider.mode !== scope.contextKey ||
+    environment?.key !== paymentEnvironmentKey(scope.contextKey)
+  )
+    return sources;
   const candidates = sources.filter(
     (source) =>
       source.scope.kind === 'account' &&

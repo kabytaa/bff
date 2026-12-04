@@ -9,6 +9,21 @@ verification. Andrew separately authorized production on 2026-10-14; the
 [release review](../../projects/tablecards/docs/reviews/261014-operator-work-production.md)
 owns actual publication/smoke evidence and limits.
 
+**Proposed successor naming/lifecycle — 2026-10-26:** the
+[active payments brainstorm](../../.agent/brainstorms/261015-paddle-payments.md#accepted-conversation-message-lifecycle-and-config-suffix--2026-10-26)
+selects `conversationMessages`, with bot preparation/execution on the planned
+outgoing message, and `…Configs` suffix names. The diagrams below intentionally
+retain **implemented** `conversationEntries` / `botRuns` / `businessEnvironments`;
+that future migration has not run. Preserve approval, helper retry, tool-resume,
+private visibility and mail-correlation responsibilities when translating them.
+The accepted model cleanup does not authorize autonomous substantive Send.
+
+**Local implementation — 2026-12-03:** Task 3 now implements native planned
+`conversationMessages` and a staged, non-destructive development cutover. The
+[cutover record](261203-conversation-message-cutover.md) owns exact additive schema,
+maintenance gates, migration/rollback and verification. The diagrams below retain
+the prior deployed baseline until the controlled cutover is verified.
+
 **Execution authorization — 2026-10-09:** after documentation checkpoint `41ba411`,
 Andrew authorized unattended implementation and verification ending at development,
 including necessary safe additive schema refinements. The

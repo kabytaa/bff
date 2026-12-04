@@ -20,9 +20,9 @@ import {
   parseInput,
 } from './customerHttp';
 import { fail } from './errors';
-import { paddleSandboxClientFromEnvironment } from './paddle';
+import { paddleClientFromEnvironment } from './paddle';
 import { paddleMethodReplacementFromEnvironment } from './paddleMethodReplacement';
-import { sandboxConnection } from './paymentConfiguration';
+import { paymentConnection } from './paymentConfiguration';
 import {
   billingHandoffExpiration,
   makeBillingHandoff,
@@ -78,7 +78,8 @@ async function activeAutomaticReplacement(
   subscription: Doc<'accountSubscriptions'>,
   currency: string,
 ) {
-  const remote = await paddleSandboxClientFromEnvironment(
+  const remote = await paddleClientFromEnvironment(
+    subscription.binding.provider.mode,
     process.env,
   ).getSubscription(subscription.providerSubscriptionId);
   return (
@@ -111,7 +112,7 @@ const methodHandoff = httpAction(async (ctx, request) => {
       orderId: new URL(request.url).searchParams.get('account'),
       proof: authorization.slice('Bearer '.length),
     });
-    const provider = sandboxConnection(environmentKey);
+    const provider = paymentConnection(environmentKey);
     const unverified = readUnverifiedBillingHandoffScope(proof, Date.now());
     const initial = await ctx.runQuery(
       internal.paymentMethodReplacement.authorizedTarget,
@@ -154,7 +155,11 @@ const methodHandoff = httpAction(async (ctx, request) => {
     };
     const claimKey = await sha256Base64Url(proof);
     requireFreshBillingHandoff(expiresAt, Date.now());
-    const paddle = paddleMethodReplacementFromEnvironment(process.env);
+    const paddle = paddleMethodReplacementFromEnvironment(
+      process.env,
+      undefined,
+      provider.mode,
+    );
     const prior = initial.subscription.paymentMethodReplacement;
     if (
       (!prior ||
@@ -288,6 +293,7 @@ const methodHandoff = httpAction(async (ctx, request) => {
       return respond({ state: 'review' });
     return respond({
       state: 'ready',
+      mode: provider.mode,
       dueMinor: 0,
       providerTransactionId: observed.data.transactionId,
     });

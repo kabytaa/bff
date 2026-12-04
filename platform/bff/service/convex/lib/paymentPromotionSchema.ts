@@ -3,7 +3,7 @@ import { v } from 'convex/values';
 
 const environmentId = v.id('businessEnvironments');
 const accountId = v.id('accounts');
-const contextKey = v.literal('sandbox');
+const contextKey = v.union(v.literal('sandbox'), v.literal('live'));
 const accountScope = { environmentId, accountId, contextKey };
 
 export const promotionAmount = v.union(
@@ -87,7 +87,11 @@ export const paymentPromotionTables = {
     tokenDigest: v.optional(v.string()),
     issuedAt: v.number(),
     validBefore: v.number(),
-    delivery: v.union(v.literal('operator'), v.literal('fixture_capture')),
+    delivery: v.union(
+      v.literal('operator'),
+      v.literal('fixture_capture'),
+      v.literal('in_app'),
+    ),
     reminderDueAt: v.optional(v.number()),
     reminderCapturedAt: v.optional(v.number()),
     reminderOptedOutAt: v.optional(v.number()),

@@ -1,6 +1,6 @@
 # Shared BFF Data Model
 
-Updated: 2026-10-14.
+Updated: 2026-10-26 (implemented/proposed boundary clarification; no schema change).
 
 This document explains the currently implemented shared BFF data model. The
 authoritative schema remains
@@ -184,10 +184,12 @@ when development gates are enabled; only internal trusted fixtures retain that
 legacy writer. No customer JWT can use it to bypass test checkout.
 Turning a user flag off stops future/pending purchases, without removing existing
 access or data. Historical `development_mock` grants remain valid and unchanged.
-No tables/indexes/backfill or destructive migration are needed. Rollout must update
-access-source consumers before creating test grants; only development is deployed
-by this task. `GET /v1/checkouts/availability` reads eligibility for the verified
-current account, not a browser-supplied test flag.
+No tables/indexes/backfill or destructive migration are needed beyond those
+approved additive changes. Access-source consumers were updated before test
+grants; the completed no-charge preview is now production-deployed, as recorded
+in the [production release review](../../projects/tablecards/docs/reviews/261014-operator-work-production.md).
+`GET /v1/checkouts/availability` reads eligibility for the verified current
+account, not a browser-supplied test flag. This is not real billing.
 
 ### `checkoutAttempts`
 
@@ -270,11 +272,44 @@ this general event stream.
 ## Current intentional omissions
 
 The shared schema currently has no payment transactions, subscription records,
-Paddle webhook records, registered plan definitions, per-member premium seat
-assignments, support conversations or product analytics events. Those tables
-are added only in the build that supplies their first real writer and reader.
-Build 3's access grant is an effective development access projection, not a
-pretend billing implementation.
+Paddle webhook records, registered plan definitions or per-member premium seat
+assignments. Those tables are added only in the build that supplies their first
+real writer and reader. The access grant is the current effective-access record
+for defaults/no-charge checkout, not a billing implementation. It also retains
+the authoritative capability/unit template: there is no separate source-benefit
+history from which to rebuild it. Do not treat it as a disposable cache when
+designing the future migration.
+
+Support conversations, entries, bot runs, email/attachment records and
+`businessEvents` are already implemented in
+[schema.ts](../../platform/bff/service/convex/schema.ts); the earlier omission
+list was stale. Their current contracts are covered by the
+[Operator work architecture](operator-work.md). They do not establish a
+financial journal or payment-action audit. The proposed payments schema remains
+in the [current contract](../../.agent/brainstorms/261015-paddle-payments.md#current-proposed-erd-and-contract--2026-10-24),
+not part of this implemented reference.
+
+The October 25 proposal merges source rights and consumable counters into
+`accountBenefits`, with `accountBenefitTransactions` and a derived
+`accountBenefitSummary`; bounded checkout moves onto orders and operator audit
+is not a separate collection. Those are design decisions, not deployed renames.
+Migration must reconstruct truthful default/mock benefits from the access grant,
+existing buckets and reservations, preserving lifetime consumption and source
+provenance without invented historical orders/payments. Only then can a derived
+summary be built. The shared glossary must distinguish proposed table names
+from actual `accountAccessGrants`, `accountUnitBuckets` and `checkoutAttempts`.
+
+The [October 26 message/config decision](../../.agent/brainstorms/261015-paddle-payments.md#accepted-conversation-message-lifecycle-and-config-suffix--2026-10-26)
+also proposes `conversationMessages` for message rows, with bot preparation/
+execution on the intended outgoing message instead of a separate `botRuns`
+collection. `conversations` remains the support/helper thread. The proposed
+configuration names are `businessEnvironmentConfigs`, `offerConfigs` and
+`discountConfigs`, with correspondingly named references. The actual schema
+still uses `conversationEntries`, `botRuns` and `businessEnvironments`; these
+are migration mappings, not deployed aliases. Preserve current draft/approval,
+attempt/retry, tool-resume and unresolved-delivery responsibilities when designing
+that later migration. Bot-first workflow does not remove explicit human Send
+or financial-action approval requirements.
 
 Business product records live in the Business's own deployment. TableCards,
 for example, stores BFF `accounts.publicId` and `businessUsers.publicId` as

@@ -1,3 +1,4 @@
+import { accountBilling } from './lib/paymentConfiguration';
 import {
   UNIT_RESERVATION_TTL_SECONDS,
   publicIdentifierSchema,
@@ -213,19 +214,19 @@ async function sandboxBalance(
   scope: BenefitScope,
   now: number,
 ) {
-  if (context.account.sandboxBilling?.lane === 'preparing')
-    return fail('FORBIDDEN', 'Sandbox access is not ready');
+  if (accountBilling(context.account)?.lane === 'preparing')
+    return fail('FORBIDDEN', 'Account access is not ready');
   const { sources } = await readApplicableBenefitSources(ctx, {
     environmentId: context.environment._id,
     accountId: context.account._id,
-    contextKey: 'sandbox',
+    contextKey: accountBilling(context.account)!.contextKey,
     scope,
     now,
   });
   let allowance = 0;
   let consumed = 0;
   let reserved = 0;
-  let updatedAt = context.account.sandboxBilling!.updatedAt;
+  let updatedAt = accountBilling(context.account)!.updatedAt;
   for (const source of sources) {
     if (source.capability.key !== unitType) continue;
     if (source.capability.behavior !== 'consumable' || !source.counters)
@@ -240,7 +241,7 @@ async function sandboxBalance(
   return {
     accountId: context.account.publicId,
     unitType,
-    periodKey: 'sandbox-current',
+    periodKey: `${accountBilling(context.account)!.contextKey}-current`,
     allowance,
     consumed,
     reserved,
@@ -259,7 +260,7 @@ async function sandboxReservationResult(
     reservation: {
       id: hold.publicId,
       unitType: hold.capabilityKey,
-      periodKey: 'sandbox-current',
+      periodKey: `${accountBilling(context.account)!.contextKey}-current`,
       amount: hold.allocations.reduce(
         (total, allocation) => total + allocation.amount,
         0,
@@ -293,7 +294,7 @@ async function sandboxTransition(
   if (args.serviceAuthorized !== true)
     return fail(
       'FORBIDDEN',
-      'Sandbox unit work requires the trusted Business service',
+      'Credit usage requires the trusted Business service',
     );
   const hold = await ctx.db
     .query('accountBenefitTransactions')
@@ -309,7 +310,7 @@ async function sandboxTransition(
     hold.recordType !== 'reservation' ||
     hold.accountId !== context.account._id ||
     hold.userId !== context.user._id ||
-    hold.contextKey !== 'sandbox'
+    hold.contextKey !== accountBilling(context.account)?.contextKey
   )
     return fail('NOT_FOUND', 'Unit reservation was not found');
   if (hold.workKey !== args.idempotencyKey)
@@ -317,13 +318,13 @@ async function sandboxTransition(
   const policy = await sandboxAccountPolicy(ctx, {
     environmentId: context.environment._id,
     accountId: context.account._id,
-    contextKey: 'sandbox',
+    contextKey: accountBilling(context.account)!.contextKey,
     now: args.now,
   });
   const result = await settleBenefitReservation(ctx, {
     environmentId: context.environment._id,
     accountId: context.account._id,
-    contextKey: 'sandbox',
+    contextKey: accountBilling(context.account)!.contextKey,
     userId: context.user._id,
     reservationId: hold._id,
     workKey: args.idempotencyKey,
@@ -346,7 +347,7 @@ export const balanceForAccount = internalQuery({
       unitType: args.unitType,
     });
     const context = await resolveAccountContext(ctx, args);
-    if (context.account.sandboxBilling)
+    if (accountBilling(context.account))
       return await sandboxBalance(
         ctx,
         context,
@@ -403,18 +404,18 @@ export const reserveForAccount = internalMutation({
       args.reservationPublicId,
     );
     const context = await resolveAccountContext(ctx, args);
-    if (context.account.sandboxBilling) {
+    if (accountBilling(context.account)) {
       if (args.serviceAuthorized !== true)
         return fail(
           'FORBIDDEN',
-          'Sandbox unit work requires the trusted Business service',
+          'Credit usage requires the trusted Business service',
         );
-      if (context.account.sandboxBilling.lane === 'preparing')
-        return fail('FORBIDDEN', 'Sandbox access is not ready');
+      if (accountBilling(context.account)?.lane === 'preparing')
+        return fail('FORBIDDEN', 'Account access is not ready');
       const policy = await sandboxAccountPolicy(ctx, {
         environmentId: context.environment._id,
         accountId: context.account._id,
-        contextKey: 'sandbox',
+        contextKey: accountBilling(context.account)!.contextKey,
         now: args.now,
       });
       if (policy.restricted) {
@@ -424,7 +425,7 @@ export const reserveForAccount = internalMutation({
             q
               .eq('environmentId', context.environment._id)
               .eq('accountId', context.account._id)
-              .eq('contextKey', 'sandbox')
+              .eq('contextKey', accountBilling(context.account)!.contextKey)
               .eq('recordType', 'reservation')
               .eq('workKey', input.idempotencyKey),
           )
@@ -435,7 +436,7 @@ export const reserveForAccount = internalMutation({
       let hold = await reserveBenefitUnits(ctx, {
         environmentId: context.environment._id,
         accountId: context.account._id,
-        contextKey: 'sandbox',
+        contextKey: accountBilling(context.account)!.contextKey,
         userId: context.user._id,
         scope: requestedBenefitScope(args.resource),
         capabilityKey: input.unitType,
@@ -449,7 +450,7 @@ export const reserveForAccount = internalMutation({
         hold = await settleBenefitReservation(ctx, {
           environmentId: context.environment._id,
           accountId: context.account._id,
-          contextKey: 'sandbox',
+          contextKey: accountBilling(context.account)!.contextKey,
           userId: context.user._id,
           reservationId: hold._id,
           workKey: input.idempotencyKey,
@@ -611,7 +612,7 @@ export const commitForAccount = internalMutation({
       idempotencyKey: args.idempotencyKey,
     });
     const context = await resolveAccountContext(ctx, args);
-    if (context.account.sandboxBilling)
+    if (accountBilling(context.account))
       return await sandboxTransition(ctx, context, args, 'commit');
     let reservation = await findOwnedReservation(ctx, context, input);
     if (reservation.state === 'reserved' && reservation.expiresAt <= args.now) {
@@ -657,7 +658,7 @@ export const releaseForAccount = internalMutation({
       idempotencyKey: args.idempotencyKey,
     });
     const context = await resolveAccountContext(ctx, args);
-    if (context.account.sandboxBilling)
+    if (accountBilling(context.account))
       return await sandboxTransition(ctx, context, args, 'release');
     let reservation = await findOwnedReservation(ctx, context, input);
     if (reservation.state === 'reserved') {

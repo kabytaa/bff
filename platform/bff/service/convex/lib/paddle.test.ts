@@ -2,10 +2,14 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   createPaddleSandboxClient,
+  paddleClientFromEnvironment,
   paddleSandboxClientFromEnvironment,
+  PaddleConfigurationError,
   PaddleSandboxConfigurationError,
+  PADDLE_LIVE_API_KEY,
   PADDLE_SANDBOX_API_KEY,
 } from './paddle';
+import { PADDLE_LIVE_API_ORIGIN } from './paddleTransport';
 
 const fakeKey = [
   'pdl',
@@ -98,6 +102,188 @@ function stub(response: () => Response | Promise<Response>) {
     client: createPaddleSandboxClient({ apiKey: fakeKey, fetcher }),
   };
 }
+
+describe('Paddle Live API adapter', () => {
+  const liveKey = fakeKey.replace('_sdbx_', '_live_');
+  const environment = { [PADDLE_LIVE_API_KEY]: liveKey };
+  const email = 'buyer+tablecards@example.test';
+  const activeCustomer = { id: customerId, email, status: 'active' };
+  const completePage = { pagination: { has_more: false } };
+
+  it('pins the live host and rejects Sandbox credentials and arbitrary origins', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () =>
+      Response.json({ data: transaction() }),
+    );
+    for (const invalid of [
+      { [PADDLE_SANDBOX_API_KEY]: fakeKey },
+      { [PADDLE_LIVE_API_KEY]: fakeKey },
+      {
+        ...environment,
+        [PADDLE_LIVE_API_ORIGIN]: 'https://sandbox-api.paddle.com',
+      },
+      {
+        ...environment,
+        [PADDLE_LIVE_API_ORIGIN]: 'https://api.paddle.com.example.test',
+      },
+      {
+        ...environment,
+        [PADDLE_LIVE_API_ORIGIN]: 'https://api.paddle.com@fake.example.test',
+      },
+    ]) {
+      expect(() =>
+        paddleClientFromEnvironment('live', invalid, fetcher),
+      ).toThrow(PaddleConfigurationError);
+    }
+    expect(fetcher).not.toHaveBeenCalled();
+    const client = paddleClientFromEnvironment(
+      'live',
+      { ...environment, [PADDLE_LIVE_API_ORIGIN]: 'https://api.paddle.com/' },
+      fetcher,
+    );
+    expect(await client.getTransaction(transactionId)).toMatchObject({
+      ok: true,
+      data: { transactionId },
+    });
+    expect(fetcher).toHaveBeenCalledWith(
+      `https://api.paddle.com/transactions/${transactionId}`,
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: `Bearer ${liveKey}`,
+        }),
+        redirect: 'error',
+      }),
+    );
+  });
+
+  it('resolves only the exact active email, and identifies competing customer creation', async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockImplementationOnce(async () =>
+        Response.json({ data: [activeCustomer], meta: completePage }),
+      )
+      .mockImplementationOnce(async () =>
+        Response.json({
+          data: [{ ...activeCustomer, email: 'different@example.test' }],
+          meta: completePage,
+        }),
+      )
+      .mockImplementationOnce(async () =>
+        Response.json({
+          data: [{ ...activeCustomer, status: 'archived' }],
+          meta: completePage,
+        }),
+      )
+      .mockImplementationOnce(async () =>
+        Response.json({ data: [], meta: completePage }),
+      )
+      .mockImplementationOnce(async () =>
+        Response.json(
+          { error: { code: 'customer_already_exists' } },
+          { status: 409 },
+        ),
+      );
+    const client = paddleClientFromEnvironment('live', environment, fetcher);
+    expect(await client.findCustomerByEmail(email)).toEqual({
+      ok: true,
+      data: { customerId },
+    });
+    expect(
+      new URL(String(fetcher.mock.calls[0]?.[0])).searchParams.get('email'),
+    ).toBe(email);
+    for (let count = 0; count < 2; count++) {
+      expect(await client.findCustomerByEmail(email)).toEqual({
+        ok: false,
+        code: 'provider_response_invalid',
+      });
+    }
+    expect(await client.findCustomerByEmail(email)).toEqual({
+      ok: true,
+      data: null,
+    });
+    expect(await client.createCustomer(email)).toEqual({
+      ok: false,
+      code: 'provider_rejected',
+      status: 409,
+    });
+  });
+
+  it('reads back only an address attached to the exact customer, location, and reference', async () => {
+    const pastAddressId = `add_${'b'.repeat(26)}`;
+    const address = {
+      id: addressId,
+      customer_id: customerId,
+      country_code: 'GB',
+      postal_code: 'SW1A 1AA',
+      status: 'active',
+      custom_data: { bff_address_ref: 'synthetic-order-address' },
+    };
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockImplementationOnce(async () =>
+        Response.json({
+          data: [{ ...address, id: pastAddressId, custom_data: null }],
+          meta: { pagination: { has_more: true } },
+        }),
+      )
+      .mockImplementationOnce(async () =>
+        Response.json({
+          data: [address],
+          meta: completePage,
+        }),
+      )
+      .mockImplementationOnce(async () =>
+        Response.json({ data: address }, { status: 201 }),
+      )
+      .mockImplementationOnce(async () =>
+        Response.json({
+          data: [{ ...address, customer_id: `ctm_${'z'.repeat(26)}` }],
+          meta: completePage,
+        }),
+      );
+    const client = paddleClientFromEnvironment('live', environment, fetcher);
+    expect(
+      await client.listAddresses(
+        customerId,
+        'GB',
+        'sw1a 1aa',
+        'synthetic-order-address',
+      ),
+    ).toEqual({
+      ok: true,
+      data: [{ addressId }],
+    });
+    expect(
+      new URL(String(fetcher.mock.calls[1]?.[0])).searchParams.get('after'),
+    ).toBe(pastAddressId);
+    expect(
+      await client.createAddress(
+        customerId,
+        'GB',
+        'SW1A 1AA',
+        'synthetic-order-address',
+      ),
+    ).toEqual({
+      ok: true,
+      data: { addressId },
+    });
+    expect(JSON.parse(String(fetcher.mock.calls[2]?.[1]?.body))).toEqual({
+      country_code: 'GB',
+      postal_code: 'SW1A 1AA',
+      custom_data: { bff_address_ref: 'synthetic-order-address' },
+    });
+    expect(
+      await client.listAddresses(
+        customerId,
+        'GB',
+        'SW1A 1AA',
+        'synthetic-order-address',
+      ),
+    ).toEqual({
+      ok: false,
+      code: 'provider_response_invalid',
+    });
+  });
+});
 
 describe('Paddle Sandbox API adapter', () => {
   it('pins Sandbox and refuses live or malformed keys without exposing them', () => {

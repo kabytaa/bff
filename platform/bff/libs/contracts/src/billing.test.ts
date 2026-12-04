@@ -79,7 +79,7 @@ describe('shared billing contracts', () => {
     }
   });
 
-  it('allows only a pending Sandbox checkout handoff and same-Business terms', () => {
+  it('allows a pending checkout handoff only for a valid provider mode and same-Business terms', () => {
     const checkout = {
       provider: 'paddle',
       mode: 'sandbox',
@@ -101,6 +101,13 @@ describe('shared billing contracts', () => {
         ...quote,
         status: 'checkout_pending',
         checkout: { ...checkout, mode: 'live' },
+      }).success,
+    ).toBe(true);
+    expect(
+      billingOrderStatusSchema.safeParse({
+        ...quote,
+        status: 'checkout_pending',
+        checkout: { ...checkout, mode: 'staging' },
       }).success,
     ).toBe(false);
     expect(

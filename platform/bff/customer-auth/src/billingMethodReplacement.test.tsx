@@ -10,7 +10,7 @@ import {
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { BillingMethodReplacement } from './billingMethodReplacement';
-import * as paddle from './paddleSandbox';
+import * as paddle from './paddleCheckout';
 
 afterEach(() => {
   cleanup();
@@ -27,13 +27,14 @@ it('shows zero-charge consent, rejects a payable result, and confirms only from 
     proof: 'a'.repeat(43),
   };
   const transactionId = `txn_${'r'.repeat(26)}`;
-  let outcome: Parameters<paddle.OpenSandboxCheckout>[2] | undefined;
+  let outcome: Parameters<paddle.OpenPaddleCheckout>[3] | undefined;
   let amount = 100;
   let readback: ((response: Response) => void) | undefined;
   const transfer = vi.fn<typeof fetch>(async (_url, init) => {
     if (init?.method === 'POST')
       return Response.json({
         state: 'ready',
+        mode: 'sandbox',
         dueMinor: amount,
         providerTransactionId: transactionId,
       });
@@ -44,12 +45,15 @@ it('shows zero-charge consent, rejects a payable result, and confirms only from 
   });
   vi.stubGlobal('fetch', transfer);
   const open = vi
-    .spyOn(paddle, 'openSandboxCheckout')
-    .mockImplementation(async (_token, _id, callback) => {
+    .spyOn(paddle, 'openPaddleCheckout')
+    .mockImplementation(async (_mode, _token, _id, callback) => {
       outcome = callback;
     });
   render(
-    <BillingMethodReplacement {...{ bffSiteUrl, clientToken, handoff }} />,
+    <BillingMethodReplacement
+      {...{ bffSiteUrl, clientToken, handoff }}
+      paddleMode="sandbox"
+    />,
   );
   const button = await screen.findByRole('button', {
     name: 'Continue to Paddle',
@@ -68,6 +72,7 @@ it('shows zero-charge consent, rejects a payable result, and confirms only from 
   fireEvent.click(button);
   await waitFor(() =>
     expect(open).toHaveBeenCalledExactlyOnceWith(
+      'sandbox',
       clientToken,
       transactionId,
       expect.any(Function),

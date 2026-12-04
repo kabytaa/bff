@@ -6,31 +6,40 @@ import {
 } from '@bff/contracts';
 import { useEffect, useState } from 'react';
 import type { z } from 'zod';
+import { CheckoutFrame } from './checkoutFrame';
 
-import { isSandboxClientToken, openSandboxCheckout } from './paddleSandbox';
+import {
+  isPaddleClientToken,
+  openPaddleCheckout,
+  type PaddleMode,
+} from './paddleCheckout';
 
 export function BillingRecovery({
   bffSiteUrl,
   handoff,
   clientToken,
+  paddleMode,
 }: {
   bffSiteUrl: string;
   handoff: BillingHandoff | null;
   clientToken: string;
+  paddleMode: PaddleMode;
 }) {
   const [renewal, setRenewal] = useState<z.infer<
     typeof subscriptionRenewalHandoffSchema
   > | null>(null);
   const [busy, setBusy] = useState(false);
+  const [verifiedEnvironmentKey, setVerifiedEnvironmentKey] =
+    useState<string>();
   const [message, setMessage] = useState(
     handoff
       ? 'Checking your renewal…'
       : 'Open a current renewal link from your account.',
   );
-  const enabled = isSandboxClientToken(clientToken);
+  const enabled = isPaddleClientToken(paddleMode, clientToken);
 
   useEffect(() => {
-    if (!handoff) return;
+    if (!handoff || !enabled) return;
     const controller = new AbortController();
     void (async () => {
       try {
@@ -57,8 +66,11 @@ export function BillingRecovery({
         const data = subscriptionRenewalHandoffSchema.parse(
           await response.json(),
         );
+        if (data.mode !== paddleMode)
+          throw new Error('Unexpected checkout mode.');
         if (!controller.signal.aborted) {
           setRenewal(data);
+          setVerifiedEnvironmentKey(handoff.environmentKey);
           setMessage('');
         }
       } catch {
@@ -69,7 +81,7 @@ export function BillingRecovery({
       }
     })();
     return () => controller.abort();
-  }, [handoff, bffSiteUrl]);
+  }, [handoff, bffSiteUrl, enabled, paddleMode]);
 
   const format =
     renewal &&
@@ -78,36 +90,44 @@ export function BillingRecovery({
       currency: renewal.currency,
     });
   return (
-    <main className="auth-shell" data-theme="system">
-      <section
-        className="auth-card"
-        aria-labelledby="billing-recovery-title"
-        aria-busy={busy}
-      >
-        <h1 id="billing-recovery-title">Retry your renewal payment</h1>
-        {renewal && format ? (
-          <p>
-            Amount due{' '}
-            {format.format(
-              renewal.dueMinor /
-                10 ** (format.resolvedOptions().maximumFractionDigits ?? 2),
-            )}
-            .
-          </p>
-        ) : null}
-        {renewal && enabled ? (
-          <p className="description">
+    <CheckoutFrame
+      title="Retry your renewal payment"
+      verifiedEnvironmentKey={verifiedEnvironmentKey}
+      busy={busy}
+    >
+      {renewal && format ? (
+        <dl className="checkout-totals">
+          <div className="checkout-total">
+            <dt>Amount due</dt>
+            <dd>
+              {format.format(
+                renewal.dueMinor /
+                  10 ** (format.resolvedOptions().maximumFractionDigits ?? 2),
+              )}
+            </dd>
+          </div>
+        </dl>
+      ) : null}
+      <div className="checkout-payment">
+        {renewal && enabled && paddleMode === 'sandbox' ? (
+          <p className="checkout-note">
             Test mode. Use a Paddle test card. No real money is charged.
           </p>
         ) : null}
-        {message ? <p role="status">{message}</p> : null}
+        {message ? (
+          <p role="status" className="checkout-note">
+            {message}
+          </p>
+        ) : null}
         {renewal ? (
           <button
+            className="checkout-primary"
             type="button"
             disabled={busy || !enabled}
             onClick={() => {
               setBusy(true);
-              void openSandboxCheckout(
+              void openPaddleCheckout(
+                renewal.mode,
                 clientToken,
                 renewal.providerTransactionId,
                 (outcome) => {
@@ -129,10 +149,14 @@ export function BillingRecovery({
             Continue to Paddle
           </button>
         ) : null}
-        <button type="button" onClick={() => window.history.back()}>
+        <button
+          className="checkout-secondary"
+          type="button"
+          onClick={() => window.history.back()}
+        >
           Return to your account
         </button>
-      </section>
-    </main>
+      </div>
+    </CheckoutFrame>
   );
 }

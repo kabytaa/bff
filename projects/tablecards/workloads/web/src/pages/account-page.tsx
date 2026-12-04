@@ -32,7 +32,7 @@ export function Component() {
     readonly message: string;
     readonly operation: 'usage' | 'payment-method' | 'rename';
   } | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [showCheckoutReturn, setShowCheckoutReturn] = useState(false);
   const [linkedPromotion] = useState(() => {
     const linked =
       privatePromotionFromHash(window.location.hash) ??
@@ -47,6 +47,7 @@ export function Component() {
   const [busy, setBusy] = useState(false);
   const [workspaceName, setWorkspaceName] = useState('');
   const [renaming, setRenaming] = useState(false);
+  const [renameSaved, setRenameSaved] = useState(false);
   const loadSequence = useRef(0);
   const requestedOffer = searchParams.get('offer');
   const checkoutResult = searchParams.get('checkout');
@@ -62,7 +63,10 @@ export function Component() {
       : undefined;
   const accountId = account?.id;
   const workspace = projectList?.accountId === accountId ? projectList : null;
-  const isOwner = account?.membership.role === 'owner';
+  const role = account?.membership.role;
+  const isOwner = role === 'owner';
+  const workspaceLabel =
+    account?.displayName ?? (isOwner ? 'My workspace' : 'Shared workspace');
   const canReplacePaymentMethod =
     workspace !== null && access?.paymentMethodReplacementAvailable;
   const planNotice =
@@ -98,13 +102,8 @@ export function Component() {
     }
   }, []);
   useEffect(() => {
-    setWorkspaceName(
-      account?.displayName ??
-        (account?.membership.role === 'owner'
-          ? 'My workspace'
-          : 'Shared workspace'),
-    );
-  }, [account?.displayName, account?.id, account?.membership.role]);
+    setWorkspaceName(workspaceLabel);
+  }, [accountId, workspaceLabel]);
 
   const load = useCallback(async () => {
     const sequence = ++loadSequence.current;
@@ -134,25 +133,26 @@ export function Component() {
   }, [load, snapshot.generation]);
 
   useEffect(() => {
-    if (checkoutResult === 'success') {
-      setNotice('Your access was updated successfully.');
-      setSearchParams({}, { replace: true });
-    } else if (checkoutResult === 'cancelled') {
-      setNotice('Checkout was cancelled. Your access was not changed.');
+    if (checkoutResult === 'success' || checkoutResult === 'cancelled') {
+      setShowCheckoutReturn(true);
       setSearchParams({}, { replace: true });
     }
   }, [checkoutResult, setSearchParams]);
 
   return (
-    <section className="app-page" aria-labelledby="account-title">
+    <section className="app-page account-page" aria-labelledby="account-title">
       <header className="page-header">
         <div>
-          <p className="eyebrow">Workspace settings</p>
           <h1 id="account-title">Account and usage</h1>
-          <p>Manage your plan, usage, and workspace.</p>
+          {account ? (
+            <p className="account-workspace">
+              <strong>{workspaceLabel}</strong>
+              <span className="role-badge">Your role: {role}</span>
+            </p>
+          ) : null}
         </div>
       </header>
-      {error ? (
+      {error && error.operation !== 'rename' ? (
         <p className="notice error" role="alert">
           {error.message}
           {!busy && error.operation === 'usage' ? (
@@ -182,9 +182,9 @@ export function Component() {
           {planNotice}
         </p>
       ) : null}
-      {notice ? (
-        <p className="notice success" role="status">
-          {notice}
+      {showCheckoutReturn ? (
+        <p className="notice" role="status">
+          Your current offer and usage are shown below.
         </p>
       ) : null}
       {requestedPaidOfferId ? checkoutSection : null}
@@ -192,11 +192,14 @@ export function Component() {
         <article>
           <span>Current offer</span>
           <strong>{access?.offerName ?? 'Loading…'}</strong>
+          <Link className="text-button account-usage-link" to="/#pricing">
+            View plans
+          </Link>
         </article>
         <article>
           <span>Active projects</span>
           <strong>
-            {workspace?.projects.length ?? 0} /{' '}
+            {workspace?.projects.length ?? '—'} /{' '}
             {access?.maxActiveProjects ?? '—'}
           </strong>
           <small>Maximum {access?.maxCardsPerProject ?? '—'} cards each</small>
@@ -216,79 +219,25 @@ export function Component() {
           <span>Members</span>
           <strong>
             {account?.activeMemberCount ?? '—'} /{' '}
-            {access?.collaborationSeats ?? 1}
+            {access?.collaborationSeats ?? '—'}
           </strong>
-          <small>Your role: {account?.membership.role ?? 'member'}</small>
+          {access?.teamAccessEnabled ? (
+            <Link
+              className="text-button account-usage-link"
+              to="/settings/team"
+            >
+              {isOwner || role === 'admin' ? 'Manage team' : 'View team'}
+            </Link>
+          ) : access ? (
+            <small>Team collaboration is included with Studio.</small>
+          ) : null}
         </article>
       </div>
-
-      <section className="page-section account-actions">
-        <h2>Workspace</h2>
-        <p>
-          {account?.displayName ??
-            (account?.membership.role === 'owner'
-              ? 'My workspace'
-              : 'Shared workspace')}
+      {account && !isOwner && !planNotice ? (
+        <p className="muted account-permission-note">
+          Only the Owner can change this workspace's plan.
         </p>
-        {account?.membership.role === 'owner' ? (
-          <form
-            className="workspace-name-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!workspaceName.trim()) return;
-              setRenaming(true);
-              setError(null);
-              void client
-                .renameAccount({
-                  accountId: account.id,
-                  displayName: workspaceName.trim(),
-                })
-                .then(() => setNotice('Workspace name saved.'))
-                .catch((caught: unknown) =>
-                  setError({
-                    operation: 'rename',
-                    message: safeProductMessage(
-                      caught,
-                      'The workspace could not be renamed.',
-                    ),
-                  }),
-                )
-                .finally(() => setRenaming(false));
-            }}
-          >
-            <label htmlFor="workspace-name">Workspace name</label>
-            <input
-              id="workspace-name"
-              value={workspaceName}
-              required
-              maxLength={120}
-              onChange={(event) => setWorkspaceName(event.target.value)}
-            />
-            <button
-              className="secondary-button"
-              type="submit"
-              disabled={renaming || !workspaceName.trim()}
-            >
-              {renaming ? 'Saving name…' : 'Save workspace name'}
-            </button>
-          </form>
-        ) : null}
-        {access?.teamAccessEnabled ? (
-          <Link className="secondary-button" to="/settings/team">
-            Manage team
-          </Link>
-        ) : (
-          <p className="muted">Team collaboration is included with Studio.</p>
-        )}
-        <Link className="text-link" to="/#pricing">
-          View plans
-        </Link>
-        {account?.membership.role !== 'owner' ? (
-          <p className="muted">
-            Only the Owner can change this workspace's plan.
-          </p>
-        ) : null}
-      </section>
+      ) : null}
 
       {isOwner && backend.subscriptionChanges ? (
         <SubscriptionChangesPanel
@@ -336,6 +285,66 @@ export function Component() {
         </section>
       ) : null}
       {requestedPaidOfferId ? null : checkoutSection}
+      {account && isOwner ? (
+        <section className="page-section account-actions">
+          <h2>Workspace</h2>
+          <form
+            className="workspace-name-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!workspaceName.trim()) return;
+              setRenaming(true);
+              setRenameSaved(false);
+              setError(null);
+              void client
+                .renameAccount({
+                  accountId: account.id,
+                  displayName: workspaceName.trim(),
+                })
+                .then(() => setRenameSaved(true))
+                .catch((caught: unknown) =>
+                  setError({
+                    operation: 'rename',
+                    message: safeProductMessage(
+                      caught,
+                      'The workspace could not be renamed.',
+                    ),
+                  }),
+                )
+                .finally(() => setRenaming(false));
+            }}
+          >
+            <label htmlFor="workspace-name">Workspace name</label>
+            <input
+              id="workspace-name"
+              value={workspaceName}
+              required
+              maxLength={120}
+              onChange={(event) => {
+                setWorkspaceName(event.target.value);
+                setRenameSaved(false);
+              }}
+            />
+            <button
+              className="secondary-button"
+              type="submit"
+              disabled={renaming || !workspaceName.trim()}
+            >
+              {renaming ? 'Saving name…' : 'Save workspace name'}
+            </button>
+            {renameSaved ? (
+              <p className="notice success" role="status">
+                Workspace name saved.
+              </p>
+            ) : null}
+            {error?.operation === 'rename' ? (
+              <p className="notice error" role="alert">
+                {error.message}
+              </p>
+            ) : null}
+          </form>
+        </section>
+      ) : null}
     </section>
   );
 }

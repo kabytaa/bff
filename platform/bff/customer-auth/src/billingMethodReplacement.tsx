@@ -6,8 +6,13 @@ import {
   type SubscriptionMethodHandoff,
 } from '@bff/contracts';
 import { useCallback, useEffect, useState } from 'react';
+import { CheckoutFrame } from './checkoutFrame';
 
-import { isSandboxClientToken, openSandboxCheckout } from './paddleSandbox';
+import {
+  isPaddleClientToken,
+  openPaddleCheckout,
+  type PaddleMode,
+} from './paddleCheckout';
 
 const descriptions: Record<SubscriptionMethodHandoff['state'], string> = {
   available: 'Continue to Paddle to enter your replacement card.',
@@ -24,15 +29,17 @@ export function BillingMethodReplacement({
   bffSiteUrl,
   handoff,
   clientToken,
+  paddleMode,
 }: {
   bffSiteUrl: string;
   handoff: BillingHandoff | null;
   clientToken: string;
+  paddleMode: PaddleMode;
 }) {
   const [view, setView] = useState<SubscriptionMethodHandoff | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const enabled = isSandboxClientToken(clientToken);
+  const enabled = isPaddleClientToken(paddleMode, clientToken);
   const read = useCallback(
     async (method: 'GET' | 'POST', signal?: AbortSignal) => {
       if (!handoff) throw new Error('Payment-method link unavailable');
@@ -55,13 +62,18 @@ export function BillingMethodReplacement({
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       });
       if (!response.ok) throw new Error('Payment-method link unavailable');
-      return subscriptionMethodHandoffSchema.parse(await response.json());
+      const result = subscriptionMethodHandoffSchema.parse(
+        await response.json(),
+      );
+      if (result.state === 'ready' && result.mode !== paddleMode)
+        throw new Error('Unexpected checkout mode.');
+      return result;
     },
-    [handoff, bffSiteUrl],
+    [handoff, bffSiteUrl, paddleMode],
   );
 
   useEffect(() => {
-    if (!handoff) return;
+    if (!handoff || !enabled) return;
     const controller = new AbortController();
     void read('GET', controller.signal)
       .then((result) => {
@@ -72,7 +84,7 @@ export function BillingMethodReplacement({
           setError('Open a current payment link from your account.');
       });
     return () => controller.abort();
-  }, [handoff, read]);
+  }, [handoff, read, enabled]);
 
   async function checkStatus() {
     setError('');
@@ -97,7 +109,8 @@ export function BillingMethodReplacement({
         setBusy(false);
         return;
       }
-      await openSandboxCheckout(
+      await openPaddleCheckout(
+        confirmed.mode,
         clientToken,
         confirmed.providerTransactionId,
         (outcome) => {
@@ -127,23 +140,35 @@ export function BillingMethodReplacement({
         : 'Open a current payment link from your account.');
 
   return (
-    <main className="auth-shell" data-theme="system">
-      <section
-        className="auth-card"
-        aria-labelledby="billing-payment-method-title"
-        aria-busy={busy}
-      >
-        <h1 id="billing-payment-method-title">Replace your payment method</h1>
-        <p>
-          No charge today. Your new card will be used for future subscription
-          payments.
-        </p>
-        {canOpen && enabled ? (
-          <p className="description">Test mode. Use a Paddle test card.</p>
+    <CheckoutFrame
+      title="Replace your payment method"
+      verifiedEnvironmentKey={view ? handoff?.environmentKey : undefined}
+      busy={busy}
+    >
+      <p className="checkout-muted">
+        No charge today. Your new card will be used for future subscription
+        payments.
+      </p>
+      <div className="checkout-payment">
+        {canOpen && enabled && paddleMode === 'sandbox' ? (
+          <p className="checkout-note">Test mode. Use a Paddle test card.</p>
         ) : null}
-        <p role="status">{notice}</p>
+        <p
+          className="checkout-note"
+          data-kind={
+            error
+              ? 'error'
+              : view?.state === 'completed'
+                ? 'success'
+                : undefined
+          }
+          role={error ? 'alert' : 'status'}
+        >
+          {notice}
+        </p>
         {canOpen && (
           <button
+            className="checkout-primary"
             type="button"
             disabled={busy || !enabled}
             onClick={() => void openForm()}
@@ -151,26 +176,33 @@ export function BillingMethodReplacement({
             Continue to Paddle
           </button>
         )}
-        {handoff &&
-          (error ||
-            view?.state === 'ready' ||
-            view?.state === 'processing' ||
-            view?.state === 'review') && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                setBusy(true);
-                void checkStatus();
-              }}
-            >
-              Check replacement status
-            </button>
-          )}
-        <button type="button" onClick={() => window.history.back()}>
-          Return to your account
-        </button>
-      </section>
-    </main>
+        <div className="checkout-controls">
+          <button
+            className="checkout-secondary"
+            type="button"
+            onClick={() => window.history.back()}
+          >
+            Return to your account
+          </button>
+          {handoff &&
+            (error ||
+              view?.state === 'ready' ||
+              view?.state === 'processing' ||
+              view?.state === 'review') && (
+              <button
+                className="checkout-secondary"
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setBusy(true);
+                  void checkStatus();
+                }}
+              >
+                Check replacement status
+              </button>
+            )}
+        </div>
+      </div>
+    </CheckoutFrame>
   );
 }

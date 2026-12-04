@@ -1,7 +1,10 @@
 import { z } from 'zod';
 
-import { PADDLE_SANDBOX_API_KEY } from './paddle';
-import { createPaddleSandboxRequest } from './paddleTransport';
+import {
+  createPaddleRequest,
+  paddleApiSettings,
+  type PaddleMode,
+} from './paddleTransport';
 
 const subscriptionId = z.string().regex(/^sub_[a-z\d]{26}$/u);
 const priceId = z.string().regex(/^pri_[a-z\d]{26}$/u);
@@ -328,11 +331,12 @@ function changeBody(input: PaddleSubscriptionChangeInput) {
 export function paddleSubscriptionChangesFromEnvironment(
   environment: Readonly<Record<string, string | undefined>>,
   fetcher?: typeof fetch,
+  mode: PaddleMode = 'sandbox',
 ) {
-  const request = createPaddleSandboxRequest(
-    environment[PADDLE_SANDBOX_API_KEY],
+  const request = createPaddleRequest({
+    ...paddleApiSettings(mode, environment),
     fetcher,
-  );
+  });
   return {
     async preview(input: PaddleSubscriptionChangeInput) {
       const parsed = changeInput.safeParse(input);
@@ -374,6 +378,19 @@ export function paddleSubscriptionChangesFromEnvironment(
             ...changeBody(parsed.data),
             custom_data: { bff_change_ref: parsed.data.correlationKey },
           },
+        },
+      );
+    },
+    async cancelAtRenewal(id: string) {
+      if (!subscriptionId.safeParse(id).success)
+        return { ok: false, code: 'invalid_input' } as const;
+      return await request(
+        `/subscriptions/${id}/cancel`,
+        z.object({ id: subscriptionId }),
+        (value) => (value.id === id ? true : null),
+        {
+          method: 'POST',
+          body: { effective_from: 'next_billing_period' },
         },
       );
     },

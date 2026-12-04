@@ -1,5 +1,7 @@
 'use node';
 
+import { providerProductAccess } from '@bff/contracts';
+
 import { deflateSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 
@@ -281,15 +283,15 @@ export const generate = action({
         resource,
       );
       requireProductWrites(access);
-      const sandbox = access.sandbox !== undefined;
-      const unitContext = productAccessContext(args.accessToken, sandbox);
+      const sourceBacked = providerProductAccess(access) !== undefined;
+      const unitContext = productAccessContext(args.accessToken, sourceBacked);
       const unitGrant = access.unitGrants.find(
         (grant) => grant.unitType === UNIT_TYPE,
       );
       if (
         !unitGrant ||
         unitGrant.allowance < 1 ||
-        (sandbox && !benefitEnabled(access, 'ai_backgrounds'))
+        (sourceBacked && !benefitEnabled(access, 'ai_backgrounds'))
       ) {
         fail('ENTITLEMENT_REQUIRED', 'No AI background batches are available');
       }
@@ -332,7 +334,7 @@ export const generate = action({
       ) => {
         if (!unitCommitConfirmed) {
           const canCommit =
-            !sandbox ||
+            !sourceBacked ||
             (await ctx.runQuery(canCommitUnitsReference, {
               ...batchInput,
               reservationId,
@@ -345,7 +347,7 @@ export const generate = action({
             ? await client.commitUnits(unitContext, settleInput)
             : await client.releaseUnits(unitContext, settleInput);
           if (
-            sandbox &&
+            sourceBacked &&
             (committed.reservation.id !== reservationId ||
               committed.reservation.unitType !== UNIT_TYPE ||
               committed.reservation.amount !== 1 ||
@@ -418,12 +420,12 @@ export const generate = action({
           unitType: UNIT_TYPE,
           amount: 1,
           idempotencyKey: args.idempotencyKey,
-          ...(sandbox && resource ? { resource } : {}),
+          ...(sourceBacked && resource ? { resource } : {}),
         });
         if (reservation.reservation.state !== 'reserved')
           fail('CONFLICT', 'The AI unit reservation is unavailable');
         if (
-          sandbox &&
+          sourceBacked &&
           (reservation.reservation.unitType !== UNIT_TYPE ||
             reservation.reservation.amount !== 1 ||
             reservation.reservation.expiresAt <= Date.now() ||
@@ -437,7 +439,7 @@ export const generate = action({
           batchId: started.publicId,
           reservationId,
         });
-        if (sandbox)
+        if (sourceBacked)
           await resolveProjectResource(ctx, auth.accountId, args.projectId);
         const images = await generateImages(
           prompt,
@@ -450,7 +452,7 @@ export const generate = action({
             'The provider returned an incomplete batch',
           );
         }
-        if (sandbox)
+        if (sourceBacked)
           await resolveProjectResource(ctx, auth.accountId, args.projectId);
         const assets = [];
         for (const image of images) {

@@ -1,10 +1,11 @@
-import { Link, Outlet, useLocation } from 'react-router-dom';
+import { Link, Outlet, useLocation, useMatch } from 'react-router-dom';
 import { RouteFocus } from '../route-focus';
 import { PublicSessionAction } from '../public-session-action';
 import { HelpActions } from '../help';
 
 export function PublicShell() {
   const location = useLocation();
+  const invitation = useMatch('/invite/:invitationToken');
   return (
     <div className="public-shell">
       <RouteFocus />
@@ -18,24 +19,30 @@ export function PublicShell() {
           </span>
           <span>TableCards</span>
         </Link>
-        <nav aria-label="Public navigation">
-          <a href="/#how-it-works">How it works</a>
-          <a href="/#pricing">Pricing</a>
-          <a href="/#faq">FAQ</a>
-        </nav>
+        {invitation ? null : (
+          <nav aria-label="Public navigation">
+            <a href="/#how-it-works">How it works</a>
+            <a href="/#pricing">Pricing</a>
+            <a href="/#faq">FAQ</a>
+          </nav>
+        )}
         <div className="header-actions">
           <HelpActions />
-          <PublicSessionAction
-            className="text-button"
-            returnPath={
-              location.pathname === '/'
-                ? '/projects'
-                : `${location.pathname}${location.search}${location.hash}`
-            }
-          />
-          <Link className="button button-small" to="/create">
-            Create cards
-          </Link>
+          {invitation ? null : (
+            <>
+              <PublicSessionAction
+                className="text-button"
+                returnPath={
+                  location.pathname === '/'
+                    ? '/projects'
+                    : `${location.pathname}${location.search}${location.hash}`
+                }
+              />
+              <Link className="button button-small" to="/create">
+                Create cards
+              </Link>
+            </>
+          )}
         </div>
       </header>
       <Outlet />

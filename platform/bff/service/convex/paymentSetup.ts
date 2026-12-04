@@ -4,6 +4,7 @@ import { v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
 import {
   internalMutation,
+  internalQuery,
   mutation,
   query,
   type MutationCtx,
@@ -13,6 +14,9 @@ import { requireOperator } from './lib/authorization';
 import { fail } from './lib/errors';
 import { rebuildBenefitSummary } from './lib/paymentBenefits';
 import {
+  accountBilling,
+  activePaymentConnection,
+  paymentEnvironmentKey,
   samePaymentProvider,
   sandboxConnection,
   sandboxEnvironmentKey,
@@ -26,23 +30,39 @@ import {
   normalizePromotionCode,
 } from './lib/paymentPromotions';
 import { testCheckoutAvailable } from './mockCheckout';
-import { requireSandboxOwner } from './paymentOrders';
-import { findAccessGrant } from './productAccess';
+import {
+  canSetUpLiveBilling,
+  requireSandboxOwner,
+  verifySession,
+} from './paymentOrders';
+import {
+  accountContextArgs,
+  findAccessGrant,
+  resolveAccountContext,
+} from './productAccess';
 
 const businessKey = /^[a-z][a-z0-9_]{0,79}$/u;
 const MAX_SOURCE_QUANTITY = 1_000_000;
 const DAY_MILLISECONDS = 86_400_000;
+const liveAddressRetryDelay = 2 * 60_000;
 
-async function getDevelopmentEnvironment(ctx: MutationCtx | QueryCtx) {
-  const provider = sandboxConnection(sandboxEnvironmentKey);
+async function getPaymentEnvironment(
+  ctx: MutationCtx | QueryCtx,
+  sandboxOnly = false,
+) {
+  const provider = sandboxOnly
+    ? sandboxConnection(sandboxEnvironmentKey)
+    : activePaymentConnection();
   const environment = await ctx.db
     .query('businessEnvironments')
-    .withIndex('by_key', (q) => q.eq('key', sandboxEnvironmentKey))
+    .withIndex('by_key', (q) =>
+      q.eq('key', paymentEnvironmentKey(provider.mode)),
+    )
     .unique();
   if (!environment?.customerAuth) {
     return fail(
       'CONFIGURATION_ERROR',
-      'The development Business is not configured',
+      'The payment Business is not configured',
     );
   }
   return { provider, environment };
@@ -52,7 +72,7 @@ export const inspectSandboxAccount = query({
   args: { accountPublicId: v.string() },
   handler: async (ctx, { accountPublicId }) => {
     await requireOperator(ctx);
-    const { environment } = await getDevelopmentEnvironment(ctx);
+    const { environment } = await getPaymentEnvironment(ctx, true);
     const account = await ctx.db
       .query('accounts')
       .withIndex('by_environment_public_id', (q) =>
@@ -255,9 +275,9 @@ export const publishOffer = mutation({
   returns: v.id('offerConfigs'),
   handler: async (ctx, { expectedActiveRevision, ...offer }) => {
     await requireOperator(ctx);
-    const { environment, provider } = await getDevelopmentEnvironment(ctx);
+    const { environment, provider } = await getPaymentEnvironment(ctx);
     if (!validOffer(offer))
-      return fail('VALIDATION_ERROR', 'The Sandbox offer is invalid');
+      return fail('VALIDATION_ERROR', 'The offer is invalid');
     const previous = await ctx.db
       .query('offerConfigs')
       .withIndex('by_environment_offer_enabled', (q) =>
@@ -271,7 +291,7 @@ export const publishOffer = mutation({
       expectedActiveRevision !== (previous?.revision ?? null) ||
       offer.revision !== (previous?.revision ?? 0) + 1
     ) {
-      return fail('CONFLICT', 'Sandbox offer publication changed');
+      return fail('CONFLICT', 'Offer publication changed');
     }
     const now = Date.now();
     if (previous)
@@ -295,7 +315,7 @@ export const publishDiscount = mutation({
   returns: v.id('discountConfigs'),
   handler: async (ctx, { expectedActiveRevision, ...discount }) => {
     await requireOperator(ctx);
-    const { environment } = await getDevelopmentEnvironment(ctx);
+    const { environment } = await getPaymentEnvironment(ctx);
     const now = Date.now();
     const rule = discount.returningAccountRule;
     if (rule) {
@@ -346,10 +366,7 @@ export const publishDiscount = mutation({
       discount.validBefore <= Math.max(now, discount.validFrom) ||
       (publicCode !== undefined && !/^[A-Z0-9_-]{3,48}$/u.test(publicCode))
     ) {
-      return fail(
-        'VALIDATION_ERROR',
-        'The Sandbox promotion settings are unsupported',
-      );
+      return fail('VALIDATION_ERROR', 'The promotion settings are unsupported');
     }
     for (const offerKey of discount.offerKeys) {
       const offer = await ctx.db
@@ -374,7 +391,7 @@ export const publishDiscount = mutation({
       ) {
         return fail(
           'VALIDATION_ERROR',
-          'Only positive single-item Sandbox promotion quotes are supported',
+          'Only positive single-item promotion quotes are supported',
         );
       }
     }
@@ -403,7 +420,7 @@ export const publishDiscount = mutation({
       expectedActiveRevision !== (previous?.revision ?? null) ||
       discount.revision !== (previous?.revision ?? 0) + 1
     ) {
-      return fail('CONFLICT', 'Sandbox promotion publication changed');
+      return fail('CONFLICT', 'Promotion publication changed');
     }
     if (previous)
       await ctx.db.patch(previous._id, { enabled: false, updatedAt: now });
@@ -438,7 +455,7 @@ export const issuePrivateOffer = mutation({
   }),
   handler: async (ctx, args) => {
     await requireOperator(ctx);
-    const { environment } = await getDevelopmentEnvironment(ctx);
+    const { environment, provider } = await getPaymentEnvironment(ctx);
     const account = await ctx.db
       .query('accounts')
       .withIndex('by_environment_public_id', (q) =>
@@ -452,8 +469,11 @@ export const issuePrivateOffer = mutation({
     const now = Date.now();
     if (
       !account ||
-      account.sandboxBilling?.lane !== 'active' ||
-      owner?.isTestUser !== true ||
+      !owner ||
+      (provider.mode === 'sandbox'
+        ? accountBilling(account)?.lane !== 'active' ||
+          owner.isTestUser !== true
+        : owner.isTestUser === true) ||
       !config ||
       config.environmentId !== environment._id ||
       !config.enabled ||
@@ -466,12 +486,13 @@ export const issuePrivateOffer = mutation({
     ) {
       return fail(
         'VALIDATION_ERROR',
-        'Private offer is unavailable for this development workspace',
+        'Private offer is unavailable for this workspace',
       );
     }
     if (
       args.delivery === 'fixture_capture' &&
-      (!config.neverPaidOnly ||
+      (provider.mode !== 'sandbox' ||
+        !config.neverPaidOnly ||
         args.activationDelayDays === undefined ||
         !boundedInteger(args.activationDelayDays, 1, 365) ||
         account._creationTime + args.activationDelayDays * DAY_MILLISECONDS >
@@ -485,7 +506,7 @@ export const issuePrivateOffer = mutation({
     const scope = {
       environmentId: environment._id,
       accountId: account._id,
-      contextKey: 'sandbox' as const,
+      contextKey: provider.mode,
     };
     const prior = await ctx.db
       .query('accountCommercialAuthorizations')
@@ -533,10 +554,11 @@ async function captureDueReminder(
   ctx: MutationCtx,
   authorizationId: Id<'accountCommercialAuthorizations'>,
 ) {
-  const { environment } = await getDevelopmentEnvironment(ctx);
+  const { environment, provider } = await getPaymentEnvironment(ctx);
   const record = await ctx.db.get(authorizationId);
   const now = Date.now();
   if (
+    provider.mode !== 'sandbox' ||
     !record ||
     record.environmentId !== environment._id ||
     record.delivery !== 'fixture_capture' ||
@@ -614,7 +636,7 @@ export const optInSandboxAccount = mutation({
   returns: v.null(),
   handler: async (ctx, { accountPublicId, binding }) => {
     await requireOperator(ctx);
-    const { environment, provider } = await getDevelopmentEnvironment(ctx);
+    const { environment, provider } = await getPaymentEnvironment(ctx, true);
     if (
       !samePaymentProvider(provider, binding.provider) ||
       !/^ctm_[a-z0-9]{26}$/u.test(binding.customerId) ||
@@ -672,153 +694,277 @@ export const optInSandboxAccount = mutation({
       );
     }
 
-    const [grant, checkouts, buckets, holds] = await Promise.all([
-      findAccessGrant(ctx, environment._id, account._id),
-      ctx.db
-        .query('checkoutAttempts')
-        .withIndex('by_environment_account_idempotency', (q) =>
-          q.eq('environmentId', environment._id).eq('accountId', account._id),
-        )
-        .take(51),
-      ctx.db
-        .query('accountUnitBuckets')
-        .withIndex('by_environment_account', (q) =>
-          q.eq('environmentId', environment._id).eq('accountId', account._id),
-        )
-        .take(13),
-      ctx.db
-        .query('accountUnitReservations')
-        .withIndex('by_environment_account_idempotency', (q) =>
-          q.eq('environmentId', environment._id).eq('accountId', account._id),
-        )
-        .take(101),
-    ]);
-    const now = Date.now();
-    if (
-      !grant ||
-      grant.source !== 'default' ||
-      grant.offerKey !== 'free' ||
-      account.policyOverrides ||
-      checkouts.length > 50 ||
-      buckets.length > 12 ||
-      holds.length > 100 ||
-      checkouts.some((attempt) => attempt.status === 'pending') ||
-      holds.some((hold) => hold.state === 'reserved') ||
-      grant.featureFlags.length +
-        grant.numericLimits.length +
-        grant.unitGrants.length >
-        36 ||
-      grant.unitGrants.some(
-        (unit) =>
-          unit.renewal !== undefined ||
-          unit.periodKey !== 'welcome-lifetime-v1',
-      ) ||
-      buckets.some(
-        (bucket) =>
-          bucket.reserved !== 0 ||
-          !boundedInteger(bucket.consumed, 0, bucket.allowance) ||
-          !grant.unitGrants.some(
-            (unit) =>
-              unit.unitType === bucket.unitType &&
-              unit.periodKey === bucket.periodKey &&
-              unit.allowance === bucket.allowance,
-          ),
+    await openProviderBilling(ctx, environment, account, binding);
+    return null;
+  },
+});
+
+async function openProviderBilling(
+  ctx: MutationCtx,
+  environment: Doc<'businessEnvironments'>,
+  account: Doc<'accounts'>,
+  binding: {
+    provider: ReturnType<typeof activePaymentConnection>;
+    customerId: string;
+    addressId: string;
+  },
+) {
+  const [grant, checkouts, buckets, holds] = await Promise.all([
+    findAccessGrant(ctx, environment._id, account._id),
+    ctx.db
+      .query('checkoutAttempts')
+      .withIndex('by_environment_account_idempotency', (q) =>
+        q.eq('environmentId', environment._id).eq('accountId', account._id),
       )
-    ) {
-      return fail(
-        'CONFLICT',
-        'This account needs a clean default-access baseline',
-      );
-    }
-    const benefits = [
-      ...grant.featureFlags
-        .filter((flag) => flag.enabled)
-        .map((flag) => ({
-          key: flag.key,
-          behavior: 'permission' as const,
-          quantity: 1,
-        })),
-      ...grant.numericLimits.map((limit) => ({
-        key: limit.key,
-        behavior: 'capacity' as const,
-        quantity: limit.value,
+      .take(51),
+    ctx.db
+      .query('accountUnitBuckets')
+      .withIndex('by_environment_account', (q) =>
+        q.eq('environmentId', environment._id).eq('accountId', account._id),
+      )
+      .take(13),
+    ctx.db
+      .query('accountUnitReservations')
+      .withIndex('by_environment_account_idempotency', (q) =>
+        q.eq('environmentId', environment._id).eq('accountId', account._id),
+      )
+      .take(101),
+  ]);
+  const now = Date.now();
+  if (
+    !grant ||
+    grant.source !== 'default' ||
+    grant.offerKey !== 'free' ||
+    account.policyOverrides ||
+    checkouts.length > 50 ||
+    buckets.length > 12 ||
+    holds.length > 100 ||
+    checkouts.some((attempt) => attempt.status === 'pending') ||
+    holds.some((hold) => hold.state === 'reserved') ||
+    grant.featureFlags.length +
+      grant.numericLimits.length +
+      grant.unitGrants.length >
+      36 ||
+    grant.unitGrants.some(
+      (unit) =>
+        unit.renewal !== undefined || unit.periodKey !== 'welcome-lifetime-v1',
+    ) ||
+    buckets.some(
+      (bucket) =>
+        bucket.reserved !== 0 ||
+        !boundedInteger(bucket.consumed, 0, bucket.allowance) ||
+        !grant.unitGrants.some(
+          (unit) =>
+            unit.unitType === bucket.unitType &&
+            unit.periodKey === bucket.periodKey &&
+            unit.allowance === bucket.allowance,
+        ),
+    )
+  ) {
+    return fail(
+      'CONFLICT',
+      'This account needs a clean default-access baseline',
+    );
+  }
+  const benefits = [
+    ...grant.featureFlags
+      .filter((flag) => flag.enabled)
+      .map((flag) => ({
+        key: flag.key,
+        behavior: 'permission' as const,
+        quantity: 1,
       })),
-      ...grant.unitGrants.map((unit) => ({
-        key: unit.unitType,
-        behavior: 'consumable' as const,
-        quantity: unit.allowance,
-      })),
-    ];
-    if (
-      benefits.some(
-        (benefit) =>
-          !businessKey.test(benefit.key) ||
-          !boundedInteger(benefit.quantity, 0, MAX_SOURCE_QUANTITY),
-      ) ||
-      new Set(benefits.map((benefit) => benefit.key)).size !== benefits.length
-    ) {
-      return fail('CONFLICT', 'The default benefit baseline needs review');
-    }
-    const scope = {
-      environmentId: environment._id,
-      accountId: account._id,
-      contextKey: 'sandbox' as const,
-    };
-    await ctx.db.patch(account._id, {
-      sandboxBilling: {
-        contextKey: 'sandbox',
-        lane: 'active',
-        accessRevision: 1,
-        providerBinding: binding,
-        updatedAt: now,
-      },
-    });
-    for (const { key, behavior, quantity } of benefits) {
-      const bucket =
-        behavior === 'consumable'
-          ? buckets.find((row) => row.unitType === key)
-          : undefined;
-      const consumed = bucket?.consumed ?? 0;
-      const effectKey = `opening:${grant._id}:${key}`;
-      const benefitId = await ctx.db.insert('accountBenefits', {
-        ...scope,
-        effectKey,
-        capability: { key, behavior },
-        scope: { kind: 'account' },
-        scopeKey: 'account',
-        quantity,
-        source: {
-          kind: 'legacy_default',
-          grantId: grant._id,
-          occurrenceKey: 'default_opening',
-          ...(bucket ? { bucketId: bucket._id } : {}),
-        },
-        effectiveAt: grant.effectiveAt,
-        priority: 100,
-        ...(behavior === 'consumable'
-          ? { counters: { consumed, reserved: 0 } }
-          : {}),
-        createdAt: now,
-        updatedAt: now,
-      });
-      await ctx.db.insert('accountBenefitTransactions', {
-        ...scope,
-        recordType: 'effect',
-        effectKey,
-        benefitId,
-        kind: 'opening',
-        availableDelta: quantity - consumed,
-        reservedDelta: 0,
-        consumedDelta: consumed,
-        occurredAt: now,
-        createdAt: now,
-        updatedAt: now,
-      });
-    }
-    await rebuildBenefitSummary(ctx, {
+    ...grant.numericLimits.map((limit) => ({
+      key: limit.key,
+      behavior: 'capacity' as const,
+      quantity: limit.value,
+    })),
+    ...grant.unitGrants.map((unit) => ({
+      key: unit.unitType,
+      behavior: 'consumable' as const,
+      quantity: unit.allowance,
+    })),
+  ];
+  if (
+    benefits.some(
+      (benefit) =>
+        !businessKey.test(benefit.key) ||
+        !boundedInteger(benefit.quantity, 0, MAX_SOURCE_QUANTITY),
+    ) ||
+    new Set(benefits.map((benefit) => benefit.key)).size !== benefits.length
+  ) {
+    return fail('CONFLICT', 'The default benefit baseline needs review');
+  }
+  const scope = {
+    environmentId: environment._id,
+    accountId: account._id,
+    contextKey: binding.provider.mode,
+  };
+  const lane = {
+    lane: 'active' as const,
+    accessRevision: 1,
+    providerBinding: binding,
+    updatedAt: now,
+  };
+  await ctx.db.patch(
+    account._id,
+    scope.contextKey === 'live'
+      ? { liveBilling: { ...lane, contextKey: 'live' } }
+      : { sandboxBilling: { ...lane, contextKey: 'sandbox' } },
+  );
+  for (const { key, behavior, quantity } of benefits) {
+    const bucket =
+      behavior === 'consumable'
+        ? buckets.find((row) => row.unitType === key)
+        : undefined;
+    const consumed = bucket?.consumed ?? 0;
+    const effectKey = `opening:${grant._id}:${key}`;
+    const benefitId = await ctx.db.insert('accountBenefits', {
       ...scope,
+      effectKey,
+      capability: { key, behavior },
       scope: { kind: 'account' },
-      now,
+      scopeKey: 'account',
+      quantity,
+      source: {
+        kind: 'legacy_default',
+        grantId: grant._id,
+        occurrenceKey: 'default_opening',
+        ...(bucket ? { bucketId: bucket._id } : {}),
+      },
+      effectiveAt: grant.effectiveAt,
+      priority: 100,
+      ...(behavior === 'consumable'
+        ? { counters: { consumed, reserved: 0 } }
+        : {}),
+      createdAt: now,
+      updatedAt: now,
+    });
+    await ctx.db.insert('accountBenefitTransactions', {
+      ...scope,
+      recordType: 'effect',
+      effectKey,
+      benefitId,
+      kind: 'opening',
+      availableDelta: quantity - consumed,
+      reservedDelta: 0,
+      consumedDelta: consumed,
+      occurredAt: now,
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+  await rebuildBenefitSummary(ctx, {
+    ...scope,
+    scope: { kind: 'account' },
+    now,
+  });
+}
+
+const liveSetupScope = {
+  ...accountContextArgs,
+  sessionPublicId: v.string(),
+  now: v.number(),
+};
+
+export const liveBillingSetup = internalQuery({
+  args: liveSetupScope,
+  handler: async (ctx, args) => {
+    const context = await resolveAccountContext(ctx, args);
+    await verifySession(ctx, context, args.sessionPublicId, args.now);
+    if (
+      context.membership.role !== 'owner' ||
+      context.account.ownerUserId !== context.user._id ||
+      context.user.isTestUser === true
+    )
+      return fail('FORBIDDEN', 'You cannot set up billing for this workspace');
+    if (!canSetUpLiveBilling(context)) return null;
+    return {
+      accountId: context.account.publicId,
+      email: context.user.verifiedEmail,
+    };
+  },
+});
+
+export const claimLiveBillingAddress = internalMutation({
+  args: { ...liveSetupScope, addressKey: v.string() },
+  returns: v.boolean(),
+  handler: async (ctx, { addressKey, ...scope }) => {
+    const context = await resolveAccountContext(ctx, scope);
+    await verifySession(ctx, context, scope.sessionPublicId, scope.now);
+    const prior = context.account.liveBillingAddressClaim;
+    if (
+      !canSetUpLiveBilling(context) ||
+      (prior && scope.now - prior.claimedAt < liveAddressRetryDelay)
+    )
+      return false;
+    await ctx.db.patch(context.account._id, {
+      liveBillingAddressClaim: { addressKey, claimedAt: scope.now },
+    });
+    return true;
+  },
+});
+
+export const releaseLiveBillingAddress = internalMutation({
+  args: { ...liveSetupScope, addressKey: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { addressKey, ...scope }) => {
+    const context = await resolveAccountContext(ctx, scope);
+    const claim = context.account.liveBillingAddressClaim;
+    if (
+      claim?.addressKey === addressKey &&
+      claim.claimedAt === scope.now &&
+      !context.account.liveBilling
+    )
+      await ctx.db.patch(context.account._id, {
+        liveBillingAddressClaim: undefined,
+      });
+    return null;
+  },
+});
+
+export const attachLiveBilling = internalMutation({
+  args: {
+    ...liveSetupScope,
+    addressKey: v.string(),
+    binding: paymentProviderBinding,
+  },
+  returns: v.null(),
+  handler: async (ctx, { addressKey, binding, ...scope }) => {
+    const context = await resolveAccountContext(ctx, scope);
+    await verifySession(ctx, context, scope.sessionPublicId, scope.now);
+    const provider = activePaymentConnection();
+    if (
+      provider.mode !== 'live' ||
+      !samePaymentProvider(provider, binding.provider)
+    )
+      return fail('FORBIDDEN', 'The payment connection is unavailable');
+    if (!canSetUpLiveBilling(context)) {
+      const current = accountBilling(context.account)?.providerBinding;
+      if (
+        context.membership.role === 'owner' &&
+        context.account.ownerUserId === context.user._id &&
+        context.user.isTestUser !== true &&
+        current?.customerId === binding.customerId &&
+        current.addressId === binding.addressId &&
+        samePaymentProvider(current.provider, provider)
+      )
+        return null;
+      return fail('CONFLICT', 'Billing setup changed. Refresh and try again.');
+    }
+    if (
+      context.account.liveBillingAddressClaim &&
+      context.account.liveBillingAddressClaim.addressKey !== addressKey
+    )
+      return fail('CONFLICT', 'Another billing location is being verified');
+    await openProviderBilling(
+      ctx,
+      context.environment,
+      context.account,
+      binding,
+    );
+    await ctx.db.patch(context.account._id, {
+      liveBillingAddressClaim: undefined,
     });
     return null;
   },
@@ -829,7 +975,7 @@ export const closeSandboxIntake = mutation({
   returns: v.null(),
   handler: async (ctx, { accountPublicId }) => {
     await requireOperator(ctx);
-    const { environment } = await getDevelopmentEnvironment(ctx);
+    const { environment } = await getPaymentEnvironment(ctx, true);
     const account = await ctx.db
       .query('accounts')
       .withIndex('by_environment_public_id', (q) =>

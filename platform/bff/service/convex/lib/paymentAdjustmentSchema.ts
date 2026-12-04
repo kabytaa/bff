@@ -35,7 +35,7 @@ export const providerAdjustmentEvidence = v.object({
 export const accountOperations = defineTable({
   environmentId: v.id('businessEnvironments'),
   accountId: v.id('accounts'),
-  contextKey: v.literal('sandbox'),
+  contextKey: v.union(v.literal('sandbox'), v.literal('live')),
   publicId: v.string(),
   conversationId: v.optional(v.id('conversations')),
   kind: v.literal('partial_refund'),

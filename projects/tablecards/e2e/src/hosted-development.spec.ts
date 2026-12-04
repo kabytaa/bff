@@ -72,12 +72,16 @@ async function completeMockCheckout(
 ) {
   await markCurrentUserAsTestUser(page);
   await page.goto(`/settings?offer=${offerId}`);
+  await page.getByRole('button', { name: `Review ${offerName}` }).click();
   await page.waitForURL(`${TABLECARDS_AUTH_URL}/checkout?**`);
   await expect(page.getByRole('heading', { name: offerName })).toBeVisible();
   await page.getByRole('button', { name: 'Complete test payment' }).click();
   await page.waitForURL(`${TABLECARDS_WEB_URL}/settings**`);
   await expect(
-    page.getByText('Your access was updated successfully.'),
+    page
+      .locator('article')
+      .filter({ hasText: 'Current offer' })
+      .getByText(offerName, { exact: true }),
   ).toBeVisible();
 }
 
