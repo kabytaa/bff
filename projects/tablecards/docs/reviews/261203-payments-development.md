@@ -1,6 +1,6 @@
 # TableCards payments development checkpoint
 
-Updated: 2026-12-03.
+Updated: 2026-12-04.
 
 The first development slice adds separate Sandbox checkout for a designated
 test Owner. It covers one project-scoped Event Pass, an initial monthly
@@ -10,9 +10,9 @@ available to eligible accounts outside the Sandbox billing lane.
 
 ## Try the development journeys
 
-Use normal sign-in on the [TableCards development app](https://tablecards-dev.tofler.app)
-after the updated frontend Workers are published. Sandbox checkout appears
-for a designated test Owner in an opted-in synthetic workspace. Use
+Use normal sign-in on the [TableCards development app](https://tablecards-dev.tofler.app).
+Sandbox checkout appears for a designated test Owner in an opted-in
+development workspace. Use synthetic workspaces for automated checks and use
 [Paddle’s Sandbox test cards](https://developer.paddle.com/sdks/sandbox/).
 
 1. Save an event project. In **Account → Paddle Sandbox checkout**, enter
@@ -94,12 +94,11 @@ anonymous order availability returned 401 and the disabled Sandbox event ingress
 returned 403 for an unsigned request. The checkout and TableCards development
 Worker assets built and passed Wrangler's dry run.
 
-The Cloudflare Wrangler OAuth session expired, and the connected Cloudflare app
-also returned a reauthentication error. The updated frontend assets await a
-renewed development deployment connection. The existing hosted TableCards
-frontend can exercise its compatibility paths against the updated backends.
-The [development changes](https://github.com/kabytaa/bff/pull/3) are under draft
-review.
+Cloudflare authentication blocked development frontend publication on December
+3. After reconnection on December 4, both development Workers published
+`ffd6927`. The release matched the staged HTML, account bundle and Sandbox
+content security policy. The [development changes](https://github.com/kabytaa/bff/pull/3)
+are under draft review.
 
 The original managed key was recovered from the private server store and
 validated against the Sandbox API. A development-only connection, five
@@ -119,19 +118,19 @@ The monthly quote priced a $20 plan and two $3 seats for $26 before tax.
 Both requests supplied their own products and prices. This evidence covers
 provider preview. The shipped adapter still verifies reusable price IDs.
 
-The browser test can load the compiled TableCards and shared billing bundles
-in an isolated browser while keeping the development sign-in, Convex services,
-and hosted Paddle checkout real. This verifies app and provider behavior even
-while the Cloudflare deployment connection is unavailable. The published
-development Workers still serve the prior build until that connection is
-restored.
+The December 3 browser tests loaded the compiled TableCards and shared billing
+bundles locally while using hosted development sign-in, Convex and Paddle
+Sandbox. The December 4 browser tests loaded the assets from the published
+development domains.
 
 ## Genuine Sandbox browser checks
 
-On December 3, 2026, the app used the hosted development Convex services,
-synthetic development accounts and Paddle Sandbox. The browser loaded
-compiled TableCards and shared billing assets locally. The Cloudflare Worker
-deployment remains an independent gate.
+The December 3 checks below used locally loaded app assets with hosted
+development services. On December 4, phone WebKit verified the fully published
+journey. The ordinary owner saw a neutral checkout notice that cleared on
+return to Account. A separate opted-in synthetic workspace completed Event
+Pass with `EVENT50` at $2.72 including test tax, received signed webhook and
+provider lookup verification, and saved a funded premium design.
 
 | Journey | Verified result |
 | --- | --- |
