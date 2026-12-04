@@ -2,21 +2,22 @@
 
 Updated: 2026-12-04.
 
-The first development slice adds separate Sandbox checkout for a designated
-test Owner. It covers one project-scoped Event Pass, an initial monthly
-subscription, funded contiguous renewals, verified cancellation readback,
-source-based product rights and scoped AI holds. The existing mock path remains
-available to eligible accounts outside the Sandbox billing lane.
+TableCards development uses one customer-facing checkout. BFF supplies the
+available offers and chooses a payment route using the authenticated account.
+The shared payment page explains how to pay and discloses test mode where
+applicable. The implementation covers a project-scoped Event Pass, monthly
+subscriptions, funded contiguous renewals, verified cancellation readback,
+source-based product rights and scoped AI holds.
 
 ## Try the development journeys
 
 Use normal sign-in on the [TableCards development app](https://tablecards-dev.tofler.app).
-Sandbox checkout appears for a designated test Owner in an opted-in
-development workspace. Use synthetic workspaces for automated checks and use
-[Paddle’s Sandbox test cards](https://developer.paddle.com/sdks/sandbox/).
+Sign in to an opted-in development workspace as its Owner. The shared payment
+page shows when to use a test card. [Paddle’s Sandbox test cards](https://developer.paddle.com/sdks/sandbox/).
+Use synthetic workspaces for automated checks.
 
-1. Save an event project. In **Account → Paddle Sandbox checkout**, enter
-   `EVENT50`, select that project, and review Event Pass. Verify the savings
+1. Save an event project. In **Account → Checkout**, select **Event Pass**,
+   choose that project, and enter `EVENT50`. Select **Review Event Pass** and verify the savings
    on the quote and in Paddle. After the verified return, save a premium
    design in that project.
 2. Start Planner Pro from a separate eligible workspace. After payment,
@@ -210,3 +211,28 @@ with route focus and giving the multi-user journey more time.
 Both hosted development Convex services reported `24bf7ae` for the Admin,
 decline/retry and authentication browser checks. Repository validation passed
 for that deployed revision. [GitHub validation](https://github.com/kabytaa/bff/actions/runs/47207474074).
+
+### Unified checkout rollout
+
+Development release `e67f049` published the shared payment and TableCards
+frontends and the TableCards backend. The hosted web assets matched the exact
+build, and TableCards backend health reported that revision. TableCards sends
+the selected offer, project and optional promotion to BFF. BFF verifies
+eligibility and chooses the route. Each successful handoff uses the configured
+shared checkout origin.
+
+- On 390-pixel mobile WebKit, the Event Pass link preselected the offer in the
+  standard **Checkout** section. `EVENT50` showed $2.50 savings and a $2.72
+  total including test tax. The shared quote disclosed test mode. Paddle
+  collected the test payment, BFF verified fulfillment, and the same project
+  saved a premium design.
+- Hosted desktop Chromium and phone WebKit verified the no-charge route through
+  the same TableCards controls. The designated Owner completed checkout and
+  retained Studio access after designation was removed. An ordinary workspace
+  received a neutral notice only when opening a paid-offer link.
+- Authenticated reads on separate synthetic paid workspaces verified that an
+  Owner sees **Subscription** and **Payment method**, and an eligible Admin
+  sees **Replace payment method**.
+- The TableCards web suite passed 138 tests. The TableCards backend passed 102,
+  the shared SDK server passed 28, and customer-auth passed 17. TypeScript,
+  affected lint and development builds passed.

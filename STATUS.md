@@ -1,12 +1,13 @@
 # Business Factory Handoff
 
-Updated: 2026-12-03.
+Updated: 2026-12-04.
 
 ## Payments development
 
+- Unified checkout is live in TableCards development at `e67f049`. TableCards shows the same checkout controls for eligible offers. BFF routes the purchase and the shared payment page displays the test-card notice. Hosted mobile `EVENT50` and desktop/phone no-charge checkouts passed. [Development evidence](projects/tablecards/docs/reviews/261203-payments-development.md).
 - [Draft PR #3](https://github.com/kabytaa/bff/pull/3) has genuine development evidence for Event Pass, Planner Pro, public and private promos, prepaid AI credits, anchored Studio upgrades, a scheduled seat reduction, partial refund, zero-charge Admin card replacement, declined-card recovery and card authentication. [Development checkpoint](projects/tablecards/docs/reviews/261203-payments-development.md).
 - All legacy TableCards development conversations migrated. Native account membership is active with matching fingerprints across 876 rows. Returning offers and renewal notice capture have integration coverage. [Membership cutover](docs/architecture/261203-account-membership-cutover.md).
-- Updated frontend Workers require a renewed Cloudflare development connection. The physical Business environment rename, paid-account simulation isolation and automatic renewal evidence remain open.
+- The physical Business environment rename, paid-account simulation isolation and automatic renewal evidence remain open.
 
 ## Current checkpoint
 
