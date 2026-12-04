@@ -32,8 +32,7 @@ export function Component() {
   } | null>(null);
   const [error, setError] = useState<{
     readonly message: string;
-    readonly operation:
-      'usage' | 'checkout' | 'payment-method' | 'rename' | 'permission';
+    readonly operation: 'usage' | 'checkout' | 'payment-method' | 'rename';
   } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [linkedPromotion] = useState(() => {
@@ -58,6 +57,8 @@ export function Component() {
   const requestedOfferId = (
     requestedOffer && requestedOffer in OFFER_CATALOG ? requestedOffer : null
   ) as OfferId | null;
+  const requestedPaidOfferId =
+    checkoutResult || requestedOfferId === 'free' ? null : requestedOfferId;
   const account =
     state.status === 'authenticated'
       ? state.customer.accounts.find(
@@ -68,6 +69,23 @@ export function Component() {
   const workspace = projectList?.accountId === accountId ? projectList : null;
   const canCheckSandbox =
     developmentControlsEnabled && account?.membership.role === 'owner';
+  const sandboxAvailable =
+    canCheckSandbox && workspace?.sandboxCheckout.available;
+  let planNotice: string | null = null;
+  if (requestedPaidOfferId && account) {
+    if (account.membership.role !== 'owner') {
+      planNotice = 'Only the workspace Owner can change its plan.';
+    } else if (
+      workspace &&
+      access &&
+      !sandboxAvailable &&
+      !access.mockCheckoutAvailable
+    ) {
+      planNotice = 'Checkout is currently unavailable for this workspace.';
+    }
+  }
+  const visibleError =
+    error?.operation === 'checkout' && !requestedPaidOfferId ? null : error;
   const canReplacePaymentMethod =
     developmentControlsEnabled &&
     workspace !== null &&
@@ -146,40 +164,24 @@ export function Component() {
 
   useEffect(() => {
     if (
-      checkoutResult ||
-      !requestedOfferId ||
-      requestedOfferId === 'free' ||
+      !requestedPaidOfferId ||
+      !workspace ||
+      account?.membership.role !== 'owner' ||
+      sandboxAvailable ||
+      !access?.mockCheckoutAvailable ||
       checkoutStarted.current
     ) {
-      return;
-    }
-    if (!account) return;
-    if (account.membership.role !== 'owner') {
-      setError({
-        operation: 'permission',
-        message:
-          'Only the workspace Owner can change its plan. Ask your Owner to update access.',
-      });
-      return;
-    }
-    if (!access) return;
-    if (!access.mockCheckoutAvailable) {
-      setError({
-        operation: 'permission',
-        message:
-          'No-charge test checkout is available only to operator-designated test users in test-only workspaces. Real payments are not enabled yet.',
-      });
       return;
     }
     checkoutStarted.current = true;
     setBusy(true);
     setError(null);
-    const storageKey = `tablecards-checkout:${state.status === 'authenticated' ? state.accountId : 'unknown'}:${requestedOfferId}`;
+    const storageKey = `tablecards-checkout:${workspace.accountId}:${requestedPaidOfferId}`;
     const existing = window.sessionStorage.getItem(storageKey);
     const idempotencyKey = existing ?? crypto.randomUUID();
     window.sessionStorage.setItem(storageKey, idempotencyKey);
     void backend
-      .startCheckout(requestedOfferId, idempotencyKey)
+      .startCheckout(requestedPaidOfferId, idempotencyKey)
       .then(({ checkoutUrl }) => window.location.assign(checkoutUrl))
       .catch((caught: unknown) => {
         checkoutStarted.current = false;
@@ -193,10 +195,10 @@ export function Component() {
     access,
     account,
     backend,
-    checkoutResult,
     checkoutRetry,
-    requestedOfferId,
-    state,
+    requestedPaidOfferId,
+    sandboxAvailable,
+    workspace,
   ]);
 
   return (
@@ -210,10 +212,10 @@ export function Component() {
           </p>
         </div>
       </header>
-      {error ? (
+      {visibleError ? (
         <p className="notice error" role="alert">
-          {error.message}
-          {!busy && error.operation === 'checkout' ? (
+          {visibleError.message}
+          {!busy && visibleError.operation === 'checkout' ? (
             <button
               className="secondary-button"
               type="button"
@@ -222,7 +224,7 @@ export function Component() {
               Retry checkout
             </button>
           ) : null}
-          {!busy && error.operation === 'usage' ? (
+          {!busy && visibleError.operation === 'usage' ? (
             <button
               className="secondary-button"
               type="button"
@@ -242,6 +244,16 @@ export function Component() {
               Retry usage
             </button>
           ) : null}
+        </p>
+      ) : null}
+      {planNotice ? (
+        <p className="notice" role="status">
+          {planNotice}
+        </p>
+      ) : null}
+      {requestedPaidOfferId && sandboxAvailable ? (
+        <p className="notice">
+          <a href="#sandbox-checkout-title">Review offers in Paddle Sandbox</a>
         </p>
       ) : null}
       {notice ? (
@@ -293,11 +305,9 @@ export function Component() {
       </div>
 
       <section className="page-section account-actions">
-        {access ? (
+        {access?.mockCheckoutAvailable && !sandboxAvailable ? (
           <p className="notice" role="status">
-            {access.mockCheckoutAvailable
-              ? 'Test checkout enabled for this workspace. No money will be charged.'
-              : 'Test checkout is not available for this user and workspace. Real payments are not enabled yet.'}
+            Test checkout enabled for this workspace. No money will be charged.
           </p>
         ) : null}
         <button

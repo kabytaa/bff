@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -68,16 +69,34 @@ function mount(entry = '/settings', developmentControlsEnabled = false) {
   const router = createMemoryRouter([{ path: '*', element: <Component /> }], {
     initialEntries: [entry],
   });
-  return render(
+  render(
     <TableCardsApplicationProvider
       developmentControlsEnabled={developmentControlsEnabled}
     >
       <RouterProvider router={router} />
     </TableCardsApplicationProvider>,
   );
+  return router;
 }
 
 describe('Paddle Sandbox purchase entry', () => {
+  it('routes a paid-plan request to available Paddle Sandbox offers', async () => {
+    mocks.backend.getSandboxCheckoutAvailability.mockResolvedValue({
+      available: true,
+      offers: ['planner_pro'],
+    });
+    mount('/settings?offer=planner_pro', true);
+    const offers = await screen.findByRole('link', {
+      name: 'Review offers in Paddle Sandbox',
+    });
+    expect(offers.getAttribute('href')).toBe('#sandbox-checkout-title');
+    expect(
+      screen.getByRole('button', { name: 'Review Planner Pro' }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(mocks.backend.startCheckout).not.toHaveBeenCalled();
+  });
+
   it('lets the account owner turn off the returning offer reminder without discarding the offer', async () => {
     const personalOffer = {
       key: 'first_order',
@@ -281,17 +300,22 @@ describe('operation-specific Account recovery', () => {
       expect(mocks.backend.startCheckout).not.toHaveBeenCalled();
     },
   );
-  it('does not start mock checkout for an ineligible user', async () => {
+  it('shows checkout availability only while the paid-plan request is on screen', async () => {
     mocks.backend.getCurrentAccess.mockResolvedValue({
       offerKey: 'free',
       offerName: 'Free',
       mockCheckoutAvailable: false,
     });
-    mount('/settings?offer=planner_pro');
-    expect((await screen.findByRole('alert')).textContent).toContain(
-      'operator-designated test users',
+    const router = mount('/settings?offer=planner_pro', true);
+    const message = 'Checkout is currently unavailable for this workspace.';
+    expect((await screen.findByText(message)).getAttribute('role')).toBe(
+      'status',
     );
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(mocks.backend.startCheckout).not.toHaveBeenCalled();
+    await act(() => router.navigate('/settings'));
+    expect(screen.queryByText(message)).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
   it('retries failed checkout with the original idempotency key instead of refreshing usage', async () => {
     mocks.backend.startCheckout
