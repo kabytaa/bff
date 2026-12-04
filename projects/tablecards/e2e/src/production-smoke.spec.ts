@@ -42,8 +42,15 @@ async function expectContained(page: Page) {
 }
 
 async function openStep(page: Page, name: 'Design' | 'Review') {
-  const button = page.getByRole('button', { name, exact: true });
-  if (await button.isVisible()) await button.click();
+  const steps = page.getByRole('navigation', { name: 'Creator steps' });
+  if (!(await steps.isVisible())) return;
+  const button = steps.getByRole('button', { name, exact: true });
+  if (await page.evaluate(() => navigator.maxTouchPoints > 0)) {
+    await button.tap();
+  } else {
+    await button.click();
+  }
+  await expect(button).toHaveAttribute('aria-current', 'step');
 }
 
 test('project naming is visible above every public creator step and survives draft reload', async ({
@@ -116,10 +123,9 @@ test('public pricing, creator, long names and cards-only preview work without de
   for (const price of ['$0', '$5', '$9', '$19'])
     await expect(page.getByText(price, { exact: true })).toBeVisible();
   await expect(
-    page.getByText(
-      /Test checkout is a no-charge simulation for designated test users/u,
-    ),
+    page.getByText('These are preview prices. Live payments are not open yet.'),
   ).toBeVisible();
+  await expect(page.getByText(/designated test users/u)).toHaveCount(0);
   await expectContained(page);
   expect(
     await page.evaluate(async () => {
@@ -219,7 +225,7 @@ test('protected save hands off to real, business-branded Google authentication o
       name: /(?:Log in to|Continue to|Create your) TableCards/u,
     }),
   ).toBeVisible();
-  await expect(page.getByText('TableCards · Production')).toBeVisible();
+  await expect(page.getByText('TableCards', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Continue with Google')).toBeVisible();
   await expect(page.getByText(/development dummy|test identity/iu)).toHaveCount(
     0,

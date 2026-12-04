@@ -1572,6 +1572,13 @@ export function Creator({
             Changes stay in this tab until you save or export an updated PDF.
           </p>
         ) : null}
+        {savedProject &&
+        !projectUnavailable &&
+        access?.offerKey === 'event_pass' ? (
+          <p className="notice success" role="status">
+            <strong>Event Pass active</strong> for this project.
+          </p>
+        ) : null}
         <p className="save-state" role="status">
           {projectLoading
             ? 'Loading saved project…'

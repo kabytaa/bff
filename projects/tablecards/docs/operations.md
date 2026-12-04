@@ -1,13 +1,17 @@
 # TableCards operations
 
 Created: 2026-09-27
-Last updated: 2026-10-14
-Status: No-charge production preview plus Operator/test-user checkpoint deployed and production-verified
+Last updated: 2026-12-04
+Status: No-charge TableCards production preview deployed
 
 This runbook covers the no-charge preview in development and production.
 Andrew authorized production setup, merge, deployment and verification on
 2026-10-07. Real Cloudflare generation is authorized with separate capped usage
 in each deployment. Real payment and customer launch remain later stages.
+
+The December 4 release deployed PR #3's merged candidate after Andrew
+authorized a scoped TableCards production reset. The recorded production
+release and preserved configuration are in the [December 4 review](reviews/261204-tablecards-customer-perspective-review.md#december-4-production-release).
 
 Use [Product](product.md) for promises, [Application](application.md) for
 screens/states and [Architecture](architecture.md) for table/API ownership.

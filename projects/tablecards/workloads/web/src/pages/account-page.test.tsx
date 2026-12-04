@@ -110,6 +110,43 @@ describe('Account workspace details', () => {
 });
 
 describe('Account checkout', () => {
+  it.each(['event_pass', 'free'])(
+    'shows project access for %s based on its verified offer',
+    async (projectOffer) => {
+      const projectId = 'project_pass_scope';
+      mocks.backend.listProjects.mockResolvedValue([
+        { id: projectId, title: 'Winter dinner' },
+      ]);
+      mocks.backend.getCurrentAccess.mockImplementation(async (id?: string) =>
+        id === projectId
+          ? { offerKey: projectOffer, maxCardsPerProject: 500 }
+          : { offerKey: 'free', offerName: 'Free', maxActiveProjects: 1 },
+      );
+
+      mount('/settings?checkout=success');
+
+      expect(await screen.findByText('Free')).toBeTruthy();
+      await waitFor(() =>
+        expect(mocks.backend.getCurrentAccess).toHaveBeenCalledWith(projectId),
+      );
+      if (projectOffer === 'event_pass') {
+        expect(await screen.findByText('Event Pass active')).toBeTruthy();
+        expect(
+          screen.getByText('Up to 500 cards with Event Pass'),
+        ).toBeTruthy();
+        expect(screen.getByText(/for Winter dinner/u)).toBeTruthy();
+        expect(
+          screen
+            .getByRole('link', { name: 'Open project' })
+            .getAttribute('href'),
+        ).toBe(`/projects/${projectId}`);
+      } else {
+        expect(screen.queryByText('Event Pass active')).toBeNull();
+        expect(screen.queryByRole('link', { name: 'Open project' })).toBeNull();
+      }
+    },
+  );
+
   it('collects the required billing location before the first paid quote', async () => {
     mocks.backend.getPurchaseOptions.mockResolvedValue({
       available: true,
