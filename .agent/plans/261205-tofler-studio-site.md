@@ -104,3 +104,12 @@ TableCards owns its listing and derives its amounts from the existing product
 catalog. It describes current offer availability. Its product Terms and
 Privacy and the shared Studio policies use ordinary legal copy. The date on
 the legal pages identifies the update, independent of purchase availability.
+
+[PR #7](https://github.com/kabytaa/bff/pull/7) deployed this revision as
+`3728667caec1612e5ca4fc1d679b034b32202fdc`.
+[Production CI and smoke](https://github.com/kabytaa/bff/actions/runs/47533772164)
+passed for both Studio hostnames. Desktop Chromium and mobile WebKit verified
+matching live prices and policy links. All 16 public TableCards checks also
+passed. Synthetic listings verified multi-product rendering, independent
+offer availability, discovery and removal. The private Billing Atlas glossary
+spelling was republished, and anonymous access still returns HTTP 401.
