@@ -246,6 +246,7 @@ jobs:
       - name: Smoke-check the production release
         run: pnpm production:smoke
       - name: Verify the deployed Studio site and policies
-        run: >-
-          pnpm exec tsx --tsconfig tsconfig.base.json
-          projects/tofler-studio/src/smoke.ts https://tofler.app "$GITHUB_SHA"
+        run: |
+          for host in tofler.app www.tofler.app; do
+            pnpm exec tsx --tsconfig tsconfig.base.json projects/tofler-studio/src/smoke.ts "https://$host" "$GITHUB_SHA"
+          done

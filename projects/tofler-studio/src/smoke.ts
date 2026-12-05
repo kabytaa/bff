@@ -22,6 +22,7 @@ async function verify() {
   );
   const html = await page.text();
   assert.match(html, /Kumasha Solutions/u);
+  assert.match(html, /id="tablecards"/u);
   assert.match(html, /Paid checkout is currently unavailable/u);
   assert.doesNotMatch(html, /<script[\s>]/iu);
   for (const offer of Object.values(OFFER_CATALOG)) {

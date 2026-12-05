@@ -37,7 +37,7 @@ function Home() {
         aria-labelledby="products-heading"
       >
         <h2 id="products-heading">Products</h2>
-        <article className="product-card">
+        <article className="product-card" id="tablecards">
           <div className="product-copy">
             <h3>TableCards</h3>
             <p>

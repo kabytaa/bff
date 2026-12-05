@@ -18,9 +18,9 @@ export function PolicyPage({ kind }: { readonly kind: PolicyKind }) {
       <p className="eyebrow">TableCards no-charge preview</p>
       <h1 id="policy-title">{title}</h1>
       <p className="notice">
-        Updated October 14, 2026. This is a no-charge preview, not a commercial
-        launch. No-charge test checkout is limited to operator-designated test
-        users in test-only workspaces.
+        Updated {kind === 'contact' ? 'October 14' : 'December 5'}, 2026. This
+        is a no-charge preview, not a commercial launch. No-charge test checkout
+        is limited to operator-designated test users in test-only workspaces.
       </p>
       {kind !== 'contact' && (
         <p>
