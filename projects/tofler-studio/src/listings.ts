@@ -17,6 +17,7 @@ const listingSchema = z.strictObject({
   pricingUrl: https,
   termsUrl: https,
   privacyUrl: https,
+  refundsUrl: https.optional(),
   supportUrl: https,
   artwork: z
     .strictObject({ source: z.string().min(1), alt: z.string().min(1) })

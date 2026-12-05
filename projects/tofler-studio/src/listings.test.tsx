@@ -39,6 +39,7 @@ describe('public product directory', () => {
           pricingUrl: 'https://planner.example.com/options',
           termsUrl: 'https://planner.example.com/terms',
           privacyUrl: 'https://planner.example.com/privacy',
+          refundsUrl: 'https://planner.example.com/refunds',
           supportUrl: 'https://planner.example.com/contact',
           artwork: { source: 'public/cover.png', alt: 'Schedule grid' },
           offers: [
@@ -66,6 +67,7 @@ describe('public product directory', () => {
     expect(html[1]).toContain('https://notes.example.com/terms');
     expect(html[2]).toContain('https://planner.example.com/privacy');
     expect(html[3]).toContain('https://planner.example.com/contact');
+    expect(html[3]).toContain('https://planner.example.com/refunds');
     expect(html.join(' ')).not.toMatch(
       /no-charge|test checkout|preview notice/iu,
     );

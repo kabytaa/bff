@@ -112,6 +112,9 @@ function ProductPolicies({
             )}
             {kind === 'privacy' && (
               <a href={listing.privacyUrl}>{listing.name} privacy notice</a>
+            )}
+            {kind === 'refunds' && listing.refundsUrl && (
+              <a href={listing.refundsUrl}>{listing.name} refund terms</a>
             )}{' '}
             <a href={listing.supportUrl}>Contact {listing.name}</a>
           </li>
