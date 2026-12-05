@@ -277,3 +277,33 @@ test('policies and deep links describe the no-charge boundary on phone and deskt
     await expect(page).toHaveURL('https://tablecards.tofler.app/');
   }
 });
+
+test('public policies identify the operator and link to Tofler Studio', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const footer = page.getByRole('navigation', { name: 'Policy and contact' });
+  await expect(
+    footer.getByRole('link', { name: 'Refunds', exact: true }),
+  ).toHaveAttribute('href', 'https://tofler.app/refunds#tablecards');
+
+  for (const [label, route, sharedPolicy] of [
+    ['Privacy', '/privacy', 'Tofler Studio Privacy Policy'],
+    ['Terms', '/terms', 'Tofler Studio Terms of Service'],
+  ] as const) {
+    await footer.getByRole('link', { name: label, exact: true }).click();
+    await expect(page).toHaveURL(route);
+    await expect(
+      page.getByText(/no-charge preview, not a commercial launch/u),
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        /Kumasha Solutions operates TableCards under its Tofler Studio brand/u,
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: sharedPolicy, exact: true }),
+    ).toHaveAttribute('href', `https://tofler.app${route}`);
+    await expectContained(page);
+  }
+});
