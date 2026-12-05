@@ -26,6 +26,19 @@ check. Paddle Live onboarding is in progress with zero checkout domains and
 no default payment link recorded. [Current handoff](../../STATUS.md),
 [TableCards product](../../projects/tablecards/docs/product.md#offers-and-working-prices).
 
+## December 5 directory follow-up
+
+Andrew wants Studio to have a single set of pages driven by product-owned
+data. Each participating product supplies its own public description, image,
+offer data and policy/contact links. A product listing is explicit opt-in.
+Studio discovers the listings at build time and uses a generic template.
+TableCards shares its catalog with its listing. An enabled BFF offer is not
+necessarily public, so it must be selected for publication before its price
+can feed the directory. Pricing shows availability from each listing. The
+Studio and TableCards legal pages use ordinary product and purchase terms
+without staging or test-checkout labels. This follow-up replaces the original
+preview-specific website wording below.
+
 ## Business and brand
 
 Andrew identifies **KooMasha Solutions** as the legal business and **Tofler
@@ -276,3 +289,4 @@ and separates product launch and Live Paddle evidence from studio deployment.
 | 2026-12-05 | Andrew identifies KooMasha Solutions as the legal business and Tofler Studio as its digital-product brand. | The studio can publish web software, mobile apps and other digital products. The four future product examples inform policy review. TableCards is the current public listing. |
 | 2026-12-05 | Andrew asks Astra to draft the site and policies from the existing documents. | The companion draft includes the homepage and pricing, Terms, Privacy, Refunds and the TableCards appendix. Exact publication details are recorded for review. |
 | 2026-12-05 | Andrew corrects the name to KooMasha Solutions. | The business site confirms the KooMasha spelling. [Business site](https://koomasha.com/) |
+| 2026-12-05 | Andrew requests a product-driven Studio directory and regular legal policies. | Product listings are explicit, Studio renders the shared templates, and pricing alone presents offer availability. |

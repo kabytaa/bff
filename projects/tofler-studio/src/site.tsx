@@ -1,32 +1,22 @@
 import type { ReactNode } from 'react';
 
-import { OFFER_CATALOG } from '@tablecards/core/catalog';
+import { formatPrice, type Product } from './listings';
 
 const studioOrigin = 'https://tofler.app';
-const tableCards = 'https://tablecards.tofler.app';
-const money = new Intl.NumberFormat('en-US', {
-  style: 'currency',
-  currency: 'USD',
-  maximumFractionDigits: 2,
-  minimumFractionDigits: 0,
-});
+const operator = 'KooMasha Solutions';
+const policies = [
+  { path: '/terms', title: 'Terms' },
+  { path: '/privacy', title: 'Privacy' },
+  { path: '/refunds', title: 'Refunds' },
+];
 
-const planDescriptions = {
-  free: 'One active project and three predefined designs.',
-  event_pass: 'One event with premium designs and your own artwork.',
-  planner_pro: '25 active projects and reusable custom designs.',
-  studio: '100 shared projects and up to five team members.',
-} satisfies Record<keyof typeof OFFER_CATALOG, string>;
-
-function Home() {
+function Home({ products }: { products: readonly Product[] }) {
+  const withPricing = products.filter(({ listing }) => listing.offers.length);
   return (
     <>
       <section className="hero">
         <h1>Digital tools by Tofler Studio</h1>
-        <p>
-          Tofler Studio is a KooMasha Solutions brand that builds web software
-          and mobile apps.
-        </p>
+        <p>Tofler Studio is a {operator} brand that builds digital products.</p>
         <a className="button" href="#products">
           Explore products
         </a>
@@ -37,62 +27,96 @@ function Home() {
         aria-labelledby="products-heading"
       >
         <h2 id="products-heading">Products</h2>
-        <article className="product-card" id="tablecards">
-          <div className="product-copy">
-            <h3>TableCards</h3>
-            <p>
-              Turn your guest list into printable place cards for weddings,
-              dinners, and client events. Choose a design, check the names, and
-              download a PDF to print.
-            </p>
-            <a className="button" href={tableCards}>
-              Open TableCards <span aria-hidden="true">↗</span>
-            </a>
-          </div>
-          <div className="product-art" aria-hidden="true">
-            <div className="place-card">
-              <span>Julia Bennett</span>
-              <small>Table 04</small>
+        {products.length === 0 && <p>No products are currently listed.</p>}
+        {products.map(({ listing, artwork }) => (
+          <article
+            key={listing.slug}
+            className={artwork ? 'product-card with-art' : 'product-card'}
+            id={listing.slug}
+          >
+            <div className="product-copy">
+              <h3>{listing.name}</h3>
+              <p>{listing.summary}</p>
+              <a className="button" href={listing.website}>
+                Open {listing.name}
+              </a>
             </div>
-          </div>
-        </article>
+            {artwork && (
+              <div className="product-art">
+                <img src={artwork.url} alt={artwork.alt} />
+              </div>
+            )}
+          </article>
+        ))}
       </section>
       <section
         className="section"
         id="pricing"
         aria-labelledby="pricing-heading"
       >
-        <div className="section-heading">
-          <h2 id="pricing-heading">TableCards pricing</h2>
-          <a href={tableCards + '/#pricing'}>
-            Compare plans on TableCards <span aria-hidden="true">↗</span>
-          </a>
-        </div>
-        <p className="pricing-note">
-          TableCards is a no-charge preview. Prices are in USD. Paid checkout is
-          currently unavailable.
-        </p>
-        <ul className="plan-list">
-          {Object.values(OFFER_CATALOG).map((offer) => (
-            <li key={offer.id} className="plan" id={offer.id}>
-              <h3>{offer.name}</h3>
-              <p className="price">
-                <strong>{money.format(offer.priceUsd)}</strong>
-                {offer.billing === 'monthly'
-                  ? ' / month'
-                  : offer.billing === 'one_time'
-                    ? ' / event'
-                    : ''}
-              </p>
-              <p>{planDescriptions[offer.id]}</p>
-              <p>
-                Up to {offer.numericLimits.maximum_cards_per_project} cards per
-                project.
-              </p>
-            </li>
-          ))}
-        </ul>
+        <h2 id="pricing-heading">Pricing</h2>
+        {withPricing.length === 0 && <p>No offers are currently listed.</p>}
+        {withPricing.map(({ listing }) => (
+          <section
+            className="product-pricing"
+            key={listing.slug}
+            aria-labelledby={'pricing-' + listing.slug}
+          >
+            <div className="section-heading">
+              <h3 id={'pricing-' + listing.slug}>{listing.name}</h3>
+              <a href={listing.pricingUrl}>See plans on {listing.name}</a>
+            </div>
+            <ul className="plan-list">
+              {listing.offers.map((offer) => (
+                <li
+                  key={offer.id}
+                  className="plan"
+                  id={'offer-' + listing.slug + '-' + offer.id}
+                >
+                  <h4>{offer.name}</h4>
+                  <p className="price">
+                    <strong>{formatPrice(offer)}</strong>
+                    {offer.priceSuffix}
+                  </p>
+                  {offer.description && <p>{offer.description}</p>}
+                  {!offer.available && (
+                    <p className="availability">Currently unavailable</p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
       </section>
+    </>
+  );
+}
+
+function ProductPolicies({
+  products,
+  kind,
+}: {
+  products: readonly Product[];
+  kind: 'terms' | 'privacy' | 'refunds';
+}) {
+  if (products.length === 0) return null;
+  return (
+    <>
+      <h2>Product information</h2>
+      <ul className="policy-links">
+        {products.map(({ listing }) => (
+          <li key={listing.slug} id={listing.slug}>
+            <h3>{listing.name}</h3>
+            {kind === 'terms' && (
+              <a href={listing.termsUrl}>{listing.name} terms</a>
+            )}
+            {kind === 'privacy' && (
+              <a href={listing.privacyUrl}>{listing.name} privacy notice</a>
+            )}{' '}
+            <a href={listing.supportUrl}>Contact {listing.name}</a>
+          </li>
+        ))}
+      </ul>
     </>
   );
 }
@@ -101,9 +125,9 @@ function Terms() {
   return (
     <>
       <p>
-        KooMasha Solutions operates the digital products listed under the Tofler
-        Studio brand. These terms apply to your use of those products. Each
-        product provides its own details about access, limits and delivery.
+        {operator} operates the digital products listed under the Tofler Studio
+        brand. These terms apply to your use of those products. Each product
+        provides its own details about access, limits and delivery.
       </p>
       <h2>Accounts and content</h2>
       <p>
@@ -122,26 +146,15 @@ function Terms() {
       <h2>Purchases</h2>
       <p>
         Check the seller and terms shown at checkout. For purchases sold by
-        Paddle, its buyer terms apply to the transaction. KooMasha Solutions
-        provides the product and product support. Your mandatory rights under
-        applicable law continue to apply.
+        Paddle, its buyer terms apply to the transaction. {operator} provides
+        the product and product support. Your mandatory rights under applicable
+        law continue to apply.
       </p>
       <p>
         <a href="https://www.paddle.com/legal/buyer-terms">
           Paddle buyer terms
         </a>{' '}
         · <a href="/refunds">Refunds</a>
-      </p>
-      <h2 id="tablecards">TableCards</h2>
-      <p>
-        TableCards creates downloadable place-card PDFs. You arrange printing
-        and can keep copies of the files you download. The current preview takes
-        no payment. Read the product terms for printing, uploads and preview
-        access.
-      </p>
-      <p>
-        <a href={tableCards + '/terms'}>TableCards terms</a> ·{' '}
-        <a href={tableCards + '/contact'}>TableCards support</a>
       </p>
     </>
   );
@@ -151,11 +164,10 @@ function Privacy() {
   return (
     <>
       <p>
-        KooMasha Solutions operates Tofler Studio and the products listed here.
-        This site displays our products and policies. Cloudflare receives
-        connection information, including your IP address, to deliver and
-        protect these pages. This site does not set application cookies or load
-        analytics scripts.
+        {operator} operates Tofler Studio and the products listed here.
+        Cloudflare receives connection information, including your IP address,
+        to deliver and protect these pages. This site does not set application
+        cookies or load analytics scripts.
       </p>
       <h2>When you use a product</h2>
       <p>
@@ -168,16 +180,11 @@ function Privacy() {
       <p>
         <a href="https://www.paddle.com/legal/privacy">Paddle privacy notice</a>
       </p>
-      <h2 id="tablecards">TableCards</h2>
+      <h2>Privacy requests</h2>
       <p>
-        Read the TableCards privacy notice for its guest lists, saved projects,
-        account data, AI backgrounds and support. Use TableCards Contact for
-        privacy questions or requests, including on behalf of a guest. We may
-        need to verify identity before disclosing or changing information.
-      </p>
-      <p>
-        <a href={tableCards + '/privacy'}>TableCards privacy notice</a> ·{' '}
-        <a href={tableCards + '/contact'}>Contact TableCards</a>
+        Use the contact link for your product to ask about your information or
+        request a copy, correction, or deletion. We may need to verify your
+        identity before disclosing or changing information.
       </p>
     </>
   );
@@ -187,19 +194,8 @@ function Refunds() {
   return (
     <>
       <p>
-        KooMasha Solutions provides the products listed by Tofler Studio. Your
-        receipt identifies the seller that handled the payment.
-      </p>
-      <h2 id="tablecards">TableCards preview</h2>
-      <p>
-        TableCards is currently a no-charge preview. Preview access and
-        authorized test checkout create no real charge or paid subscription. If
-        you see a charge you think relates to TableCards, contact product
-        support so we can investigate. Leave card numbers and payment details
-        out of your message.
-      </p>
-      <p>
-        <a href={tableCards + '/contact'}>Contact TableCards</a>
+        {operator} provides the products listed by Tofler Studio. Your receipt
+        identifies the seller that handled the payment.
       </p>
       <h2>Purchases sold by Paddle</h2>
       <p>
@@ -217,17 +213,13 @@ function Refunds() {
       <h2>Other purchases</h2>
       <p>
         For a purchase through another store, check your receipt for its
-        cancellation and refund process.
+        cancellation and refund process. For questions about the product or an
+        unfamiliar charge, use the product's contact link. Leave card numbers
+        and payment details out of your message.
       </p>
     </>
   );
 }
-
-const policies = [
-  { path: '/terms', title: 'Terms' },
-  { path: '/privacy', title: 'Privacy' },
-  { path: '/refunds', title: 'Refunds' },
-];
 
 interface PageDefinition {
   filename: string;
@@ -236,41 +228,60 @@ interface PageDefinition {
   content: ReactNode;
 }
 
-export const pages: readonly PageDefinition[] = [
-  {
-    filename: 'index.html',
-    path: '/',
-    title: 'Tofler Studio',
-    content: <Home />,
-  },
-  {
-    filename: 'terms.html',
-    path: '/terms',
-    title: 'Terms of use',
-    content: <Terms />,
-  },
-  {
-    filename: 'privacy.html',
-    path: '/privacy',
-    title: 'Privacy',
-    content: <Privacy />,
-  },
-  {
-    filename: 'refunds.html',
-    path: '/refunds',
-    title: 'Refunds',
-    content: <Refunds />,
-  },
-  {
-    filename: '404.html',
-    title: 'Page not found',
-    content: (
-      <p>
-        <a href="/">Go to Tofler Studio</a>
-      </p>
-    ),
-  },
-];
+export function makePages(
+  products: readonly Product[],
+): readonly PageDefinition[] {
+  return [
+    {
+      filename: 'index.html',
+      path: '/',
+      title: 'Tofler Studio',
+      content: <Home products={products} />,
+    },
+    {
+      filename: 'terms.html',
+      path: '/terms',
+      title: 'Terms of use',
+      content: (
+        <>
+          <Terms />
+          <ProductPolicies products={products} kind="terms" />
+        </>
+      ),
+    },
+    {
+      filename: 'privacy.html',
+      path: '/privacy',
+      title: 'Privacy',
+      content: (
+        <>
+          <Privacy />
+          <ProductPolicies products={products} kind="privacy" />
+        </>
+      ),
+    },
+    {
+      filename: 'refunds.html',
+      path: '/refunds',
+      title: 'Refunds',
+      content: (
+        <>
+          <Refunds />
+          <ProductPolicies products={products} kind="refunds" />
+        </>
+      ),
+    },
+    {
+      filename: '404.html',
+      title: 'Page not found',
+      content: (
+        <p>
+          <a href="/">Go to Tofler Studio</a>
+        </p>
+      ),
+    },
+  ];
+}
 
 export function SitePage({ page }: { page: PageDefinition }) {
   const home = page.path === '/';
@@ -281,7 +292,7 @@ export function SitePage({ page }: { page: PageDefinition }) {
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta
           name="description"
-          content="Explore digital products from Tofler Studio, including TableCards, and find their pricing and policies."
+          content="Explore digital products from Tofler Studio and find their pricing and policies."
         />
         <title>{home ? page.title : page.title + ' · Tofler Studio'}</title>
         {page.path && <link rel="canonical" href={studioOrigin + page.path} />}
@@ -312,14 +323,14 @@ export function SitePage({ page }: { page: PageDefinition }) {
             <>
               <h1>{page.title}</h1>
               {page.path && (
-                <p className="policy-date">Preview notice · 5 December 2026</p>
+                <p className="policy-date">Updated 5 December 2026</p>
               )}
               {page.content}
             </>
           )}
         </main>
         <footer className="site-footer frame">
-          <p>Tofler Studio is a brand of KooMasha Solutions.</p>
+          <p>Tofler Studio is a brand of {operator}.</p>
           <nav aria-label="Policies">
             {policies.map(({ path, title }) => (
               <a

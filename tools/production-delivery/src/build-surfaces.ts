@@ -91,13 +91,14 @@ export async function buildProductionSurfaces(
     VITE_CONVEX_URL: config.exampleConvexUrl,
   });
 
+  await runNxTarget('tofler-studio:build', {});
+  await writeBuildMetadata(
+    'dist/projects/tofler-studio',
+    'business-factory-tofler-studio',
+    config.commitSha,
+  );
+
   if (config.tablecards) {
-    await runNxTarget('tofler-studio:build', {});
-    await writeBuildMetadata(
-      'dist/projects/tofler-studio',
-      'business-factory-tofler-studio',
-      config.commitSha,
-    );
     await runNxTarget('tablecards-session-gateway:build', {});
     await runNxTarget('tablecards-ai-provider:build', {});
     await runNxTarget('tablecards-web:build', {

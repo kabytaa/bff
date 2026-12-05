@@ -246,7 +246,7 @@ test('protected save hands off to real, business-branded Google authentication o
   // Stops at Google before personal credentials; no mock or fabricated token.
 });
 
-test('policies and deep links describe the no-charge boundary on phone and desktop', async ({
+test('policies and contact work from public deep links on phone and desktop', async ({
   page,
 }, info) => {
   for (const route of ['privacy', 'terms', 'contact']) {
@@ -261,7 +261,7 @@ test('policies and deep links describe the no-charge boundary on phone and deskt
       ).toHaveAttribute('href', /^mailto:help@tablecards\.tofler\.app\?/u);
     } else {
       await expect(
-        page.getByText(/no-charge preview, not a commercial launch/u),
+        page.getByText(/KooMasha Solutions operates TableCards/u),
       ).toBeVisible();
     }
     await expectContained(page);
@@ -294,8 +294,10 @@ test('public policies identify the operator and link to Tofler Studio', async ({
     await footer.getByRole('link', { name: label, exact: true }).click();
     await expect(page).toHaveURL(route);
     await expect(
-      page.getByText(/no-charge preview, not a commercial launch/u),
-    ).toBeVisible();
+      page
+        .getByRole('main')
+        .getByText(/no-charge preview|test checkout|commercial launch/iu),
+    ).toHaveCount(0);
     await expect(
       page.getByText(
         /KooMasha Solutions operates TableCards under its Tofler Studio brand/u,

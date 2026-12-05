@@ -6,11 +6,18 @@
   "tags": ["scope:business", "type:app"],
   "targets": {
     "build": {
+      "cache": false,
       "executor": "nx:run-commands",
       "options": {
         "command": "tsx --tsconfig tsconfig.base.json projects/tofler-studio/src/build.tsx"
       },
       "outputs": ["{workspaceRoot}/dist/projects/tofler-studio"]
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "vitest run projects/tofler-studio/src/listings.test.tsx"
+      }
     },
     "lint": {
       "executor": "nx:run-commands",

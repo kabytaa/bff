@@ -89,3 +89,18 @@ policies using the confirmed business name and existing product contact route.
 | --- | --- | --- |
 | 2026-12-05 | Accepted and in progress | Andrew authorized implementation and production deployment. Astra reviewed policy boundaries. |
 | 2026-12-05 | Completed | Production deploy and hosted desktop and phone verification passed. |
+
+### December 5 directory and policy revision
+
+Andrew confirmed the KooMasha spelling and asked for product-driven data and
+ordinary Terms, Privacy and Refunds pages. This revision removes product-specific
+copy, artwork and catalog imports from Studio. A participating product owns a
+`studio-listing.ts` record. The Studio build discovers the records, validates
+their public shape and renders them into its directory and policy links.
+The next normal repository release picks up record changes. The deployment
+does not read private or test offers from BFF.
+
+TableCards owns its listing and derives its amounts from the existing product
+catalog. It describes current offer availability. Its product Terms and
+Privacy and the shared Studio policies use ordinary legal copy. The date on
+the legal pages identifies the update, independent of purchase availability.

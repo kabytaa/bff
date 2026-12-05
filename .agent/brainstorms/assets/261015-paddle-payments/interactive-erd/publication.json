@@ -301,5 +301,13 @@
     "modelSha256": "dc25d46df0655c1cc07e22055d071620db77eb517f1bff01f83277878fd8c400",
     "hostedCheckedAt": "2026-12-03T07:19:20.316Z",
     "update": "Publish conversation-message consolidation and suffix names, the accepted optional cap per subscription billing period, and the one-time add-on quote example."
+  },
+  "operatorSpellingPublication": {
+    "versionId": "appgprj_6adca810657081919cf43baf529e870c~appgver_68226ea4badc81919cd6e9bb47e60b77",
+    "deploymentId": "appgdep_6b142552d82c8191bb72df076f621a47",
+    "siteSourceCommit": "6ccc432f8e6faffd3b321f3a18f33e01511019d9",
+    "deploymentStatus": "succeeded",
+    "access": "owner-private",
+    "update": "Correct the operator spelling in the glossary to KooMasha Solutions."
   }
 }

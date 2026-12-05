@@ -1,20 +1,21 @@
-import { copyFile, cp, mkdir, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import { pages, SitePage } from './site';
+import { loadProducts } from './listings';
+import { makePages, SitePage } from './site';
 
 const output = 'dist/projects/tofler-studio';
-const source = 'projects/tofler-studio';
-const artwork =
-  'projects/tablecards/workloads/web/public/designs/predefined/v2/garden-sage.jpg';
-
+const products = await loadProducts();
+await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
+
 await Promise.all([
-  cp(join(source, 'public'), output, { recursive: true }),
-  copyFile(artwork, join(output, 'garden-sage.jpg')),
-  ...pages.map((page) =>
+  cp('projects/tofler-studio/public', output, { recursive: true }),
+  ...products.flatMap(({ artwork }) =>
+    artwork ? [copyFile(artwork.file, join(output, artwork.url.slice(1)))] : [],
+  ),
+  ...makePages(products).map((page) =>
     writeFile(
       join(output, page.filename),
       '<!doctype html>' + renderToStaticMarkup(<SitePage page={page} />) + '\n',

@@ -1,10 +1,11 @@
 import { strict as assert } from 'node:assert';
 import { setTimeout as wait } from 'node:timers/promises';
 
-import { OFFER_CATALOG } from '@tablecards/core/catalog';
+import { formatPrice, loadProducts } from './listings';
 
 const base = new URL(process.argv[2] ?? 'https://tofler.app');
 const expectedVersion = process.argv[3];
+const products = await loadProducts();
 
 async function request(path: string, redirect: RequestRedirect = 'follow') {
   return fetch(new URL(path, base), {
@@ -22,17 +23,20 @@ async function verify() {
   );
   const html = await page.text();
   assert.match(html, /KooMasha Solutions/u);
-  assert.match(html, /id="tablecards"/u);
-  assert.match(html, /Paid checkout is currently unavailable/u);
   assert.doesNotMatch(html, /<script[\s>]/iu);
-  for (const offer of Object.values(OFFER_CATALOG)) {
-    assert.ok(html.includes(offer.name));
-    assert.ok(html.includes('<strong>$' + offer.priceUsd + '</strong>'));
+  for (const { listing } of products) {
+    assert.ok(html.includes('id="' + listing.slug + '"'));
+    for (const offer of listing.offers) {
+      assert.ok(
+        html.includes('id="offer-' + listing.slug + '-' + offer.id + '"'),
+      );
+      assert.ok(html.includes('<strong>' + formatPrice(offer) + '</strong>'));
+    }
   }
 
   for (const [path, content] of [
-    ['/terms', /TableCards terms/u],
-    ['/privacy', /TableCards privacy notice/u],
+    ['/terms', /Terms of use/u],
+    ['/privacy', /Privacy requests/u],
     ['/refunds', /Paddle refund policy/u],
   ] as const) {
     assert.ok(html.includes('href="' + path + '"'));
@@ -41,6 +45,10 @@ async function verify() {
     const body = await policy.text();
     assert.match(body, /KooMasha Solutions/u);
     assert.match(body, content);
+    assert.doesNotMatch(body, /no-charge|test checkout|preview notice/iu);
+    for (const { listing } of products) {
+      assert.ok(body.includes('id="' + listing.slug + '"'));
+    }
   }
 
   const pricing = await request('/pricing', 'manual');
