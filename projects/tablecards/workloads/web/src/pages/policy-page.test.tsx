@@ -7,14 +7,13 @@ import { PolicyPage } from './policy-page';
 
 afterEach(cleanup);
 
-describe('Preview disclosures match Operator and test-checkout behavior', () => {
-  it('limits simulated checkout and discloses AI support vendors without promising original downloads', () => {
+describe('TableCards legal policies', () => {
+  it('discloses support processing and provides a contact link for data requests', () => {
     render(
       <MemoryRouter>
         <PolicyPage kind="privacy" />
       </MemoryRouter>,
     );
-    expect(screen.getByText(/operator-designated test users/u)).toBeTruthy();
     expect(
       screen.getByText(/Support email is sent and received through Resend/u),
     ).toBeTruthy();
@@ -22,22 +21,29 @@ describe('Preview disclosures match Operator and test-checkout behavior', () => 
       screen.getByText(/We do not offer original attachments as downloads/u),
     ).toBeTruthy();
     expect(
-      screen.queryByText(/public support channel are not yet provided/u),
+      screen.getByRole('link', { name: 'Contact' }).getAttribute('href'),
+    ).toBe('/contact');
+    expect(
+      screen.queryByText(/no-charge preview|test checkout|test-fixture/iu),
     ).toBeNull();
   });
 
-  it('routes contact to the configured support surface instead of a hardcoded environment mailbox', () => {
+  it('explains printing and links to the shared refund policy', () => {
     render(
       <MemoryRouter>
-        <PolicyPage kind="contact" />
+        <PolicyPage kind="terms" />
       </MemoryRouter>,
     );
     expect(
       screen
-        .getByRole('link', { name: 'Contact support or send feedback' })
+        .getByRole('link', { name: 'Tofler Studio Refund Policy' })
         .getAttribute('href'),
-    ).toBe('/contact');
-    expect(screen.getByText(/operator before sending/u)).toBeTruthy();
-    expect(screen.queryByText(/not configured yet/u)).toBeNull();
+    ).toBe('https://tofler.app/refunds#tablecards');
+    expect(
+      screen.getByText(/TableCards creates downloadable place-card PDFs/u),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText(/no-charge preview|test checkout|commercial launch/iu),
+    ).toBeNull();
   });
 });

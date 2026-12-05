@@ -470,7 +470,7 @@ home for tickets and conversations, with Resend selected as email transport.
 The integration/schema direction is approved and implemented in development;
 live email and production support remain unverified.
 
-Both deployments have linked privacy, terms and contact pages that explicitly explain the no-charge preview and actual data/file limitations. They do not invent seller details or a monitored support mailbox. Support conversations, a monitored public contact channel and final commercial disclosures remain launch requirements, not completed capabilities. Build 5 owns conversation/email support; merchant/legal verification remains a separate later gate.
+TableCards links to its Privacy, Terms and Contact pages and to the shared [Tofler Studio Refund Policy](https://tofler.app/refunds#tablecards). The Privacy and Terms pages identify KooMasha Solutions as the operator under its Tofler Studio brand and link to the corresponding Studio policies. TableCards Privacy describes its data handling and directs data requests to Contact. TableCards Terms explain the PDF deliverable, printing and content responsibilities. Build 5 owns conversation and email support. Merchant and real-purchase disclosure verification remain part of the commercial launch boundary.
 
 On 2026-10-07 Andrew requested that legal-document applicability and user
 agreement be included in the remaining delivery work, not implemented now.

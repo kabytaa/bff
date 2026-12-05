@@ -708,7 +708,7 @@ legal/provider identity. Product name stays primary through checkout and return.
 | --- | --- |
 | Plans in the product | **TableCards plans**; familiar offer names and real recurring/one-time prices. |
 | Shared order review | **Review your TableCards subscription** (or **Review your TableCards order** for a one-time purchase); selected account/items/quantities, discount, immediate/deferred amount and next renewal total/date. Native changes do not imply a new full-period charge or cash refund. A quiet **Powered by Tofler** identifies the shared platform. |
-| Operator/legal identity | **Operated by Koo Masha Solutions** as a draft secondary disclosure near relevant legal links; confirm exact registered/sole-proprietor identity before publishing. |
+| Operator/legal identity | **Operated by KooMasha Solutions** as a draft secondary disclosure near relevant legal links; confirm exact registered/sole-proprietor identity before publishing. |
 | Entry to Paddle | Explain that Paddle is the authorized reseller/merchant of record; actual checkout legal/display identity must match the approved Paddle account, not an invented per-product merchant. |
 | Return while pending | **Confirming your TableCards payment**; no instruction to pay again solely because a webhook is late. |
 | Return after verified fulfillment | **Your TableCards plan is ready**; actual configured access/quantities and receipt/billing links, not a browser-only success assertion. |

@@ -26,13 +26,26 @@ check. Paddle Live onboarding is in progress with zero checkout domains and
 no default payment link recorded. [Current handoff](../../STATUS.md),
 [TableCards product](../../projects/tablecards/docs/product.md#offers-and-working-prices).
 
+## December 5 directory follow-up
+
+Andrew wants Studio to have a single set of pages driven by product-owned
+data. Each participating product supplies its own public description, image,
+offer data and policy/contact links. A product listing is explicit opt-in.
+Studio discovers the listings at build time and uses a generic template.
+TableCards shares its catalog with its listing. An enabled BFF offer is not
+necessarily public, so it must be selected for publication before its price
+can feed the directory. Pricing shows availability from each listing. The
+Studio and TableCards legal pages use ordinary product and purchase terms
+without staging or test-checkout labels. This follow-up replaces the original
+preview-specific website wording below.
+
 ## Business and brand
 
-Andrew identifies **Kumasha Solutions** as the legal business and **Tofler
+Andrew identifies **KooMasha Solutions** as the legal business and **Tofler
 Studio** as its brand for digital products. The studio covers a product line
 within the wider business, including web software, mobile apps and other
 digitally delivered tools. The public overview introduces the brand and its
-available products. The shared legal pages identify Kumasha Solutions as the
+available products. The shared legal pages identify KooMasha Solutions as the
 business behind the brand. For purchases through Paddle, explain Paddle's role
 in the applicable purchase and refund wording.
 
@@ -230,7 +243,7 @@ each product-creation skill.
   output permission for each asset class remains a product decision. The
   studio can keep its own current rules and approve additional commercial reuse
   only after checking the relevant assets, provider terms and operating markets.
-- Kumasha Solutions is the business identity for the studio and policy drafts.
+- KooMasha Solutions is the business identity for the studio and policy drafts.
   Verify the exact registered name and the business address and contact to
   publish before making the policies effective. Resolve the TableCards asset
   rights and review the draft against the applicable selling markets. Paddle
@@ -273,5 +286,7 @@ and separates product launch and Live Paddle evidence from studio deployment.
 | --- | --- | --- |
 | 2026-12-05 | Andrew requests the Tofler Studio overview with shared pricing, reusable policies, and a brainstorm and Astra review for product-specific exceptions. | Product sites own purchase journeys. AI output rights are an example of a possible appendix. |
 | 2026-12-05 | Andrew asks to reuse BFF's existing prices across the studio and product sites. | Proposed source is the product's existing catalog for preview prices and BFF's published public Live offers for paid prices once enabled. Both sites consume the same public pricing snapshot. |
-| 2026-12-05 | Andrew identifies Kumasha Solutions as the legal business and Tofler Studio as its digital-product brand. | The studio can publish web software, mobile apps and other digital products. The four future product examples inform policy review. TableCards is the current public listing. |
+| 2026-12-05 | Andrew identifies KooMasha Solutions as the legal business and Tofler Studio as its digital-product brand. | The studio can publish web software, mobile apps and other digital products. The four future product examples inform policy review. TableCards is the current public listing. |
 | 2026-12-05 | Andrew asks Astra to draft the site and policies from the existing documents. | The companion draft includes the homepage and pricing, Terms, Privacy, Refunds and the TableCards appendix. Exact publication details are recorded for review. |
+| 2026-12-05 | Andrew corrects the name to KooMasha Solutions. | The business site confirms the KooMasha spelling. [Business site](https://koomasha.com/) |
+| 2026-12-05 | Andrew requests a product-driven Studio directory and regular legal policies. | Product listings are explicit, Studio renders the shared templates, and pricing alone presents offer availability. |

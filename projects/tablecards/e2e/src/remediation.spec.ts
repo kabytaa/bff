@@ -621,7 +621,7 @@ test('review regression: policies, usable designs, workspace naming, pricing and
       ).toHaveAttribute('href', /^mailto:/u);
     } else {
       await expect(
-        page.getByText(/no-charge preview, not a commercial launch/u),
+        page.getByText(/KooMasha Solutions operates TableCards/u),
       ).toBeVisible();
     }
     await expectNoHorizontalPageOverflow(page);
