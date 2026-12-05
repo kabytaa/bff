@@ -2774,12 +2774,12 @@ Business-local terms remain canonical; no live email or campaign was activated.
 ## Product, platform and operator naming — 2026-10-24
 
 **Status:** Andrew says Paddle was registered using his wife's business name,
-**Koo Masha Solutions**; **Tofler** is the external platform/infrastructure name,
+**KooMasha Solutions**; **Tofler** is the external platform/infrastructure name,
 **BFF** is internal, and TableCards is one product/Business. This records his
 reported arrangement, not verification of registered legal identity, account
 ownership, approval or the correct legally required sole-proprietor wording.
 
-**Operator clarification accepted from Andrew:** Koo Masha Solutions is the only
+**Operator clarification accepted from Andrew:** KooMasha Solutions is the only
 registered/legal business in this current product/platform arrangement. Our
 capitalized **Business** means a product/venture concept, such as TableCards,
 not another incorporated company or independently registered legal seller.
@@ -2797,7 +2797,7 @@ Paddle compliance. No account/identity/payment credentials were inspected.
 
 Proposed customer wording: keep the product name primary (“TableCards” / “Review
 your TableCards subscription”); use optional **Powered by Tofler** for technical
-platform attribution, and **Operated by Koo Masha Solutions** for business/operator
+platform attribution, and **Operated by KooMasha Solutions** for business/operator
 identification, after confirming the exact required name. “Powered by” does not
 establish legal seller, data-controller or payment authority. Do not expose BFF
 as a new customer brand or require the customer to understand three organizations.
@@ -7409,7 +7409,7 @@ unapproved merge or a reason to change running schemas.
 | Configurable promo duration, original clock, eligible added quantities, cap and customer-favorable limitations | Fix the ambiguous promotion card and metadata to distinguish settled policy from unproved exact provider cutoff. Do not choose calendar/pause/cutoff mechanics or cap scope. Explicitly record any customer-favorable extension without restarting the clock. |
 | Free fallback/lifetime use, independent one-time packs and exact Event Pass scope | Already aligned in actual sources/projections and reading families. Expand summary wording only; do not add Free to paid limits or erase pack/lifetime history. |
 | No automatic deletion and shared over-seat recovery | Expand existing notes and add an explicit accepted-decision card: keep people/data, restrict ordinary use for all including owner, preserve narrow existing-power Owner/Admin recovery, restore once the account fits. This is the seat rule, not a universal product-content limit rule. |
-| Business/product/platform/legal-operator distinction | Add the missing glossary definition: Business is a product/venture, TableCards the product, Tofler the platform brand, BFF internal, Koo Masha Solutions sole reported legal operator in this arrangement. Exact registered wording and documents remain verification work; no new company or legal finding. |
+| Business/product/platform/legal-operator distinction | Add the missing glossary definition: Business is a product/venture, TableCards the product, Tofler the platform brand, BFF internal, KooMasha Solutions sole reported legal operator in this arrangement. Exact registered wording and documents remain verification work; no new company or legal finding. |
 | Configurable guarantees and required remedies | Clarify existing refund glossary explanation: preserve published accepted promises, support-requested execution and separate market/legal review. No universal guarantee duration or autonomous refund is invented. |
 | Marketing-ready codes/private links, several predefined email offers, selected example 50%/three months, at-most-seven-day claim and one reminder | Already in current scope/flow/policy examples. Exact reminder lead time, send delay, permissions and real campaign activation remain launch settings. Contextual learning remains deferred; no tracking/model is activated. |
 | Four public TableCards plans/prices and adjustable-seat/AI-pack examples | Existing public promises are unchanged; extra-seat prices/bounds and pack commercial terms stay explicitly fictional/unselected. No additional subscription plan, member tier or live offer is added. |

@@ -156,7 +156,7 @@ are rechecked on this date. This extends commercial research, not sandbox proof,
 account access or approval to change the agreed full-period-renewal rule.
 
 Public Checkout pricing is **5% + $0.50 per transaction**, with bespoke pricing
-for low-value transactions. This does not establish Koo Masha Solutions' actual
+for low-value transactions. This does not establish KooMasha Solutions' actual
 rate, its applicability to renewals/one-time subscription charges, or the
 sub-$10 calculation for discounted/prorated collections.
 [Paddle pricing](https://www.paddle.com/pricing).

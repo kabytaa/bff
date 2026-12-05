@@ -9,7 +9,7 @@
 ## Scope
 
 New capability of medium complexity. A visitor or Paddle reviewer can identify
-Kumasha Solutions, see the products under Tofler Studio, and find actual prices,
+KooMasha Solutions, see the products under Tofler Studio, and find actual prices,
 terms, privacy information and refund instructions. TableCards owns its buying
 journey and is the only public product. The site's paid figures describe the
 existing preview catalog. Paddle Live onboarding, merchant settings and

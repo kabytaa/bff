@@ -24,7 +24,7 @@ export function PolicyPage({ kind }: { readonly kind: PolicyKind }) {
       </p>
       {kind !== 'contact' && (
         <p>
-          Kumasha Solutions operates TableCards under its Tofler Studio brand.
+          KooMasha Solutions operates TableCards under its Tofler Studio brand.
           Read the{' '}
           {kind === 'privacy' ? (
             <a href="https://tofler.app/privacy">

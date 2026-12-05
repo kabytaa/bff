@@ -21,7 +21,7 @@ async function verify() {
     /frame-ancestors 'none'/u,
   );
   const html = await page.text();
-  assert.match(html, /Kumasha Solutions/u);
+  assert.match(html, /KooMasha Solutions/u);
   assert.match(html, /id="tablecards"/u);
   assert.match(html, /Paid checkout is currently unavailable/u);
   assert.doesNotMatch(html, /<script[\s>]/iu);
@@ -39,7 +39,7 @@ async function verify() {
     const policy = await request(path);
     assert.equal(policy.status, 200);
     const body = await policy.text();
-    assert.match(body, /Kumasha Solutions/u);
+    assert.match(body, /KooMasha Solutions/u);
     assert.match(body, content);
   }
 

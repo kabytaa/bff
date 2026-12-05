@@ -28,11 +28,11 @@ no default payment link recorded. [Current handoff](../../STATUS.md),
 
 ## Business and brand
 
-Andrew identifies **Kumasha Solutions** as the legal business and **Tofler
+Andrew identifies **KooMasha Solutions** as the legal business and **Tofler
 Studio** as its brand for digital products. The studio covers a product line
 within the wider business, including web software, mobile apps and other
 digitally delivered tools. The public overview introduces the brand and its
-available products. The shared legal pages identify Kumasha Solutions as the
+available products. The shared legal pages identify KooMasha Solutions as the
 business behind the brand. For purchases through Paddle, explain Paddle's role
 in the applicable purchase and refund wording.
 
@@ -230,7 +230,7 @@ each product-creation skill.
   output permission for each asset class remains a product decision. The
   studio can keep its own current rules and approve additional commercial reuse
   only after checking the relevant assets, provider terms and operating markets.
-- Kumasha Solutions is the business identity for the studio and policy drafts.
+- KooMasha Solutions is the business identity for the studio and policy drafts.
   Verify the exact registered name and the business address and contact to
   publish before making the policies effective. Resolve the TableCards asset
   rights and review the draft against the applicable selling markets. Paddle
@@ -273,5 +273,6 @@ and separates product launch and Live Paddle evidence from studio deployment.
 | --- | --- | --- |
 | 2026-12-05 | Andrew requests the Tofler Studio overview with shared pricing, reusable policies, and a brainstorm and Astra review for product-specific exceptions. | Product sites own purchase journeys. AI output rights are an example of a possible appendix. |
 | 2026-12-05 | Andrew asks to reuse BFF's existing prices across the studio and product sites. | Proposed source is the product's existing catalog for preview prices and BFF's published public Live offers for paid prices once enabled. Both sites consume the same public pricing snapshot. |
-| 2026-12-05 | Andrew identifies Kumasha Solutions as the legal business and Tofler Studio as its digital-product brand. | The studio can publish web software, mobile apps and other digital products. The four future product examples inform policy review. TableCards is the current public listing. |
+| 2026-12-05 | Andrew identifies KooMasha Solutions as the legal business and Tofler Studio as its digital-product brand. | The studio can publish web software, mobile apps and other digital products. The four future product examples inform policy review. TableCards is the current public listing. |
 | 2026-12-05 | Andrew asks Astra to draft the site and policies from the existing documents. | The companion draft includes the homepage and pricing, Terms, Privacy, Refunds and the TableCards appendix. Exact publication details are recorded for review. |
+| 2026-12-05 | Andrew corrects the name to KooMasha Solutions. | The business site confirms the KooMasha spelling. [Business site](https://koomasha.com/) |

@@ -1,6 +1,6 @@
 # Tofler Studio
 
-Tofler Studio is Kumasha Solutions' public product overview. It uses the
+Tofler Studio is KooMasha Solutions' public product overview. It uses the
 TableCards public catalog to build pricing into HTML. Shared preview notices
 are in the site source. The TableCards web application owns its detailed
 product terms, privacy facts, support and sign-in.

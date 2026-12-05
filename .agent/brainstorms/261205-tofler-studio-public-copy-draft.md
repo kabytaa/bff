@@ -1,12 +1,12 @@
 # Tofler Studio public copy draft
 
-Created and last updated 2026-12-05. Status: Draft for Andrew’s review. No effective date has been set for any policy. Repository baseline: fc9f995. TableCards production serves a no-charge preview at 0234b1eeb64c. The studio routes and shared policies are proposed. On December 5 Andrew identified Kumasha Solutions as the legal business and Tofler Studio as one of its digital-product brands. [Parent brainstorm](261205-tofler-studio-policies.md)
+Created and last updated 2026-12-05. Status: Draft for Andrew’s review. No effective date has been set for any policy. Repository baseline: fc9f995. TableCards production serves a no-charge preview at 0234b1eeb64c. The studio routes and shared policies are proposed. On December 5 Andrew identified KooMasha Solutions as the legal business and Tofler Studio as one of its digital-product brands. [Parent brainstorm](261205-tofler-studio-policies.md)
 
 ## Homepage
 
 **Tofler Studio**
 
-Tofler Studio is a digital-product brand of Kumasha Solutions. Our work spans web software and mobile apps. Explore our products below.
+Tofler Studio is a digital-product brand of KooMasha Solutions. Our work spans web software and mobile apps. Explore our products below.
 
 ## Products
 
@@ -31,21 +31,21 @@ You can try TableCards today without paying. The figures below show proposed US 
 
 [Explore TableCards plans](https://tablecards.tofler.app/#pricing) · [TableCards product details](#tablecards-product-appendix)
 
-Tofler Studio is a brand of Kumasha Solutions. [Terms of use](#terms-of-use) · [Privacy](#privacy) · [Refunds](#refunds)
+Tofler Studio is a brand of KooMasha Solutions. [Terms of use](#terms-of-use) · [Privacy](#privacy) · [Refunds](#refunds)
 
 ## Terms of use
 
-Kumasha Solutions operates the digital products identified under the Tofler Studio brand. In these terms, “we” means Kumasha Solutions. These terms cover use of those products. Read the appendix for the product you use for its delivery, limits and rules. Where the appendix gives a specific rule about that product, that rule applies. [TableCards product appendix](#tablecards-product-appendix)
+KooMasha Solutions operates the digital products identified under the Tofler Studio brand. In these terms, “we” means KooMasha Solutions. These terms cover use of those products. Read the appendix for the product you use for its delivery, limits and rules. Where the appendix gives a specific rule about that product, that rule applies. [TableCards product appendix](#tablecards-product-appendix)
 
 Use your own authorized account and respect other people’s accounts, workspaces and files. Only share information or artwork you have permission to supply for the purpose you choose. This includes personal information about other people and material belonging to a client. Keep your sign-in secure and contact us if someone else gains access.
 
 You keep the rights you hold in the material you bring. You authorize us to process it as needed to provide the features you choose, for example to store a project or render a file. Access to a product does not transfer ownership of its software or built-in designs. Check the product details before using supplied or generated material. Other people may hold rights in images, names, logos, characters or likenesses. Review your finished work for accuracy and make sure you have any permissions your intended use requires.
 
-If a checkout identifies Paddle as the seller, Paddle acts as the authorized reseller for that purchase. Its buyer terms govern the purchase from Paddle. Kumasha Solutions supplies the product and handles product support. Any rights you have under applicable law that cannot be waived continue to apply. [Paddle buyer terms](https://www.paddle.com/legal/buyer-terms) · [Refunds](#refunds) · [TableCards support](https://tablecards.tofler.app/contact)
+If a checkout identifies Paddle as the seller, Paddle acts as the authorized reseller for that purchase. Its buyer terms govern the purchase from Paddle. KooMasha Solutions supplies the product and handles product support. Any rights you have under applicable law that cannot be waived continue to apply. [Paddle buyer terms](https://www.paddle.com/legal/buyer-terms) · [Refunds](#refunds) · [TableCards support](https://tablecards.tofler.app/contact)
 
 ## Privacy
 
-Kumasha Solutions operates Tofler Studio. The product appendix explains what happens to your information when you use a particular product, including which companies receive it and why. [TableCards privacy details](#tablecards-privacy-details)
+KooMasha Solutions operates Tofler Studio. The product appendix explains what happens to your information when you use a particular product, including which companies receive it and why. [TableCards privacy details](#tablecards-privacy-details)
 
 For features that require an account, we use sign-in and session information to recognize you, protect access and connect you to the right workspace. When you save content, we process it to provide the requested feature. When you ask for help, we use the information you send to understand the issue and reply. Please leave passwords and payment details out of support messages.
 
@@ -87,7 +87,7 @@ Archiving removes a project from your active list. Its contents remain stored. P
 
 ## Internal review notes — exclude from public pages
 
-- **Andrew’s decisions.** Confirm the exact public legal styling, any registration details required for the supplier’s legal form and jurisdiction, a publishable business address, and a monitored studio privacy/support channel. Confirm initial markets and the person responsible for requests. Give an effective date only after approving each policy. The relationship between Kumasha Solutions and Tofler Studio is already confirmed.
+- **Andrew’s decisions.** Confirm the exact public legal styling, any registration details required for the supplier’s legal form and jurisdiction, a publishable business address, and a monitored studio privacy/support channel. Confirm initial markets and the person responsible for requests. Give an effective date only after approving each policy. The relationship between KooMasha Solutions and Tofler Studio is already confirmed.
 - **Rights decision.** Client-event PDFs are the accepted workflow. Review the provenance and license of each built-in asset, uploaded references, model license and hosting terms. Approve precise event/client permissions, any onward-use restriction and handling of infringement reports before publication. The standalone-assets sentence concerns only rights the studio itself supplies. The draft makes no general commercial license, exclusivity or copyright promise. [Feature and rights review](261205-tofler-studio-policies.md#ai-output-and-third-party-rights)
 - **Privacy completion.** Inventory the proposed studio site’s hosting logs, cookies and analytics after choosing its configuration. Verify actual recipients, retention/backup periods or criteria, legal grounds, international transfers, regional rights/complaint routes, controller/processor roles for planners’ guest data and the operational path for requests. Check Help/feedback access and storage separately from image generation. The archived preview wording documents existing limitations. A new retention period or operating practice requires an actual decision. [Published policy source](../../projects/tablecards/workloads/web/src/pages/policy-page.tsx)
 - **Paid release.** Verify jurisdiction-specific disclosures and statutory remedies, any immediate digital delivery/withdrawal consent, renewal and cancellation mechanics, period-end rights, Event Pass timing and AI allowance expiry before replacing preview copy. Confirm whether to offer any voluntary refund commitment. Show the buyer the applicable price, interval, terms version and cancellation route before payment. Check usage-based disclosures against the applicable supplier agreement. Record the version accepted at checkout and place material AI notices in Free generation, upload and export workflows too. [Paddle supplier terms](https://www.paddle.com/legal/terms) · [Paddle domain review](https://www.paddle.com/help/start/account-verification/what-is-domain-verification)

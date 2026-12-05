@@ -298,7 +298,7 @@ test('public policies identify the operator and link to Tofler Studio', async ({
     ).toBeVisible();
     await expect(
       page.getByText(
-        /Kumasha Solutions operates TableCards under its Tofler Studio brand/u,
+        /KooMasha Solutions operates TableCards under its Tofler Studio brand/u,
       ),
     ).toBeVisible();
     await expect(

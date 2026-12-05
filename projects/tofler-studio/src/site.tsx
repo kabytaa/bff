@@ -24,7 +24,7 @@ function Home() {
       <section className="hero">
         <h1>Digital tools by Tofler Studio</h1>
         <p>
-          Tofler Studio is a Kumasha Solutions brand that builds web software
+          Tofler Studio is a KooMasha Solutions brand that builds web software
           and mobile apps.
         </p>
         <a className="button" href="#products">
@@ -101,7 +101,7 @@ function Terms() {
   return (
     <>
       <p>
-        Kumasha Solutions operates the digital products listed under the Tofler
+        KooMasha Solutions operates the digital products listed under the Tofler
         Studio brand. These terms apply to your use of those products. Each
         product provides its own details about access, limits and delivery.
       </p>
@@ -122,7 +122,7 @@ function Terms() {
       <h2>Purchases</h2>
       <p>
         Check the seller and terms shown at checkout. For purchases sold by
-        Paddle, its buyer terms apply to the transaction. Kumasha Solutions
+        Paddle, its buyer terms apply to the transaction. KooMasha Solutions
         provides the product and product support. Your mandatory rights under
         applicable law continue to apply.
       </p>
@@ -151,7 +151,7 @@ function Privacy() {
   return (
     <>
       <p>
-        Kumasha Solutions operates Tofler Studio and the products listed here.
+        KooMasha Solutions operates Tofler Studio and the products listed here.
         This site displays our products and policies. Cloudflare receives
         connection information, including your IP address, to deliver and
         protect these pages. This site does not set application cookies or load
@@ -187,7 +187,7 @@ function Refunds() {
   return (
     <>
       <p>
-        Kumasha Solutions provides the products listed by Tofler Studio. Your
+        KooMasha Solutions provides the products listed by Tofler Studio. Your
         receipt identifies the seller that handled the payment.
       </p>
       <h2 id="tablecards">TableCards preview</h2>
@@ -319,7 +319,7 @@ export function SitePage({ page }: { page: PageDefinition }) {
           )}
         </main>
         <footer className="site-footer frame">
-          <p>Tofler Studio is a brand of Kumasha Solutions.</p>
+          <p>Tofler Studio is a brand of KooMasha Solutions.</p>
           <nav aria-label="Policies">
             {policies.map(({ path, title }) => (
               <a
