@@ -231,6 +231,12 @@ jobs:
           --config projects/tablecards/session-gateway/wrangler.production.jsonc
           --var "UPSTREAM_ORIGIN:$TABLECARDS_CONVEX_SITE_URL"
           --var "BUILD_VERSION:$GITHUB_SHA"
+      - name: Deploy Tofler Studio
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: >-
+          pnpm exec wrangler deploy
+          --config projects/tofler-studio/wrangler.production.jsonc
       - name: Deploy the production TableCards
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -239,3 +245,8 @@ jobs:
           --config projects/tablecards/workloads/web/wrangler.production.jsonc
       - name: Smoke-check the production release
         run: pnpm production:smoke
+      - name: Verify the deployed Studio site and policies
+        run: |
+          for host in tofler.app www.tofler.app; do
+            pnpm exec tsx --tsconfig tsconfig.base.json projects/tofler-studio/src/smoke.ts "https://$host" "$GITHUB_SHA"
+          done

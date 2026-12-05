@@ -1,0 +1,76 @@
+# Feature: Tofler Studio public site
+
+> **Status**: Accepted and in progress.
+> **Created**: 2026-12-05
+> **Last updated**: 2026-12-05
+> **Repository baseline**: `0234b1eeb64c`, production TableCards no-charge preview.
+> **Source brainstorm**: [Studio overview and policies](../brainstorms/261205-tofler-studio-policies.md), accepted for implementation and production deployment on 2026-12-05.
+
+## Scope
+
+New capability of medium complexity. A visitor or Paddle reviewer can identify
+Kumasha Solutions, see the products under Tofler Studio, and find actual prices,
+terms, privacy information and refund instructions. TableCards owns its buying
+journey and is the only public product. The site's paid figures describe the
+existing preview catalog. Paddle Live onboarding, merchant settings and
+production payments are outside this release.
+
+Verify exact legal registration details, asset rights and market-specific
+disclosures before a paid launch. This release publishes truthful preview
+policies using the confirmed business name and existing product contact route.
+
+## Repository context and implementation
+
+1. Build `projects/tofler-studio` as an Nx application using the existing React
+   server renderer and TypeScript runner. Generate HTML and CSS at build time.
+   Consume `@tablecards/core/catalog` for amounts, cadence and tier limits.
+   Apply the existing Business dependency rule. Generate no public projection
+   of private BFF offers at this stage. When Live BFF offers become the public
+   price source, update both sites in the same release.
+2. Serve `/`, `/pricing` (redirect to `/#pricing`), `/terms`, `/privacy`,
+   `/refunds` and an actual 404. Adapt the
+   [reviewed copy](../brainstorms/261205-tofler-studio-public-copy-draft.md).
+   Shared Terms and Privacy link to detailed product notices, and the TableCards
+   footer and legal pages link back. Show Paddle refund instructions only for
+   charges actually sold by Paddle. Use HTML landmarks, headings, focus styles
+   and visible mobile-friendly links. No customer accounts, forms, or database
+   changes.
+3. Reuse scoped Cloudflare static asset settings and the production CI build
+   and merge gate. Publish to `tofler.app` with `www.tofler.app` as an alias and the apex as the
+   canonical URL. Build and verify both sites
+   together to catch public catalog or policy changes. Define no new secrets.
+4. Check generated prices and preview status against the product catalog, every
+   policy path and link, pricing redirect and genuine 404. Use rendered desktop
+   and mobile checks including keyboard and links to the product.
+   Run the repository release gate. Smoke the production hostname, the version
+   and TableCards policy links after deployment.
+
+## References
+
+- `projects/tablecards/libs/core/src/catalog.ts` defines current public amounts
+  and limits. `projects/tablecards/docs/product.md` owns product promises.
+- `projects/tablecards/workloads/web/src/pages/policy-page.tsx` contains current
+  product-specific notices. `projects/tablecards/workloads/web/wrangler.production.jsonc`
+  and `tools/production-delivery/src/build-surfaces.ts` establish release patterns.
+- [Cloudflare static asset routing](https://developers.cloudflare.com/workers/static-assets/routing/)
+  and [custom domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)
+  explain the directory, redirects, missing-page handling and host attachment.
+- [Paddle domain review](https://www.paddle.com/help/start/account-verification/what-is-domain-verification)
+  and [Paddle refund policy](https://www.paddle.com/legal/refund-policy) establish
+  buyer-facing discovery and refund navigation. Approval is separate.
+
+## Validation and release
+
+- `pnpm nx run-many -t lint,typecheck,build -p tofler-studio,tablecards-web`
+  and `pnpm boundaries:check`.
+- Verify generated assets locally with the configured Cloudflare runtime.
+  Check direct navigation, no-script use, keyboard and phone layout.
+- Run pull request CI and merge only after it passes. Check production CI and
+  smoke at the released version. If rollback is needed, revert only the
+  Studio and TableCards policy release.
+
+## History
+
+| Date | State | Detail |
+| --- | --- | --- |
+| 2026-12-05 | Accepted and in progress | Andrew authorized implementation and production deployment. Astra reviewed policy boundaries. |

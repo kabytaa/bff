@@ -18,10 +18,26 @@ export function PolicyPage({ kind }: { readonly kind: PolicyKind }) {
       <p className="eyebrow">TableCards no-charge preview</p>
       <h1 id="policy-title">{title}</h1>
       <p className="notice">
-        Updated October 14, 2026. This is a no-charge preview, not a commercial
-        launch. No-charge test checkout is limited to operator-designated test
-        users in test-only workspaces.
+        Updated {kind === 'contact' ? 'October 14' : 'December 5'}, 2026. This
+        is a no-charge preview, not a commercial launch. No-charge test checkout
+        is limited to operator-designated test users in test-only workspaces.
       </p>
+      {kind !== 'contact' && (
+        <p>
+          Kumasha Solutions operates TableCards under its Tofler Studio brand.
+          Read the{' '}
+          {kind === 'privacy' ? (
+            <a href="https://tofler.app/privacy">
+              Tofler Studio Privacy Policy
+            </a>
+          ) : (
+            <a href="https://tofler.app/terms">
+              Tofler Studio Terms of Service
+            </a>
+          )}
+          .
+        </p>
+      )}
       {kind === 'privacy' ? (
         <>
           <h2>What the app stores</h2>
@@ -106,7 +122,7 @@ export function PolicyPage({ kind }: { readonly kind: PolicyKind }) {
           <h2>Before commercial launch</h2>
           <p>
             Verified seller details, commercial terms, payment-provider
-            disclosures, applicable cancellation and refund arrangements, and a
+            disclosures, applicable cancellation and refund arrangements, and
             customer-launch support arrangements must be established before real
             paid checkout is enabled. This preview page does not claim that
             those checks are complete.

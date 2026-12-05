@@ -1,0 +1,15 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "business-factory-tofler-studio",
+  "compatibility_date": "2026-09-27",
+  "workers_dev": false,
+  "routes": [
+    { "pattern": "tofler.app", "custom_domain": true },
+    { "pattern": "www.tofler.app", "custom_domain": true }
+  ],
+  "assets": {
+    "directory": "../../dist/projects/tofler-studio",
+    "html_handling": "drop-trailing-slash",
+    "not_found_handling": "404-page"
+  }
+}

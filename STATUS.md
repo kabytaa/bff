@@ -1,8 +1,10 @@
 # Business Factory Handoff
 
-Updated: 2026-12-04.
+Updated: 2026-12-05.
 
 ## Current discussion
+
+- Andrew approved the Tofler Studio public preview under Kumasha Solutions. The Studio site shares TableCards preview prices and publishes linked preview policies. [Studio site release plan](.agent/plans/261205-tofler-studio-site.md).
 
 - [TableCards production](https://tablecards.tofler.app/) now serves merge `06c5c41187aa` as a no-charge preview. Before merging [PR #3](https://github.com/kabytaa/bff/pull/3), the authorized scoped reset removed 34 historical TableCards records and one attachment. Both production databases verified empty in that scope. Example and business configuration were preserved. The production workflow and 14 hosted browser checks passed. Google sign-in reached the real provider screen without creating an account. [Release evidence](projects/tablecards/docs/reviews/261204-tablecards-customer-perspective-review.md#december-4-production-release).
 

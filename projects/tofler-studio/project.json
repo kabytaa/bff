@@ -1,0 +1,28 @@
+{
+  "name": "tofler-studio",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "projects/tofler-studio/src",
+  "projectType": "application",
+  "tags": ["scope:business", "type:app"],
+  "targets": {
+    "build": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tsx --tsconfig tsconfig.base.json projects/tofler-studio/src/build.tsx"
+      },
+      "outputs": ["{workspaceRoot}/dist/projects/tofler-studio"]
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "eslint projects/tofler-studio --max-warnings 0"
+      }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tsc -p projects/tofler-studio/tsconfig.json --noEmit"
+      }
+    }
+  }
+}

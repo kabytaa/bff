@@ -57,6 +57,7 @@ export function PublicShell() {
         <nav aria-label="Policy and contact">
           <Link to="/privacy">Privacy</Link>
           <Link to="/terms">Terms</Link>
+          <a href="https://tofler.app/refunds#tablecards">Refunds</a>
           <Link to="/contact">Contact</Link>
         </nav>
       </footer>
