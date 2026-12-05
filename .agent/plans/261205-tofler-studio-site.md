@@ -1,6 +1,6 @@
 # Feature: Tofler Studio public site
 
-> **Status**: Accepted and in progress.
+> **Status**: Completed on 2026-12-05.
 > **Created**: 2026-12-05
 > **Last updated**: 2026-12-05
 > **Repository baseline**: `0234b1eeb64c`, production TableCards no-charge preview.
@@ -69,8 +69,23 @@ policies using the confirmed business name and existing product contact route.
   smoke at the released version. If rollback is needed, revert only the
   Studio and TableCards policy release.
 
+
+## Production evidence
+
+- [PR #5](https://github.com/kabytaa/bff/pull/5) merged as
+  `ac2f46f63682b8076b5750359f4d0fad7767d3d7`. Repository validation and
+  [production delivery](https://github.com/kabytaa/bff/actions/runs/47525885302)
+  passed. The release verified the exact Studio version on the apex and www.
+- Studio prices, navigation, no-script use, keyboard skip, policy routes and
+  the 404 passed locally. The deployed Studio and TableCards prices matched on
+  desktop Chromium and iPhone WebKit. Both browsers followed the TableCards
+  Refunds link to the Studio policy and then to TableCards Contact.
+- All 16 public TableCards production checks passed. Paddle Live approval and
+  real payments are separate from this no-charge preview.
+
 ## History
 
 | Date | State | Detail |
 | --- | --- | --- |
 | 2026-12-05 | Accepted and in progress | Andrew authorized implementation and production deployment. Astra reviewed policy boundaries. |
+| 2026-12-05 | Completed | Production deploy and hosted desktop and phone verification passed. |
