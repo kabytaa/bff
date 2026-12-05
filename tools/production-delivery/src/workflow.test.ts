@@ -147,8 +147,26 @@ describe('production workflow credential boundaries', () => {
     );
 
     expect(staticRelease.match(/secrets\.CLOUDFLARE_API_TOKEN/gu)).toHaveLength(
-      7,
+      8,
     );
+    const studioDeploy = step(
+      workflow,
+      'Deploy Tofler Studio',
+      'Deploy the production TableCards',
+    );
+    expect(studioDeploy).toContain('secrets.CLOUDFLARE_API_TOKEN');
+    expect(studioDeploy).toContain(
+      'projects/tofler-studio/wrangler.production.jsonc',
+    );
+    expect(studioDeploy).not.toContain('CONVEX_DEPLOY_KEY');
+    const studioSmoke = workflow.slice(
+      workflow.indexOf(
+        '      - name: Verify the deployed Studio site and policies',
+      ),
+    );
+    expect(studioSmoke).toContain('tofler.app www.tofler.app');
+    expect(studioSmoke).toContain('"$GITHUB_SHA"');
+    expect(studioSmoke).not.toContain('secrets.');
     const beforeOperatorProvider = workflow.slice(
       0,
       workflow.indexOf('      - name: Deploy the production operator provider'),
