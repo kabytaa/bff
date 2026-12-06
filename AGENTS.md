@@ -40,6 +40,14 @@ Use these sources in this order:
 3. `docs/factory/mvp-delivery-plan.md` — delivery stages and acceptance boundary.
 4. `docs/architecture/adr/` — accepted technical decisions.
 
+Before naming or renaming a product concept, table, field, API, or UI label,
+consult the relevant glossary and use its established terminology and naming
+conventions. For billing, use the [agreed names and conventions](.agent/brainstorms/261015-paddle-payments.md#selected-names-and-row-identity)
+and the [Billing Atlas glossary](https://tablecards-billing-atlas.kabytaa.chatgpt.site/).
+When a name changes by agreement, update the glossary and the affected
+references. Check the current schema when working with names from the proposed
+model.
+
 After meaningful implementation or a durable decision, update `STATUS.md` before handing off. Keep it short. Record outcomes and immediate next moves; do not copy full plans, maintain a speculative backlog or turn it into a second source of product truth. If it conflicts with a canonical document, correct `STATUS.md`.
 
 When Andrew asks to commit, treat it as a request to commit and push the current work branch unless he explicitly asks for a local-only commit. This does not authorize changing or merging branches, or triggering an otherwise unauthorized production deployment. Report the commit and push outcome.

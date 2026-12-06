@@ -2,7 +2,7 @@
 
 > **Status**: Accepted — ready for planning as of 2026-12-03. The implementation plan is under review. Exact structure, migration, provider verification and the paid-account test experience retain their own gates.
 > **Created**: 2026-10-15
-> **Last updated**: 2026-12-03
+> **Last updated**: 2026-12-06
 > **Repository baseline**: `33f411732739574dfd809d1f1baafeeba947359e`
 > **Review copy**: [Private Billing Atlas](https://tablecards-billing-atlas.kabytaa.chatgpt.site). See the current contract below for decisions and the [open register](#reconciled-open-questions--2026-10-25) for remaining work.
 > **Implementation plan**: [Shared Paddle billing and TableCards development acceptance](../plans/261203-paddle-payments-tablecards-development.md).
@@ -7625,3 +7625,32 @@ Version 13 published at 07:24:27 UTC. Hosted readback at 07:24:48 UTC matches th
 checked source and confirms the corrected diagram, decision wording, expandable
 evidence and glossary at 390 and 1440 pixels. Anonymous access is denied.
 [Publication evidence](assets/261015-paddle-payments/interactive-erd/publication.json).
+
+## December 5 follow-up — One Paddle setup for future Tofler products
+
+Andrew chose a Tofler Studio product directory under KooMasha Solutions.
+Customers find the plans, terms and purchase entry on each product's own site.
+Studio displays product-owned public listings, and TableCards is the current
+listing. The shared checkout at `auth.tofler.app` can serve eligible products
+from the same supplier. The proposed alternative was a Studio sales storefront
+that starts orders for every product. Andrew preferred that each branded product
+site own its buying journey. [Studio release](../plans/261205-tofler-studio-site.md#december-5-directory-and-policy-revision).
+
+Checkout-host approval and selling-URL disclosures remain separate. A single
+Paddle account and shared checkout reduce repeated integration work. The
+supplier agreement still requires accurate product information and approved
+selling URLs. The provider's treatment of a site that solely refers visitors
+remains unverified. Andrew chose to use Paddle's published guidance for this
+assessment. [Provider research](../../docs/research/261015-paddle-payments.md#december-5-multi-product-checkout-and-policies-recheck).
+
+Publish offers through the validated operator workflow. Keep account checkout,
+order verification and refunds in their existing payment area. Website review
+belongs in the Paddle dashboard. Verify the default payment link against
+Paddle's payment-method email flow before registering it in Live.
+[Paddle default payment links](https://developer.paddle.com/build/transactions/default-payment-link/).
+
+For the business description, KooMasha Solutions develops digitally delivered
+products under the Tofler Studio brand, including web software and mobile
+apps. Its current product, TableCards, turns a guest list into printable
+place cards delivered as a PDF. The other product ideas discussed were internal
+examples for reviewing the scope of the common policies. [Studio policies brainstorm](261205-tofler-studio-policies.md).

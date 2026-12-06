@@ -1,12 +1,13 @@
 # Business Factory Handoff
 
-Updated: 2026-12-05.
+Updated: 2026-12-06.
 
 ## Current discussion
 
-- [Tofler Studio](https://tofler.app/) now reads product-owned listings and identifies KooMasha Solutions. [PR #7](https://github.com/kabytaa/bff/pull/7) deployed as `3728667`. The updated legal pages and pricing links passed desktop and phone verification. All 16 public TableCards checks passed. [Release evidence](.agent/plans/261205-tofler-studio-site.md#december-5-directory-and-policy-revision).
+- [AGENTS.md](AGENTS.md) now instructs contributors to check the relevant glossary before naming or renaming shared concepts. [Billing Atlas glossary](https://tablecards-billing-atlas.kabytaa.chatgpt.site/).
+- [Tofler Studio](https://tofler.app/), [TableCards](https://tablecards.tofler.app/) and shared auth serve `3728667` from [PR #7](https://github.com/kabytaa/bff/pull/7). Studio uses product-owned listings and identifies KooMasha Solutions. Both Studio hostnames and all 16 public TableCards checks passed. [Release evidence](.agent/plans/261205-tofler-studio-site.md#december-5-directory-and-policy-revision).
 
-- [TableCards production](https://tablecards.tofler.app/) now serves merge `06c5c41187aa` as a no-charge preview. Before merging [PR #3](https://github.com/kabytaa/bff/pull/3), the authorized scoped reset removed 34 historical TableCards records and one attachment. Both production databases verified empty in that scope. Example and business configuration were preserved. The production workflow and 14 hosted browser checks passed. Google sign-in reached the real provider screen without creating an account. [Release evidence](projects/tablecards/docs/reviews/261204-tablecards-customer-perspective-review.md#december-4-production-release).
+- [PR #4](https://github.com/kabytaa/bff/pull/4) released the Event Pass confirmation and passed 14 public production checks at that checkpoint. [Event Pass release evidence](projects/tablecards/docs/reviews/261203-payments-development.md#event-pass-production-follow-up).
 
 - [TableCards development](https://tablecards-dev.tofler.app/) and its shared checkout were deployed from `fc9f995`. The requested reset preserved business, offer and discount configurations and Example development data. The three linked Sandbox subscriptions were canceled, including the January 3 renewal fixture. [Deployment and reset evidence](projects/tablecards/docs/reviews/261203-payments-development.md#december-4-development-deployment-and-reset).
 - Andrew's fresh development workspace completed an Event Pass Sandbox purchase with one verified payment and project-scoped access. The development web follow-up shows the active pass and a link to the project on Account. Its 500-card limit and editor badge passed desktop and phone browser checks. [Event Pass evidence](projects/tablecards/docs/reviews/261203-payments-development.md#event-pass-confirmation-on-return-to-tablecards).

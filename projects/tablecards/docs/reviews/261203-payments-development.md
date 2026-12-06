@@ -59,6 +59,15 @@ verified bundle. The hosted Account and project routes and their three affected
 JavaScript assets matched the tested build byte for byte. All three hosted
 public smoke tests passed for the phone and desktop creator and print-test PDF.
 
+### Event Pass production follow-up
+
+[PR #4](https://github.com/kabytaa/bff/pull/4) deployed as
+`0234b1eeb64ce5079054f0ae2bcd86b125682443`. At that checkpoint, live metadata
+matched the release commit and all 14 public production browser checks passed
+on desktop Chromium and mobile WebKit. The authenticated Event Pass
+confirmation had already passed on development with synthetic access.
+[Production workflow](https://github.com/kabytaa/bff/actions/runs/47424146229).
+
 ## December 4 Live candidate
 
 The current branch prepares Live through the shared BFF checkout. The first
@@ -415,3 +424,17 @@ shared checkout origin.
 - The TableCards web suite passed 138 tests. The TableCards backend passed 102,
   the shared SDK server passed 28, and customer-auth passed 17. TypeScript,
   affected lint and development builds passed.
+
+## Sandbox renewal failure notice fixture
+
+The development fixture uses
+`BFF_PADDLE_SANDBOX_RENEWAL_NOTICE_MODE=capture` with the development auth
+issuer and the matching TableCards Sandbox connection. Use a synthetic test
+workspace with Sandbox billing and a current test Owner whose verified
+address ends in `.invalid`. Simulate the Sandbox payment failure for the
+renewal period that starts at the end of the paid coverage. The notice is
+captured at or after that boundary for inspection in the failure record.
+Repeated failures for the same paid period keep the original deadline and
+produce at most one notice. The fixture checks that capture makes no email call.
+[Renewal capture regression](../../../../platform/bff/service/convex/paymentSubscriptionChanges.test.ts),
+[capture guards](../../../../platform/bff/service/convex/paymentSubscriptions.ts).
