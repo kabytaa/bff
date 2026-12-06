@@ -1,7 +1,7 @@
 # Paddle payments — needs, data and reliability research
 
 Created: 2026-10-15
-Last updated: 2026-10-25
+Last updated: 2026-12-06
 Status: Research for a subsequent joint brainstorm; not an accepted architecture or implementation plan
 Repository baseline: `33f411732739574dfd809d1f1baafeeba947359e`
 
@@ -842,6 +842,30 @@ seller-facing/descriptor settings. Multiple BFF Businesses do not automatically
 become independent legal sellers or separately branded Paddle accounts. Keep the
 provider connection explicitly scoped and confirm each brand/domain arrangement.
 [Multiple websites/accounts](https://www.paddle.com/help/start/set-up-paddle/can-i-have-multiple-paddle-accounts).
+
+### December 5 multi-product checkout and policies recheck
+
+Paddle's published guidance calls for review of each host that launches
+checkout. Its default payment link also serves payment-method update emails.
+The shared BFF purchase flow uses a signed handoff, so verify the actual
+email-linked entry before registering a Live default. Its implemented Live
+provider routing was scoped to TableCards at this checkpoint.
+[Domain review](https://www.paddle.com/help/start/account-verification/what-is-domain-verification),
+[default payment links](https://developer.paddle.com/build/transactions/default-payment-link/).
+
+The supplier agreement separately covers registered selling URLs, accuracy of
+the product information, and authority to supply each product. The classification
+of a branded site that solely links to a shared checkout remains unverified.
+The product-site purchase decision is recorded in the
+[December 5 follow-up](../../.agent/brainstorms/261015-paddle-payments.md#december-5-follow-up--one-paddle-setup-for-future-tofler-products).
+[Supplier agreement, sections 9–11](https://www.paddle.com/legal/terms),
+[multiple products and websites](https://www.paddle.com/help/start/set-up-paddle/can-i-have-multiple-paddle-accounts).
+
+The December 5 readback found Live onboarding in progress with zero checkout
+domains and no default payment link. The subsequent Studio and TableCards
+release made the publisher identity and Terms, Privacy and Refunds links
+publicly discoverable. The observed onboarding state belongs to that readback.
+[Studio delivery evidence](../../.agent/plans/261205-tofler-studio-site.md#december-5-directory-and-policy-revision).
 
 ## 12. Approval, testing, rollout and information still needed
 
