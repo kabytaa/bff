@@ -140,6 +140,15 @@ Use the most frequent evidenced obstacle to choose one improvement, then check w
 
 No further product decision is needed to prepare search and measurement. The monitoring provider choice, timing and thresholds above are proposed defaults. Verify account permissions and zero-spend limits before enabling them. For the independent heartbeat check, add a read-only scheduled workflow under `.github/workflows/` with a bounded freshness check and no production deployment credentials. If access or limits prevent setup, report the specific dependency and avoid purchasing new tools.
 
+## Development evidence — December 14
+
+[PR #10](https://github.com/kabytaa/bff/pull/10) covers the development release. The [dev homepage](https://tablecards-dev.tofler.app/), private routes and shared billing page return `noindex`. The sitemap contains only the production homepage. Search Console submission stays with the production release.
+
+- The [development dashboard](https://eu.posthog.com/project/398853/dashboard/1209423) received all nine consented landing-to-download steps in a single visit on both desktop and mobile, plus checkout start and provider handoff events. The hosted tests used synthetic accounts and a development sign-in adapter.
+- A pending Event Pass link reopened the original Paddle Sandbox transaction. A test payment unlocked the project once. Reopening the link after fulfillment could not start a second checkout. Incoming email delivery, automatic renewals and live payments need separate evidence.
+- The [scheduled monitor](../../platform/bff/monitoring/README.md) runs every five minutes and writes private captures in development. A burst of 106 background jobs without a failed delivery exceeded the initial 100-job check. The revised check handles 400 and flags incomplete evidence beyond that. The scoped report export and journal are ready for a private reader.
+- Telegram receipt, independent heartbeat credentials, automated PostHog read access and an external Bob session remain unverified. Keep links and missing data explicit until these are connected. Exclude synthetic test traffic from launch decisions.
+
 ## Document history
 
 | Date | State | Change |

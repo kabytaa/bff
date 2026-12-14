@@ -140,6 +140,7 @@ export const deliver = internalAction({
 });
 
 // Inspect only a bounded time slice. Never expose the scheduled job arguments.
+const maxReportingJobs = 400;
 export const reportingFailures = internalQuery({
   args: {},
   returns: v.boolean(),
@@ -150,9 +151,9 @@ export const reportingFailures = internalQuery({
         q.gte('_creationTime', Date.now() - 15 * 60_000),
       )
       .order('desc')
-      .take(101);
+      .take(maxReportingJobs + 1);
     return (
-      recent.length > 100 ||
+      recent.length > maxReportingJobs ||
       recent.some(
         (job) =>
           /^operationEvents(?:\.js)?:deliver$/u.test(job.name) &&

@@ -31,6 +31,9 @@ Project 397025 remains for production. See the [web configuration](../workloads/
 and [Business monitoring](../../../platform/bff/monitoring/README.md).
 The product backend receives only its own `TABLECARDS_MONITORING_SECRET`.
 The Business settings use the existing PDF and failure KPI names.
+The source check inspects up to 400 background jobs from the last 15 minutes.
+A failed event delivery or a window too large to check marks reporting
+incomplete. Check the job volume before treating a gap as an outage.
 
 Run `pnpm test:e2e:tablecards-hosted` for the synthetic hosted suite.
 It blocks analytics for the outage scenario. To explicitly verify dev ingestion

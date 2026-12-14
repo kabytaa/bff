@@ -4,7 +4,7 @@ Updated: 2026-12-14.
 
 ## Current discussion
 
-- [TableCards MVP launch](.agent/plans/261214-tablecards-mvp-launch.md) is in development. [Dev](https://tablecards-dev.tofler.app/) remains excluded from search. The [development dashboard](https://eu.posthog.com/project/398853/dashboard/1209423) is separate from production. [Monitoring](platform/bff/monitoring/README.md) uses private captures until Telegram delivery is connected. No production rollout or paid activation is authorized here.
+- [TableCards MVP launch](.agent/plans/261214-tablecards-mvp-launch.md) is deployed for development review in [PR #10](https://github.com/kabytaa/bff/pull/10). [Dev](https://tablecards-dev.tofler.app/) remains excluded from search. The [development dashboard](https://eu.posthog.com/project/398853/dashboard/1209423) shows the PDF journey. Paddle Sandbox confirmed one Event Pass and rejected a second checkout from the same link. [Monitoring](platform/bff/monitoring/README.md) uses private captures until Telegram delivery is connected. No production rollout or paid activation is authorized here.
 - The physical print check is closed. Prior billing and release notes below describe their respective checkpoints.
 
 - [AGENTS.md](AGENTS.md) now instructs contributors to check the relevant glossary before naming or renaming shared concepts. [Billing Atlas glossary](https://tablecards-billing-atlas.kabytaa.chatgpt.site/).

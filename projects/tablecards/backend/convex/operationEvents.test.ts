@@ -105,6 +105,27 @@ describe('TableCards server outcome reporting', () => {
     vi.useRealTimers();
   });
 
+  it('accepts a busy reporting window and flags an incomplete scan', async () => {
+    const t = convexTest(schema, modules);
+    const failed = makeFunctionReference<
+      'query',
+      Record<string, never>,
+      boolean
+    >('operationEvents:reportingFailures');
+    const schedule = (count: number) =>
+      t.run(async (ctx) => {
+        for (let i = 0; i < count; i++) {
+          await ctx.scheduler.runAfter(3600000, report, outcome);
+        }
+      });
+    await schedule(400);
+    expect(await t.query(failed, {})).toBe(false);
+    await schedule(1);
+    expect(await t.query(failed, {})).toBe(true);
+    vi.advanceTimersByTime(16 * 60000);
+    expect(await t.query(failed, {})).toBe(false);
+  });
+
   it('checks the reporting path without publishing a business event or reading private outcomes', async () => {
     const t = convexTest(schema, modules);
     const token = 'x'.repeat(48);
