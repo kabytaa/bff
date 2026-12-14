@@ -5,6 +5,7 @@ Updated: 2026-12-14.
 ## Current discussion
 
 - [TableCards MVP launch](.agent/plans/261214-tablecards-mvp-launch.md) is deployed for development review in [PR #10](https://github.com/kabytaa/bff/pull/10). [Dev](https://tablecards-dev.tofler.app/) remains excluded from search. The [development dashboard](https://eu.posthog.com/project/398853/dashboard/1209423) shows the PDF journey. Paddle Sandbox confirmed one Event Pass and rejected a second checkout from the same link. [Monitoring](platform/bff/monitoring/README.md) uses private captures until Telegram delivery is connected. No production rollout or paid activation is authorized here.
+- [Convex I/O guidance](AGENTS.md) applies to checks and production code. The [TableCards hosted command](projects/tablecards/e2e/README.md) defaults to two signed-out checks. The shared December allowance was exceeded. Keep validation local while it is exhausted.
 - The physical print check is closed. Prior billing and release notes below describe their respective checkpoints.
 
 - [AGENTS.md](AGENTS.md) now instructs contributors to check the relevant glossary before naming or renaming shared concepts. [Billing Atlas glossary](https://tablecards-billing-atlas.kabytaa.chatgpt.site/).

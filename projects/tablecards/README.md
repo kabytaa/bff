@@ -51,17 +51,10 @@ preserve evidence and reasoning. They do not override current product scope.
 
 ## Verification
 
-Run from the repository root with Node 24:
-
-```sh
-pnpm check
-pnpm test:e2e:tablecards-hosted
-```
-
-The second command drives development using protected automation identities
-and creates synthetic accounts/projects. It requires the external development
-signing key and is not part of ordinary CI. Neither command proves real
-payment, physical print accuracy or a TableCards production release.
+Run `pnpm check` locally from the repository root with Node 24.
+For deployed development changes, `pnpm test:e2e:tablecards-hosted` runs two
+signed-out creator checks. See [hosted acceptance](e2e/README.md) to select
+individual journeys or explicitly run the full suite.
 
 ## Keeping the documentation consistent
 

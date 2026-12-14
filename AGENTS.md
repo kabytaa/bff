@@ -54,6 +54,16 @@ When Andrew asks to commit, treat it as a request to commit and push the current
 
 Keep verification proportional to the change. Documentation-only Markdown updates need relevant prose/link checks, not full CI, browser/AI suites or a development/production deployment. Use affected tests for small implementation changes and full regression at meaningful release boundaries. Do not redeploy or restamp unchanged services just to match a newer documentation commit; health/metadata identify the last deployed release. Mixed code/configuration/assets and documentation changes retain normal CI and authorized deployment gates. See [CI scope](tools/production-delivery/README.md#ci-scope).
 
+Keep Convex cloud I/O low. Run routine checks and broad regressions locally
+with fixtures or convex-test. For hosted checks, list cases first, run only
+the smallest relevant journeys, and rerun only failures. Check the shared
+allowance before a full hosted release run. Stop on quota warnings or
+unexpected usage. Report skipped coverage.
+
+For production logic, estimate bytes per call times frequency, including idle
+jobs. Prefer bounded indexed reads, reuse results within a request, and
+schedule retries when work exists. Avoid repeated scans and idle polling.
+
 Before making structural database/schema changes (tables, fields/types/requiredness, relationships or indexes), explain the proposed changes, rationale and existing-data/migration impact, and obtain Andrew's confirmation unless those exact changes were already approved. Routine data writes are not structural changes. Keep Andrew informed of every structural change and record the affected schema, migration steps and verification in the relevant architecture documentation or work record.
 
 During explicitly authorized unattended or long-running implementation (for example, "I'm going to sleep; finish the agreed work"), necessary safe development schema changes within the accepted scope may proceed without waiting for another confirmation. Report them in progress updates and the handoff, including any migrations. This exception does not authorize new product scope, destructive/data-loss migrations or otherwise unauthorized production changes.

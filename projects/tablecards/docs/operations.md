@@ -35,9 +35,8 @@ The source check inspects up to 400 background jobs from the last 15 minutes.
 A failed event delivery or a window too large to check marks reporting
 incomplete. Check the job volume before treating a gap as an outage.
 
-Run `pnpm test:e2e:tablecards-hosted` for the synthetic hosted suite.
-It blocks analytics for the outage scenario. To explicitly verify dev ingestion
-use `TABLECARDS_VERIFY_DEVELOPMENT_INGEST=1 pnpm exec playwright test --config projects/tablecards/e2e/playwright.config.ts analytics.spec`.
+The hosted analytics tests block delivery by default. To verify dev ingestion
+use `TABLECARDS_FULL_HOSTED=1 TABLECARDS_VERIFY_DEVELOPMENT_INGEST=1 pnpm exec playwright test --config projects/tablecards/e2e/playwright.config.ts analytics.spec`.
 Check the same visit in the development funnel after processing. Only a visible
 sheet counts as a preview. An export can succeed without it. Browser attribution
 expires after 30 minutes. Use the BFF counters for PDF and payment outcomes.
@@ -442,7 +441,7 @@ pnpm --package=node@24 dlx sh -c 'pnpm test:e2e:tablecards-hosted'
 
 ## Validation
 
-Run focused gates, then hosted development acceptance:
+Run focused checks locally. Use the final command for a deployed development smoke check.
 
 ```bash
 pnpm exec nx run tablecards-core:test
@@ -452,17 +451,18 @@ pnpm exec nx run tablecards-session-gateway:test
 pnpm test:e2e:tablecards-hosted
 ```
 
-The Playwright flow uses short-lived development grants, the real session
+The default hosted command runs two signed-out creator checks. See
+[hosted acceptance](../e2e/README.md) for focused runs and full release coverage.
+The full suite uses short-lived development grants, the real session
 gateway, account-bound JWT, separate TableCards Convex service, stored PDF and
 explicitly selected fixture AI batch. The executable registry maps every accepted PRD story,
 US-01 through US-20, to four cohesive product journeys. Those journeys run in
 desktop Chromium and mobile WebKit and include all four offer promises,
 projects, artwork, AI units, navigation, two-account isolation, invitations,
 roles, removal and ownership transfer. Focused desktop regressions retain the
-public print PDF and 320-pixel geometry checks. The complete hosted command runs
-27 ordinary cases: 17 desktop Chromium and 10 mobile WebKit, including actual edited
-PDF contents, private-file denials, embedded-font 500-card exports and the
-recorded UI regressions. Two additional manual AI test cases are skipped unless
+public print PDF and 320-pixel geometry checks. The full suite also checks
+edited PDF contents, private-file denials, embedded-font 500-card exports
+and analytics consent. Two additional manual AI test cases are skipped unless
 `TABLECARDS_TEST_MANUAL_AI=true`; they make exactly two four-image batches total
 and consume the real daily budget. Normal regression explicitly selects fixtures.
 
@@ -470,7 +470,7 @@ and consume the real daily budget. Normal regression explicitly selects fixtures
 the real Cloudflare provider. It is not a human-only checklist or a normal CI run.
 
 ```sh
-TABLECARDS_TEST_MANUAL_AI=true pnpm exec playwright test \
+TABLECARDS_FULL_HOSTED=1 TABLECARDS_TEST_MANUAL_AI=true pnpm exec playwright test \
   --config projects/tablecards/e2e/playwright.config.ts \
   projects/tablecards/e2e/src/manual-ai.spec.ts
 ```

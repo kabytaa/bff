@@ -107,10 +107,10 @@ Check [shared Convex capacity](https://dashboard.convex.dev/t/andrew-tofler/sett
 pnpm exec nx run tablecards-web:test
 pnpm exec nx run production-delivery:test
 pnpm test:integration
-pnpm test:e2e:tablecards-hosted
 pnpm check
 ```
 
+- After deployment, use the [hosted test guide](../../projects/tablecards/e2e/README.md). Check shared Convex capacity before full acceptance. The default two signed-out checks alone do not prove release readiness.
 - Cover empty, refused, repeated, blocked and cross-environment telemetry. Check Google sign-in, project access, export, support email reply into the same case, and the relevant payment paths. Confirm private data is absent from analytics and Telegram. Do the focused policy, support, recovery and maintenance reviews in this pass. Record material gaps. No cosmetic redesign.
 - On the authorized release candidate, validate CI, deploy through the existing production workflow and run the configured `pnpm production:smoke` plus the actual phone and desktop journeys. Record the deployed version, verified actions and remaining provider evidence in the TableCards review and handoff. Save a short sanitized walkthrough of the real experience.
 - If discovery misbehaves, restore the homepage exclusion and its smoke assertion. If analytics breaks, disable collection and retain server outcomes. If billing fails, pause new purchases and keep servicing existing payments and access. Use the last verified release for app regressions. Confirm recovery after rollback.

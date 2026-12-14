@@ -5,6 +5,8 @@ export const TABLECARDS_WEB_URL = 'https://tablecards-dev.tofler.app';
 
 export default defineConfig({
   testDir: './src',
+  // The full suite creates accounts and projects on shared cloud deployments.
+  grep: process.env['TABLECARDS_FULL_HOSTED'] === '1' ? /.*/ : /@smoke\b/,
   testIgnore: [
     '**/production-smoke.spec.ts',
     '**/operator-work.spec.ts',

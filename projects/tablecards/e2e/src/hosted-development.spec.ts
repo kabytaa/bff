@@ -144,7 +144,7 @@ test('published landscape print-test PDF has six-card page geometry', async ({
   ]);
 });
 
-test('mobile creator is step focused and has no horizontal page overflow', async ({
+test('mobile creator is step focused and has no horizontal page overflow @smoke', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 844 });
@@ -210,7 +210,7 @@ test('mobile creator is step focused and has no horizontal page overflow', async
   await expectNoHorizontalPageOverflow(page);
 });
 
-test('desktop creator keeps the design and print controls aligned', async ({
+test('desktop creator keeps the design and print controls aligned @smoke', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
