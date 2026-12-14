@@ -1,8 +1,11 @@
 # Business Factory Handoff
 
-Updated: 2026-12-06.
+Updated: 2026-12-14.
 
 ## Current discussion
+
+- [TableCards MVP launch](.agent/plans/261214-tablecards-mvp-launch.md) is in development. [Dev](https://tablecards-dev.tofler.app/) remains excluded from search. The [development dashboard](https://eu.posthog.com/project/398853/dashboard/1209423) is separate from production. [Monitoring](platform/bff/monitoring/README.md) uses private captures until Telegram delivery is connected. No production rollout or paid activation is authorized here.
+- The physical print check is closed. Prior billing and release notes below describe their respective checkpoints.
 
 - [AGENTS.md](AGENTS.md) now instructs contributors to check the relevant glossary before naming or renaming shared concepts. [Billing Atlas glossary](https://tablecards-billing-atlas.kabytaa.chatgpt.site/).
 - [Tofler Studio](https://tofler.app/), [TableCards](https://tablecards.tofler.app/) and shared auth serve `3728667` from [PR #7](https://github.com/kabytaa/bff/pull/7). Studio uses product-owned listings and identifies KooMasha Solutions. Both Studio hostnames and all 16 public TableCards checks passed. [Release evidence](.agent/plans/261205-tofler-studio-site.md#december-5-directory-and-policy-revision).

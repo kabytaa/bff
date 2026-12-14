@@ -278,7 +278,9 @@ const status = protectedSubscriptionAction(
   },
 );
 
-async function verifiedRecovery(local: Doc<'accountSubscriptions'> | null) {
+export async function verifiedRecovery(
+  local: Doc<'accountSubscriptions'> | null,
+) {
   if (!local?.renewalFailure) return null;
   const mode = local.binding.provider.mode;
   const remote = await paddleClientFromEnvironment(
@@ -372,10 +374,13 @@ const checkoutRecovery = httpAction(async (ctx, request) => {
     );
     paymentConnection(environmentKey);
     const now = Date.now();
+    const email = proof.startsWith('email.');
+    const parts = proof.split('.');
+    const inner = parts.slice(1, 4).join('.');
     const sessionPublicId = await verifyBillingHandoff(
       environmentKey,
-      `renewal:${orderId}`,
-      proof,
+      email ? `renewal-link:${orderId}:${inner}` : `renewal:${orderId}`,
+      email ? parts.slice(4).join('.') : proof,
       now,
     );
     const local = await ctx.runQuery(
@@ -387,6 +392,19 @@ const checkoutRecovery = httpAction(async (ctx, request) => {
         now,
       },
     );
+    if (email) {
+      if (!local?.renewalFailure)
+        return fail(
+          'NOT_FOUND',
+          'No payable renewal is available for this account',
+        );
+      await verifyBillingHandoff(
+        environmentKey,
+        `renewal:${orderId}:${local.renewalFailure.transactionId}`,
+        inner,
+        Date.now(),
+      );
+    }
     const verified = await verifiedRecovery(local);
     if (!verified)
       return fail(

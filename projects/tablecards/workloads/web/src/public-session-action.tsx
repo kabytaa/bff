@@ -1,4 +1,6 @@
 import { BffAuthLink, useBffAuth } from '@tofler/bff-auth/react';
+import { track } from './analytics';
+import type { PurchasableOffer } from './backend';
 import { Link } from 'react-router-dom';
 
 /** Only a confirmed signed-out state offers login; bootstrap is not logout. */
@@ -9,12 +11,14 @@ export function PublicSessionAction({
   signedInLabel = 'Projects',
   signedOutLabel = 'Log in',
   intent = 'login',
+  analyticsOffer,
 }: {
   readonly className: string;
   readonly returnPath?: string;
   readonly destination?: string;
   readonly signedInLabel?: string;
   readonly signedOutLabel?: string;
+  readonly analyticsOffer?: PurchasableOffer;
   readonly intent?: 'login' | 'continue';
 }) {
   const { state, client } = useBffAuth();
@@ -31,15 +35,24 @@ export function PublicSessionAction({
       </button>
     );
   }
+  function onClick() {
+    if (analyticsOffer) track('offer_selected', { offer: analyticsOffer });
+    if (state.status === 'signed_out') track('sign_in_started');
+  }
   if ('customer' in state) {
     return (
-      <Link className={className} to={destination}>
+      <Link onClick={onClick} className={className} to={destination}>
         {signedInLabel}
       </Link>
     );
   }
   return (
-    <BffAuthLink className={className} intent={intent} returnPath={returnPath}>
+    <BffAuthLink
+      onClick={onClick}
+      className={className}
+      intent={intent}
+      returnPath={returnPath}
+    >
       {signedOutLabel}
     </BffAuthLink>
   );

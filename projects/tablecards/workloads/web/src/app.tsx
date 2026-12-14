@@ -31,6 +31,7 @@ import {
   type SavedProject,
   type TableCardsBackend,
 } from './backend';
+import { countRange, track } from './analytics';
 import { createTableCardsDraftStore } from './draft';
 import {
   applyGuestMapping,
@@ -289,6 +290,7 @@ export function SheetPreview({
   title,
   showSummary = true,
   artworkState,
+  previewConfirmed = true,
 }: {
   readonly guests: readonly GuestRow[];
   readonly designId: DesignId;
@@ -297,6 +299,7 @@ export function SheetPreview({
   readonly nameStyle?: NameStyle;
   readonly title?: string;
   readonly showSummary?: boolean;
+  readonly previewConfirmed?: boolean;
   readonly artworkState?: 'loading' | 'error';
 }) {
   const [pageIndex, setPageIndex] = useState(0);
@@ -347,6 +350,27 @@ export function SheetPreview({
     title,
   ]);
   const totalPages = preview?.manifest.pages.length ?? 0;
+  const previewSheet = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (
+      !previewConfirmed ||
+      !totalPages ||
+      !previewSheet.current ||
+      typeof IntersectionObserver === 'undefined'
+    )
+      return;
+    // The mobile composer hides its mounted sheet until Review. Only count
+    // sheets actually shown, including the optional complete preview dialog.
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      observer.disconnect();
+      track('preview_viewed', {
+        design: backgroundImageHref ? 'custom' : DESIGN_CATALOG[designId].tier,
+      });
+    });
+    observer.observe(previewSheet.current);
+    return () => observer.disconnect();
+  }, [totalPages, previewConfirmed, backgroundImageHref, designId]);
   useEffect(() => {
     setPageIndex((current) => Math.min(current, Math.max(totalPages - 1, 0)));
   }, [totalPages]);
@@ -424,6 +448,7 @@ export function SheetPreview({
         </div>
       </div>
       <div
+        ref={previewSheet}
         className="paper-preview"
         dangerouslySetInnerHTML={{ __html: preview.svg }}
       />
@@ -1030,7 +1055,21 @@ export function Creator({
           : 'loading'
     : undefined;
 
-  const useImportResult = (result: ReturnType<typeof normalizePastedText>) => {
+  const useImportResult = (
+    result: ReturnType<typeof normalizePastedText>,
+    method: ParsedGuestTable['kind'] | 'sample' = 'pasted',
+  ) => {
+    if (!result.ok) track('import_failed', { method, reason: 'validation' });
+    else if (
+      method === 'sample' ||
+      fileTable ||
+      pastedText !== validatedText ||
+      guests.length === 0
+    )
+      track('import_succeeded', {
+        method,
+        count: countRange(result.guests.length),
+      });
     setIssues(result.issues);
     if (result.ok) {
       setGuests(result.guests);
@@ -1078,7 +1117,7 @@ export function Creator({
   const loadSampleGuests = () => {
     setPastedText(SAMPLE_GUESTS);
     setFileTable(null);
-    useImportResult(normalizePastedText(SAMPLE_GUESTS));
+    useImportResult(normalizePastedText(SAMPLE_GUESTS), 'sample');
     setValidatedText(SAMPLE_GUESTS);
   };
 
@@ -1100,6 +1139,11 @@ export function Creator({
       setValidatedText('');
       setNotice(null);
     } catch (error) {
+      const ext = file.name.split('.').pop()?.toLowerCase();
+      track('import_failed', {
+        method: ext === 'csv' || ext === 'xlsx' ? ext : 'other',
+        reason: 'file',
+      });
       setNotice({
         kind: 'error',
         message: safeProductMessage(
@@ -1144,6 +1188,7 @@ export function Creator({
       return;
     }
     allowNavigation.current = true;
+    track('sign_in_started');
     window.location.assign(
       client.getSignInUrl({
         returnPath: initialProjectId
@@ -1359,10 +1404,13 @@ export function Creator({
     setBusy('Preparing print-ready PDF');
     setDownloadUrl(null);
     try {
+      const count = countRange(project.guestCount);
+      track('export_requested', { count });
       const requested = await backend.requestExport(project.id, layoutId);
       for (let attempt = 0; attempt < 45; attempt += 1) {
         const exportState = await backend.getExport(requested.exportId);
         if (exportState?.status === 'ready' && exportState.storageUrl) {
+          track('pdf_ready', { count });
           if (!initialProjectId && onProjectSaved) {
             // The destination owns a new backend/file cache. Do not expose a
             // link from this route just before its cleanup revokes that Blob.
@@ -1742,7 +1790,7 @@ export function Creator({
                 onCancel={() => setFileTable(null)}
                 onApply={(mapping) => {
                   const result = applyGuestMapping(fileTable, mapping);
-                  useImportResult(result);
+                  useImportResult(result, fileTable.kind);
                   if (result.ok) {
                     const text = guestRowsToText(result.guests);
                     setPastedText(text);
@@ -2230,6 +2278,7 @@ export function Creator({
                 <a
                   className="button success-button"
                   href={downloadUrl}
+                  onClick={() => track('download_clicked', { format: 'pdf' })}
                   target="_blank"
                   rel="noreferrer"
                 >
@@ -2241,7 +2290,9 @@ export function Creator({
         </div>
         <div className="creator-preview">
           <SheetPreview
+            previewConfirmed={!fileTable && pastedText === validatedText}
             showSummary={false}
+            previewConfirmed={!fileTable && pastedText === validatedText}
             guests={currentInput}
             title={title.trim() || 'Untitled event'}
             designId={designId}
@@ -2268,6 +2319,7 @@ export function Creator({
         <PreviewDialog onClose={() => setPreviewOpen(false)}>
           <SheetPreview
             showSummary={false}
+            previewConfirmed={!fileTable && pastedText === validatedText}
             guests={currentInput}
             title={title.trim() || 'Untitled event'}
             designId={designId}

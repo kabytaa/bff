@@ -176,6 +176,15 @@ export function getDesignDefinition(id: string): DesignDefinition {
 
 export type OfferId = 'free' | 'event_pass' | 'planner_pro' | 'studio';
 
+// Shared by the two public listings. Checkout still requires BFF authorization.
+export const PUBLIC_WEBSITE_ORIGIN = 'https://tablecards.tofler.app';
+export const PUBLIC_OFFER_AVAILABILITY = Object.freeze({
+  free: true,
+  event_pass: false,
+  planner_pro: false,
+  studio: false,
+} satisfies Record<OfferId, boolean>);
+
 export interface OfferDefinition {
   readonly id: OfferId;
   readonly offerRevision: 1;

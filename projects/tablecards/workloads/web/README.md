@@ -72,6 +72,26 @@ the hosted sample is available without backend authentication. Keep this asset
 and the layout selector development-only until an Actual Size physical print
 confirms the 0.25 inch edge clearance.
 
+## Optional analytics
+
+Leave the three PostHog variables empty to disable collection. For a hosted
+build, set `VITE_TABLECARDS_POSTHOG_ENVIRONMENT` to `development` or
+`production`, `VITE_TABLECARDS_POSTHOG_HOST` to `https://eu.i.posthog.com`
+and `VITE_TABLECARDS_POSTHOG_TOKEN` to that environment's public project
+token. Use separate projects for development and production. Keep personal
+API keys out of browser configuration. Vite adds the EU ingest origin to
+the connection policy only for a valid setup. The browser also checks the
+exact hosted origin, so localhost cannot submit events. When rotating the public
+token, verify the project ID and update its SHA-256 fingerprint in
+`src/analytics-config.ts`. Vite rejects a valid token from the wrong project.
+
+The homepage asks for permission. Change the choice on `/privacy`. The client
+loads only after opt-in and sends the explicit events in
+[`src/analytics.ts`](src/analytics.ts). A random visit ID in `sessionStorage`
+expires after 30 minutes and resets on sign-out, account change or withdrawal.
+A browser event records an observed action. Use backend records for confirmed
+exports and payments.
+
 ## Deployment
 
 Build with the public development variables, then publish the static assets:

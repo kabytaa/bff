@@ -175,10 +175,12 @@ function Privacy() {
       <h2>When you use a product</h2>
       <p>
         Each product's notice explains the information used for sign-in, saved
-        content, support, and optional features. For purchases sold by Paddle,
-        Paddle processes checkout and billing information under its own privacy
-        notice. We use order and payment status information to provide paid
-        access and answer billing questions.
+        content, support, and optional features. Where a product offers optional
+        analytics, its privacy notice explains what it shares, who receives it
+        and how to change your choice. For purchases sold by Paddle, Paddle
+        processes checkout and billing information under its own privacy notice.
+        We use order and payment status information to provide paid access and
+        answer billing questions.
       </p>
       <p>
         <a href="https://www.paddle.com/legal/privacy">Paddle privacy notice</a>
@@ -326,7 +328,9 @@ export function SitePage({ page }: { page: PageDefinition }) {
             <>
               <h1>{page.title}</h1>
               {page.path && (
-                <p className="policy-date">Updated 5 December 2026</p>
+                <p className="policy-date">
+                  Updated {page.path === '/privacy' ? 14 : 5} December 2026
+                </p>
               )}
               {page.content}
             </>

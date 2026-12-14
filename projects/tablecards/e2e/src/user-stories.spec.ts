@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 import { devices, expect, test, type Page } from '@playwright/test';
+import { PUBLIC_OFFER_AVAILABILITY } from '@tablecards/core/catalog';
 import { PDFDocument } from 'pdf-lib';
 import { encode } from 'fast-png';
 import { readBrowserDownload } from './support/pdf';
@@ -100,7 +101,7 @@ test.describe('public creation, import, authentication and navigation', () => {
     const persona = uniquePersona('public-story', testInfo.project.name);
     await page.goto('/');
     await expect(
-      page.getByRole('heading', { name: /Place cards that print/u }),
+      page.getByRole('heading', { name: /Printable wedding place cards/u }),
     ).toBeVisible();
     await expect(page.getByText('$0')).toBeVisible();
     await expect(page.getByText('$5')).toBeVisible();
@@ -110,7 +111,11 @@ test.describe('public creation, import, authentication and navigation', () => {
       page.getByRole('link', { name: 'Create free PDF' }),
     ).toHaveAttribute('href', '/create');
     await expect(
-      page.getByRole('link', { name: 'Finish one event' }),
+      page.getByRole('link', {
+        name: PUBLIC_OFFER_AVAILABILITY.event_pass
+          ? 'Finish one event'
+          : 'Check Event Pass access',
+      }),
     ).toBeVisible();
 
     const howItWorks = page.getByRole('link', { name: 'How it works' });

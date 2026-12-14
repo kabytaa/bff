@@ -42,6 +42,7 @@ export interface TableCardsProductionConfig {
   webUrl: string;
   aiUrl: string;
   dailyAiBudgetUsd: '1';
+  analyticsToken?: string;
 }
 
 export interface BuildConfig extends ProductionConfig {
@@ -298,6 +299,11 @@ function readTableCardsConfig(
       'The reviewed production AI budget must be 1 USD/day.',
     );
   }
+  const analyticsToken =
+    environment.TABLECARDS_PRODUCTION_POSTHOG_TOKEN?.trim();
+  if (analyticsToken && !/^phc_[a-zA-Z0-9_-]{16,128}$/u.test(analyticsToken)) {
+    throw new ProductionConfigError('Expected a public PostHog project token.');
+  }
   const aiUrl = required(environment, 'TABLECARDS_CLOUDFLARE_AI_URL');
   if (
     aiUrl !==
@@ -315,6 +321,7 @@ function readTableCardsConfig(
     environmentKey: 'tablecards-production',
     aiUrl,
     dailyAiBudgetUsd: '1',
+    ...(analyticsToken ? { analyticsToken } : {}),
   };
 }
 

@@ -1,4 +1,6 @@
 import { Link, Outlet, useLocation, useMatch } from 'react-router-dom';
+import { AnalyticsChoice } from '../analytics-choice';
+import { track } from '../analytics';
 import { RouteFocus } from '../route-focus';
 import { PublicSessionAction } from '../public-session-action';
 import { HelpActions } from '../help';
@@ -38,13 +40,18 @@ export function PublicShell() {
                     : `${location.pathname}${location.search}${location.hash}`
                 }
               />
-              <Link className="button button-small" to="/create">
+              <Link
+                className="button button-small"
+                to="/create"
+                onClick={() => track('create_clicked', { entry: 'header' })}
+              >
                 Create cards
               </Link>
             </>
           )}
         </div>
       </header>
+      {location.pathname === '/' && <AnalyticsChoice />}
       <Outlet />
       <footer>
         <Link className="brand" to="/">

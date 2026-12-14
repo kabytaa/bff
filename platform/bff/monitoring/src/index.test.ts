@@ -1,0 +1,230 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { parseSettings, run, type Bindings } from './index';
+import { day, snapshot } from './report';
+
+const now = Date.UTC(2026, 9, 10, 7);
+function fixture() {
+  const state = new Map<string, string>();
+  const p = {
+    key: 'example-development',
+    label: 'Example',
+    outcome: 'Ready',
+    goal: 'Complete',
+    web: 'https://demo.invalid',
+    gateway: 'https://gateway.invalid',
+    backend: 'https://service.invalid',
+    project: 12,
+    funnel: ['example_open'],
+    available: ['free'],
+  };
+  const c = {
+    lane: 'development' as const,
+    auth: 'https://auth.invalid',
+    ops: 'https://ops.invalid',
+    bff: 'https://bff.invalid',
+    products: [p],
+  };
+  const env: Bindings = {
+    LANE: 'development',
+    DELIVERY: 'capture',
+    STATE: {
+      get: async (k) => state.get(k) ?? null,
+      put: async (k, v) => {
+        state.set(k, v);
+      },
+    },
+    CONFIG: JSON.stringify(c),
+    REPORT_KEYS: JSON.stringify({ [p.key]: 'a'.repeat(48) }),
+  };
+  const scenario = {
+    now,
+    errors: 0,
+    delivery: true,
+    web: true,
+    source: true,
+    posthog: true,
+    telegram: true,
+  };
+  const mock = vi.fn(async (url: string, options: RequestInit = {}) => {
+    expect(options.redirect).toBe('manual');
+    if (url.includes('telegram.org'))
+      return Response.json({ ok: scenario.telegram });
+    if (url.includes('posthog.com'))
+      return Response.json({
+        results: scenario.posthog ? [['example_open', 4]] : undefined,
+      });
+    if (url.includes('report?')) {
+      expect(options.headers).toEqual({
+        authorization: 'Bearer ' + 'a'.repeat(48),
+      });
+      const period = new URL(url).searchParams.get('period');
+      const end =
+        period === 'recent'
+          ? scenario.now
+          : Math.floor(scenario.now / day) * day -
+            (period === 'previous' ? day : 0);
+      return Response.json({
+        environmentKey: p.key,
+        release: 'v2',
+        complete: true,
+        start: end - (period === 'recent' ? 900000 : day),
+        end,
+        signups: 0,
+        active: 0,
+        outcomes: 0,
+        customersWithOutcome: 0,
+        firstOutcomes: 0,
+        errors: scenario.errors,
+        payments: 0,
+        refunds: 0,
+        renewals: 0,
+        purchases: 0,
+        changes: 0,
+        accessPending: 0,
+        paymentReview: false,
+        supportReview: !scenario.delivery,
+        lastEvent: null,
+        other: 'raw-leak',
+      });
+    }
+    if (url.endsWith('/source'))
+      return new Response(null, { status: scenario.source ? 204 : 503 });
+    if (url.endsWith('/health'))
+      return Response.json({ status: 'ok', version: 'dev' });
+    if (url.endsWith('/context')) return new Response(null, { status: 401 });
+    if (!scenario.web && url.startsWith(p.web)) throw Error('raw-leak');
+    return new Response('<div id="root"></div>', {
+      headers: { 'content-type': 'text/html' },
+    });
+  });
+  vi.stubGlobal('fetch', mock);
+  const tick = async (n: number) => {
+    scenario.now = now + n * 300000;
+    await run(env, scenario.now);
+  };
+  return {
+    env,
+    state,
+    tick,
+    scenario,
+    p,
+    c,
+    mock,
+    alerts: () =>
+      [...state].filter(([k]) => k.startsWith('test/alerts')).map(([, v]) => v),
+  };
+}
+afterEach(() => vi.unstubAllGlobals());
+it('captures one grouped daily report, omitting raw evidence and labeling missing metrics', async () => {
+  const { tick, state, mock, alerts } = fixture();
+  await tick(0);
+  const n = mock.mock.calls.length;
+  await tick(0);
+  expect(mock.mock.calls).toHaveLength(n);
+  await tick(1);
+  expect(alerts()).toHaveLength(0);
+  expect(state.get('test/daily-2026-10-09')).toContain('Ready 0');
+  expect(state.get('test/daily-2026-10-09')).toContain(
+    'Browser data unavailable',
+  );
+  expect(JSON.stringify([...state])).not.toContain('raw-leak');
+  expect(state.has('daily/example-development/2026-10-09')).toBe(true);
+});
+it('alerts once per incident, suppresses repeats and recovers after service returns', async () => {
+  const { scenario, tick, alerts } = fixture();
+  scenario.web = false;
+  scenario.errors = 3;
+  scenario.delivery = false;
+  await tick(0);
+  expect(alerts()).toHaveLength(0);
+  await tick(1);
+  await tick(2);
+  expect(alerts()).toHaveLength(1);
+  expect(alerts()[0]).toContain('homepage');
+  expect(alerts()[0]).toContain('support delivery');
+  expect(alerts()[0]).toContain('repeated errors');
+  scenario.delivery = true;
+  scenario.web = true;
+  scenario.errors = 0;
+  await tick(3);
+  await tick(4);
+  expect(alerts()).toHaveLength(2);
+  expect(alerts()[1]).toContain('Recovered');
+});
+it('distinguishes a missing source and a quiet day and makes unsuccessful Telegram deliveries retryable', async () => {
+  const { env, scenario, tick, state } = fixture();
+  scenario.source = false;
+  env.DELIVERY = 'telegram';
+  env.TELEGRAM_BOT_TOKEN = 'fake';
+  env.TELEGRAM_CHAT_ID = 'mock';
+  scenario.telegram = false;
+  await expect(tick(0)).rejects.toThrow('delivery failed');
+  expect(JSON.parse(state.get('heartbeat')!)).toMatchObject({
+    deliveryFailed: true,
+  });
+  expect(
+    JSON.parse(state.get('daily/example-development/2026-10-09')!),
+  ).toMatchObject({ status: 'unavailable' });
+  scenario.telegram = true;
+  await tick(1);
+  expect(JSON.parse(state.get('heartbeat')!)).toMatchObject({
+    daily: '2026-10-09',
+    deliveryFailed: false,
+  });
+});
+it('restricts analytics counts and rejects mismatched configuration', async () => {
+  const { c, p, env, scenario } = fixture();
+  const read = () => snapshot(c, p, env, now, true);
+  expect(() => parseSettings(env.CONFIG, 'production')).toThrow();
+  expect(() =>
+    parseSettings(env.CONFIG.replace('example_open', "x'"), 'development'),
+  ).toThrow();
+  env.POSTHOG_READ_KEY = 'mock';
+  expect((await read()).observed).toEqual({ example_open: 4 });
+  scenario.posthog = false;
+  expect((await read()).observed).toBeNull();
+});
+
+it('exports one private daily summary without changing a previous experiment or exposing credentials', async () => {
+  const { mkdtemp, readFile, readdir, writeFile } =
+    await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { exportDaily } = await import('./workspace');
+  const { env, p } = fixture();
+  const root = await mkdtemp(join(tmpdir(), 'business-report-'));
+  const save = (key: string) =>
+    exportDaily(env.CONFIG, 'development', key, 'a'.repeat(48), now, root);
+  await expect(save('other-development')).rejects.toThrow('Unknown business');
+  await save(p.key);
+  const dir = join(root, p.key);
+  const journal = join(dir, '2026-10-09.journal.json');
+  await writeFile(journal, '{"observation":"preserve me"}');
+  await save(p.key);
+  expect(await readdir(dir)).toHaveLength(2);
+  expect(await readFile(journal, 'utf8')).toContain('preserve me');
+  const report = await readFile(join(dir, '2026-10-09.json'), 'utf8');
+  expect(JSON.parse(report)).toMatchObject({
+    business: p.key,
+    date: '2026-10-09',
+    observed: null,
+    search: null,
+    leads: null,
+  });
+  expect(report).not.toContain('a'.repeat(48));
+});
+it('preserves gaps for a prior day even after successful recovery', async () => {
+  const { tick, scenario, state } = fixture();
+  scenario.source = false;
+  await tick(0);
+  scenario.source = true;
+  await tick(1);
+  await tick(288);
+  expect(state.get('test/daily-2026-10-10')).toContain(
+    'Business data incomplete',
+  );
+  await tick(576);
+  const next = JSON.parse(state.get('daily/example-development/2026-10-11')!);
+  expect(next.status).toBe('reported');
+  expect(next.previous.complete).toBe(false);
+});

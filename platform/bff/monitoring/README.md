@@ -1,0 +1,74 @@
+# Business monitoring
+
+One scheduled Worker checks public health, the signed-out gateway and protected
+aggregate sources. It has no public request handler. Every five minutes it
+checks the previous 15 minutes. A second consecutive failure at least four
+minutes later triggers one grouped incident. Recovery is sent once. Reporting
+gaps remain attached to the relevant UTC day. At 07:00 UTC or the next
+successful run, one message covers yesterday across the configured Businesses.
+
+## Configuration
+
+Run from the repository root with Node 24. Generate the non-secret settings from
+a trusted product configuration. Inspect all origins and the lane before binding
+it as `CONFIG`. A reporting token will be presented to both the configured
+product backend and the BFF. Do not accept configuration from an external agent.
+
+```sh
+pnpm exec tsx --tsconfig tsconfig.base.json projects/tablecards/monitoring.ts development
+pnpm exec nx run-many -p bff-monitoring -t lint,typecheck,test,build
+```
+
+- The BFF secret `BFF_MONITORING_SECRETS_JSON` maps each environment key to
+  `token`, `successKey` and `failureKey`. Use a unique random token with at
+  least 32 bytes of entropy per Business and lane. Also provision that Business
+  token on its product backend. The Worker secret `REPORT_KEYS` maps each key
+  to just its token. Merge maps when adding another Business.
+- Each lane needs its own private `STATE` KV namespace. Bind the production ID
+  in the production config before any separate production release. The build is
+  a dry run. Apply the five-minute trigger and keep public routes disabled.
+  Preserve `CONFIG` with Wrangler secret bindings when updating the Worker.
+- Development uses `DELIVERY=capture`. Inspect the private `heartbeat`,
+  `test/daily-YYYY-MM-DD` and `test/alerts-<timestamp>` keys. Captures expire
+  after seven days. The Worker stores one `daily/<environment>/YYYY-MM-DD`
+  per Business for 14 days. Use one writer. KV replication and ambiguous
+  delivery timeouts can cause rare repeats. A failed delivery sets
+  `deliveryFailed` and retries on a later tick.
+- Telegram delivery requires `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, and
+  `DELIVERY=telegram` on a separately authorized destination. Confirm receipt
+  with a synthetic incident and recovery. Optional `POSTHOG_READ_KEY` requires
+  read-only query access to the configured project. Without it, use the private
+  dashboard link. The browser project token cannot read data.
+- The independent GitHub workflow checks the heartbeat hourly on the default
+  branch when repository variables `MONITOR_ACCOUNT` and `MONITOR_KV` and
+  secret `MONITOR_KV_READ_TOKEN` are configured. Use a scoped read-only token.
+  A stale heartbeat (20 minutes), failed delivery or missing key fails the job.
+  Enable GitHub failure notifications for the operator. Test locally with
+  `node --test platform/bff/monitoring/heartbeat.test.mjs`.
+
+## Daily evidence for Bob
+
+Prefer the scheduled snapshot for the given Business, since it remembers
+temporary reporting failures. The operator can generate a separate, on-demand
+snapshot when setting up a reader. Provide the one Business token as
+`MONITOR_REPORT_TOKEN` to the process through a secret manager.
+
+```sh
+pnpm exec tsx platform/bff/monitoring/src/export.ts /private/monitor-config.json development tablecards-development
+```
+
+This creates a dated summary and editable journal in
+`~/.tofler/daily/<environment>/` only once. The on-demand export sees source
+health at export time. Check the scheduled report for earlier gaps before using
+its totals. Give Bob access only to the Business summary and its journal.
+Journal updates belong under the same run ID. Unknown, incomplete, prelaunch
+and test activity cannot establish demand. Keep unavailable sources null.
+Never send personal data, raw content or credentials to a journal or alert.
+
+Reports read fixed windows with bounded queries. They mark a window incomplete
+above 400 source rows, and first-outcome counts unknown for long histories.
+Review the previous day again for late arrivals. Payment counts use recording
+time, with changes, renewals and approved refund evidence separated. A refund
+requires matching observed evidence and a platform event in the window.
+Use the protected billing records to reconcile late or reversed adjustments.
+This is operational evidence, not an accounting ledger.

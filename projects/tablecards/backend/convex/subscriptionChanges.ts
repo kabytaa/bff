@@ -296,6 +296,27 @@ export const stopRenewal = action({
   ),
 });
 
+export const resumePaymentLink = action({
+  args: { accessToken: v.string(), reference: v.string() },
+  returns: v.object({ checkoutUrl: v.string() }),
+  handler: withBffAccountAction(
+    tablecardsCustomerAuth,
+    async (_ctx, args: { accessToken: string; reference: string }, auth) => {
+      requireOwner(auth.role);
+      const result = await subscriptionRequest(() =>
+        client.resumePaymentLink(
+          { contextToken: args.accessToken },
+          auth.accountId,
+          args.reference,
+        ),
+      );
+      if (new URL(result.checkoutUrl).origin !== tablecardsCustomerAuth.issuer)
+        fail('PROVIDER_UNAVAILABLE', 'Payment link unavailable');
+      return result;
+    },
+  ),
+});
+
 export const paymentMethodReplacement = action({
   args: { accessToken: v.string() },
   returns: v.object({ checkoutUrl: v.string() }),

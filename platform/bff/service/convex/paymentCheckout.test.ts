@@ -1,6 +1,14 @@
+import rateLimiterTest from '@convex-dev/rate-limiter/test';
 import { convexTest } from 'convex-test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  BILLING_LINK_PATH,
+  BILLING_LINK_RESUME_PATH,
+  BILLING_LINK_WINDOW_MS,
+  BILLING_ORDER_STATUS_PATH,
+  SUBSCRIPTION_RENEWAL_HANDOFF_PATH,
+  billingLinkResponseSchema,
+  billingLinkResumeResponseSchema,
   BILLING_ORDER_PREVIEW_PATH,
   CUSTOMER_AUTH_CONFIGURATION_VERSION,
   DEFAULT_ACCOUNT_POLICY,
@@ -394,6 +402,263 @@ async function configureFixtureSigning() {
     }),
   );
 }
+
+async function emailLinkFixture(
+  cadence: 'one_time' | 'monthly' = 'one_time',
+  mode: 'sandbox' | 'live' = 'sandbox',
+) {
+  vi.useFakeTimers();
+  vi.setSystemTime(now + 31_000);
+  const base = await fixture(cadence, mode);
+  const { t, auth, bind, acceptance, sessionId } = base;
+  rateLimiterTest.register(t);
+  await configureFixtureSigning();
+  const environmentKey = auth.environmentKey;
+  const issuer = readCustomerSigningConfiguration().issuer;
+  const apiKey = [
+    'pdl',
+    mode === 'sandbox' ? 'sdbx' : 'live',
+    'apikey',
+    'a'.repeat(26),
+    'b'.repeat(22),
+    'ccc',
+  ].join('_');
+  vi.stubEnv(`BFF_PADDLE_${mode.toUpperCase()}_HANDOFF_SECRET`, 'a'.repeat(43));
+  vi.stubEnv(`BFF_PADDLE_${mode.toUpperCase()}_API_KEY`, apiKey);
+  const serviceSecret = 'synthetic-business-service-for-billing-email';
+  vi.stubEnv(
+    'BFF_CHECKOUT_SERVICE_SECRETS_JSON',
+    JSON.stringify({ [environmentKey]: serviceSecret }),
+  );
+  if (mode === 'live')
+    await t.mutation(internal.paymentSetup.attachLiveBilling, {
+      ...auth,
+      sessionPublicId,
+      now,
+      addressKey: 'fixture-live-address',
+      binding: { ...binding, provider: { ...provider, mode } },
+    });
+  await bind();
+  const ts = new Date(now).toISOString();
+  const transaction = {
+    id: transactionId,
+    customer_id: binding.customerId,
+    address_id: binding.addressId,
+    discount_id: null,
+    subscription_id: null,
+    billing_period: null,
+    collection_mode: 'automatic',
+    status: 'ready',
+    origin: 'api',
+    updated_at: ts,
+    created_at: ts,
+    currency_code: 'USD',
+    items: [
+      {
+        quantity: 1,
+        price: {
+          id: fixturePriceId,
+          unit_price: { amount: '500', currency_code: 'USD' },
+          tax_mode: 'external',
+          billing_cycle: null,
+          trial_period: null,
+        },
+      },
+    ],
+    custom_data: { bff_order_ref: acceptance.dispatchKey },
+    details: {
+      totals: {
+        subtotal: '500',
+        discount: '0',
+        tax: '0',
+        total: '500',
+        credit: '0',
+        grand_total: '500',
+        balance: '500',
+        currency_code: 'USD',
+      },
+      line_items: [{ price_id: fixturePriceId, quantity: 1 }],
+    },
+    payments: [],
+  };
+  const host = mode === 'sandbox' ? 'sandbox-api.paddle.com' : 'api.paddle.com';
+  const remote = vi.fn<typeof fetch>(async (url, init) => {
+    if (
+      init?.method !== 'GET' ||
+      String(url) !== `https://${host}/transactions/${transactionId}`
+    )
+      throw new Error('Unexpected mocked provider call');
+    return Response.json({ data: transaction });
+  });
+  vi.stubGlobal('fetch', remote);
+  const begin = (id = transactionId, origin = issuer) =>
+    t.fetch(BILLING_LINK_PATH, {
+      method: 'POST',
+      headers: { origin, 'content-type': 'application/json' },
+      body: JSON.stringify({ transactionId: id }),
+    });
+  const start = async (id = transactionId) => {
+    const response = await begin(id);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const data = billingLinkResponseSchema.parse(await response.json());
+    expect(data.accountOrigin).toBe(
+      mode === 'sandbox'
+        ? 'https://tablecards-dev.tofler.app'
+        : 'https://tablecards.tofler.app',
+    );
+    expect(JSON.stringify(data)).not.toContain(id);
+    return data.reference;
+  };
+  const resume = async (
+    reference: string,
+    expectedAccountId = auth.accountPublicId,
+    trusted = true,
+  ) => {
+    const at = Math.floor(Date.now() / 1000);
+    const token = await signCustomerContextToken(
+      readCustomerSigningConfiguration(),
+      {
+        ...auth,
+        sessionPublicId,
+        contextType: 'account',
+        tokenPublicId: 'token_email_checkout_fixture',
+        role: 'owner',
+        permissions: permissionsForRole('owner'),
+        authorizedAt: at,
+        expiresAt: at + 60,
+      },
+    );
+    return t.fetch(BILLING_LINK_RESUME_PATH, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${token}`,
+        'x-tofler-environment': environmentKey,
+        ...(trusted
+          ? { 'x-tofler-service-authorization': `Bearer ${serviceSecret}` }
+          : {}),
+      },
+      body: JSON.stringify({ reference, expectedAccountId }),
+    });
+  };
+  const read = async (response: Response) => {
+    expect(response.status).toBe(200);
+    const { checkoutUrl } = billingLinkResumeResponseSchema.parse(
+      await response.json(),
+    );
+    expect(checkoutUrl).not.toContain(transactionId);
+    const url = new URL(checkoutUrl);
+    expect(url.origin).toBe(issuer);
+    const handoff = parseBillingHandoffFragment(url.hash);
+    if (!handoff) throw new Error('Missing billing handoff');
+    const path =
+      url.pathname === '/billing'
+        ? `${BILLING_ORDER_STATUS_PATH}?order=${handoff.orderId}`
+        : `${SUBSCRIPTION_RENEWAL_HANDOFF_PATH}?account=${handoff.orderId}`;
+    return (proof = handoff.proof) =>
+      t.fetch(path, {
+        headers: {
+          origin: issuer,
+          authorization: `Bearer ${proof}`,
+          'x-tofler-environment': environmentKey,
+        },
+      });
+  };
+  return {
+    ...base,
+    sessionId,
+    begin,
+    start,
+    resume,
+    read,
+    remote,
+    transaction,
+  };
+}
+
+describe('Paddle email links', () => {
+  it.each(['sandbox', 'live'] as const)(
+    'resolves an authorized %s checkout once through the signed-in order path',
+    async (mode) => {
+      const { t, start, resume, read, remote } = await emailLinkFixture(
+        'one_time',
+        mode,
+      );
+      const reference = await start();
+      expect(remote).not.toHaveBeenCalled();
+      const [first, second] = await Promise.all([
+        resume(reference),
+        resume(reference),
+      ]);
+      expect([first.status, second.status].sort()).toEqual([200, 403]);
+      expect(remote).toHaveBeenCalledTimes(1);
+      const check = await read(first.ok ? first : second);
+      const status = await check();
+      expect(status.status).toBe(200);
+      expect(await status.json()).toMatchObject({
+        orderId: orderPublicId,
+        status: 'checkout_pending',
+        checkout: { mode, transactionId },
+      });
+      expect(
+        await t.run(async (ctx) => ctx.db.query('accountPayments').first()),
+      ).toBeNull();
+    },
+  );
+  it('allows an owner to retry a declined pending order after a fresh provider check', async () => {
+    const { t, resume, start, remote } = await emailLinkFixture();
+    await t.run(async (ctx) => {
+      const order = await ctx.db.query('accountOrders').unique();
+      await ctx.db.patch(order!._id, {
+        funding: { state: 'declined', reasonCode: 'provider_payment_failed' },
+      });
+    });
+    expect((await resume(await start())).status).toBe(200);
+    expect(remote).toHaveBeenCalledOnce();
+  });
+  it('refuses invalid origins, malformed IDs, wrong workspace or service, tampering, expiry and revoked sessions before any provider read', async () => {
+    const { t, start, begin, resume, remote, auth, sessionId } =
+      await emailLinkFixture();
+    expect((await begin('invalid')).status).toBe(400);
+    expect((await begin(transactionId, 'https://other.invalid')).ok).toBe(
+      false,
+    );
+    const reference = await start();
+    expect((await resume(reference, 'account_another_0001')).status).toBe(403);
+    expect((await resume(reference, auth.accountPublicId, false)).status).toBe(
+      401,
+    );
+    expect((await resume(await start('txn_' + 'x'.repeat(26)))).ok).toBe(false);
+    expect(
+      (
+        await resume(
+          (reference.startsWith('a') ? 'b' : 'a') + reference.slice(1),
+        )
+      ).ok,
+    ).toBe(false);
+    vi.setSystemTime(Date.now() + BILLING_LINK_WINDOW_MS);
+    expect((await resume(reference)).ok).toBe(false);
+    await t.run((ctx) => ctx.db.patch(sessionId, { revokedAt: Date.now() }));
+    expect((await resume(await start())).ok).toBe(false);
+    expect(remote).not.toHaveBeenCalled();
+  });
+  it('refuses already-paid links, mismatched provider facts and completed orders', async () => {
+    const { t, start, resume, transaction, settlement, event, remote } =
+      await emailLinkFixture();
+    transaction.status = 'completed';
+    expect((await resume(await start())).ok).toBe(false);
+    transaction.status = 'ready';
+    transaction.custom_data.bff_order_ref = 'wrong-dispatch-key';
+    expect((await resume(await start())).ok).toBe(false);
+    await t.mutation(
+      internal.paymentEvents.settle,
+      settlement(await event('email-settled')),
+    );
+    expect((await resume(await start())).ok).toBe(false);
+    expect(remote).toHaveBeenCalledTimes(2);
+  });
+});
 
 describe('Sandbox payment-method replacement', () => {
   const replacementId = `txn_${'r'.repeat(26)}`;
@@ -2382,22 +2647,8 @@ describe('Sandbox checkout and verified funding', () => {
   it.each(['sandbox', 'live'] as const)(
     'uses the advanced billing clock to reconcile %s failed renewal, recovery and redelivery',
     async (mode) => {
-      vi.useFakeTimers();
-      vi.setSystemTime(now + 31_000);
-      const { t, auth, bind, event, settlement } = await fixture(
-        'monthly',
-        mode,
-      );
-      if (mode === 'live') {
-        await t.mutation(internal.paymentSetup.attachLiveBilling, {
-          ...auth,
-          sessionPublicId,
-          now,
-          addressKey: 'fixture-live-renewal-address',
-          binding: { ...binding, provider: { ...provider, mode } },
-        });
-      }
-      await bind();
+      const { t, event, settlement, start, resume, read, sessionId } =
+        await emailLinkFixture('monthly', mode);
       await t.mutation(
         internal.paymentEvents.settle,
         settlement(await event('initial-period')),
@@ -2409,17 +2660,6 @@ describe('Sandbox checkout and verified funding', () => {
       const setting = `BFF_PADDLE_${mode.toUpperCase()}`;
       const webhook = `/v1/billing/webhooks/paddle-${mode}`;
       vi.stubEnv(`${setting}_WEBHOOK_SECRET`, secret);
-      vi.stubEnv(
-        `${setting}_API_KEY`,
-        [
-          'pdl',
-          mode === 'sandbox' ? 'sdbx' : 'live',
-          'apikey',
-          'a'.repeat(26),
-          'b'.repeat(22),
-          'ccc',
-        ].join('_'),
-      );
       vi.stubEnv(`${setting}_RENEWAL_NOTICE_MODE`, 'off');
       const startsAt = now + 30 * day;
       const endsAt = startsAt + 31 * day;
@@ -2482,21 +2722,20 @@ describe('Sandbox checkout and verified funding', () => {
                 : [],
             },
           });
-        if (
-          String(url) === `https://${host}/subscriptions/${subscriptionId}` &&
-          recovered
-        )
+        if (String(url) === `https://${host}/subscriptions/${subscriptionId}`)
           return Response.json({
             data: {
               id: subscriptionId,
-              status: 'active',
+              status: recovered ? 'active' : 'past_due',
               customer_id: binding.customerId,
               address_id: binding.addressId,
               currency_code: 'USD',
               collection_mode: 'automatic',
               billing_cycle: billingCycle,
-              current_billing_period: period,
-              next_billed_at: iso(endsAt),
+              current_billing_period: recovered
+                ? period
+                : { starts_at: iso(now), ends_at: iso(startsAt) },
+              next_billed_at: recovered ? iso(endsAt) : null,
               updated_at: iso(capturedAt),
               items: [
                 {
@@ -2569,6 +2808,40 @@ describe('Sandbox checkout and verified funding', () => {
         { expiresAt: startsAt, quantity: 2 },
       ]);
 
+      // A returning owner signs in again and may review only the unpaid bill.
+      await t.run((ctx) =>
+        ctx.db.patch(sessionId, {
+          idleExpiresAt: endsAt,
+          absoluteExpiresAt: endsAt,
+          cleanupAt: endsAt,
+        }),
+      );
+      // Existing subscriptions remain serviceable after new orders close.
+      await t.run(async (ctx) => {
+        const account = await ctx.db.query('accounts').unique();
+        if (account?.sandboxBilling)
+          await ctx.db.patch(account._id, {
+            sandboxBilling: {
+              ...account.sandboxBilling,
+              lane: 'intake_closed',
+            },
+          });
+        else if (account?.liveBilling)
+          await ctx.db.patch(account._id, {
+            liveBilling: { ...account.liveBilling, lane: 'intake_closed' },
+          });
+        else throw Error('Missing fixture billing');
+      });
+      const reference = await start(renewalTransaction);
+      const review = await read(await resume(reference));
+      expect((await review('email.' + 'x'.repeat(60))).status).toBe(401);
+      expect(await (await review()).json()).toMatchObject({
+        mode,
+        providerTransactionId: renewalTransaction,
+        dueMinor: 500,
+      });
+      expect((await resume(reference)).ok).toBe(false);
+      expect(await state()).toEqual(failed);
       recovered = true;
       vi.setSystemTime(capturedAt + 1_000);
       const completed = {
@@ -2609,7 +2882,9 @@ describe('Sandbox checkout and verified funding', () => {
         (await deliverPaddleFixture(t, replay, secret, webhook)).status,
       ).toBe(204);
       await t.finishAllScheduledFunctions(() => vi.runAllTimers());
-      expect(remote).toHaveBeenCalledTimes(3);
+      expect((await review()).ok).toBe(false);
+      expect((await resume(await start(renewalTransaction))).ok).toBe(false);
+      expect(remote).toHaveBeenCalledTimes(7);
       expect(await state()).toEqual(settled);
     },
   );

@@ -8,6 +8,15 @@
   X-Robots-Tag: noindex, nofollow
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
 
+https://tablecards.tofler.app/
+  ! X-Robots-Tag
+
+https://tablecards.tofler.app/robots.txt
+  ! X-Robots-Tag
+
+https://tablecards.tofler.app/sitemap.xml
+  ! X-Robots-Tag
+
 /
   Cache-Control: no-store
 

@@ -8,6 +8,7 @@
     "@tofler/bff-auth": "workspace:*",
     "convex": "1.46.0",
     "papaparse": "5.7.0",
+    "posthog-js": "1.458.9",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-router-dom": "7.18.4",

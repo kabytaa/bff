@@ -593,6 +593,43 @@ async function authorizedOrder(
   return { order, checkout: order.checkout, offer, context };
 }
 
+// Resolve an email reference only against the authenticated owner's current
+// order. Never look up a caller-supplied transaction across accounts.
+export const pendingPaymentLinkOrder = internalQuery({
+  args: { ...accountContextArgs, sessionPublicId: v.string(), now: v.number() },
+  handler: async (ctx, args) => {
+    const actor = await resolveAccountContext(ctx, args);
+    await verifySession(ctx, actor, args.sessionPublicId, args.now);
+    await requireSandboxOwner(ctx, actor, false);
+    const pending = await pendingAccountOrder(ctx, actor.account);
+    if (
+      pending?.kind !== 'initial' ||
+      pending.ownerUserId !== actor.user._id ||
+      pending.state !== 'checkout_pending' ||
+      (pending.funding.state !== 'awaiting' &&
+        pending.funding.state !== 'declined') ||
+      pending.checkout?.claim.state !== 'resolved' ||
+      !pending.checkout.providerTransactionId
+    )
+      return null;
+    const { order, checkout, offer } = await authorizedOrder(
+      ctx,
+      { ...args, orderPublicId: pending.publicId },
+      true,
+    );
+    return {
+      transactionId: pending.checkout.providerTransactionId,
+      orderId: order.publicId,
+      dispatchKey: checkout.claim.key,
+      binding: checkout.binding,
+      cadence: offer.cadence,
+      items: order.items,
+      money: order.money,
+      ...(order.promotion ? { promotion: order.promotion } : {}),
+    };
+  },
+});
+
 export const readOrder = internalQuery({
   args: orderContext,
   handler: async (ctx, args) => {

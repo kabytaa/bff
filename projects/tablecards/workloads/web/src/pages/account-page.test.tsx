@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TableCardsApplicationProvider } from '../application-context';
 import { Component } from './account-page';
+import { heldPaymentLink, holdPaymentLink } from '../billing-link';
 
 const mocks = vi.hoisted(() => ({
   auth: {
@@ -36,6 +37,7 @@ const mocks = vi.hoisted(() => ({
     listProjects: vi.fn(),
     getPurchaseOptions: vi.fn(),
     beginPurchase: vi.fn(),
+    resumePaymentLink: vi.fn(),
     startPaymentMethodReplacement: vi.fn(),
     subscriptionChanges: { options: vi.fn(), stopRenewal: vi.fn() },
   },
@@ -107,6 +109,62 @@ describe('Account workspace details', () => {
       );
     },
   );
+});
+
+describe('Payment links', () => {
+  const reference = 'n'.repeat(32) + '.1796259660000.' + 'm'.repeat(43);
+  it.each(['direct', 'after sign-in'])(
+    'strips the reference and waits for the owner before resuming %s',
+    async (flow) => {
+      if (flow === 'direct')
+        window.history.replaceState(null, '', '/settings#billing=' + reference);
+      else holdPaymentLink(reference);
+      mocks.backend.resumePaymentLink.mockResolvedValue({
+        checkoutUrl: '#billing-handoff',
+      });
+      mount();
+      const button = await screen.findByRole('button', {
+        name: 'Review payment',
+      });
+      expect(window.location.hash).toBe('');
+      expect(heldPaymentLink()).toBeUndefined();
+      expect(mocks.backend.resumePaymentLink).not.toHaveBeenCalled();
+      expect(document.body.textContent).not.toContain(reference);
+      fireEvent.click(button);
+      await waitFor(() =>
+        expect(window.location.hash).toBe('#billing-handoff'),
+      );
+      expect(mocks.backend.resumePaymentLink).toHaveBeenCalledExactlyOnceWith(
+        reference,
+      );
+      expect(mocks.backend.beginPurchase).not.toHaveBeenCalled();
+    },
+  );
+  it('does not offer payment links to non-owners', async () => {
+    mocks.auth.state.customer.accounts[0]!.membership.role = 'admin';
+    holdPaymentLink(reference);
+    mount();
+    expect(
+      await screen.findByText(/Only the workspace owner can review/),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Review payment' })).toBeNull();
+    expect(mocks.backend.resumePaymentLink).not.toHaveBeenCalled();
+  });
+  it('removes expired links and keeps provider failures private', async () => {
+    holdPaymentLink(reference);
+    mocks.backend.resumePaymentLink.mockRejectedValue(
+      new Error('private provider response'),
+    );
+    mount();
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Review payment' }),
+    );
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'reopen the email',
+    );
+    expect(document.body.textContent).not.toContain('private provider');
+    expect(screen.queryByRole('button', { name: 'Review payment' })).toBeNull();
+  });
 });
 
 describe('Account checkout', () => {

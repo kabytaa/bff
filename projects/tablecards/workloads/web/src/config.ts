@@ -1,6 +1,10 @@
 import { normalizeHttpsOrigin } from '@tofler/bff-auth/core';
+import type { AnalyticsConfiguration } from './analytics-config';
+
+declare const __TABLECARDS_ANALYTICS__: AnalyticsConfiguration | null;
 
 export interface TableCardsWebConfiguration {
+  readonly analytics?: AnalyticsConfiguration;
   readonly bffBaseUrl: string;
   readonly convexSiteUrl: string;
   readonly convexUrl: string;
@@ -24,6 +28,10 @@ export function readTableCardsWebConfiguration(): TableCardsWebConfiguration {
   const configuredWebOrigin =
     import.meta.env.VITE_TABLECARDS_WEB_ORIGIN?.trim();
   return {
+    analytics:
+      typeof __TABLECARDS_ANALYTICS__ === 'undefined'
+        ? undefined
+        : (__TABLECARDS_ANALYTICS__ ?? undefined),
     bffBaseUrl: normalizeHttpsOrigin(required('VITE_BFF_CUSTOMER_API_URL')),
     convexSiteUrl: normalizeHttpsOrigin(required('VITE_CONVEX_SITE_URL')),
     convexUrl: normalizeHttpsOrigin(required('VITE_CONVEX_URL')),

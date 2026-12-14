@@ -109,6 +109,10 @@ export async function buildProductionSurfaces(
       VITE_CONVEX_URL: config.tablecards.convexUrl,
       VITE_TABLECARDS_WEB_ORIGIN: config.tablecards.webUrl,
       VITE_TABLECARDS_DEV_CONTROLS: 'false',
+      // Override any inherited development settings even when analytics is off.
+      VITE_TABLECARDS_POSTHOG_TOKEN: config.tablecards.analyticsToken ?? '',
+      VITE_TABLECARDS_POSTHOG_ENVIRONMENT: 'production',
+      VITE_TABLECARDS_POSTHOG_HOST: 'https://eu.i.posthog.com',
     });
     await writeBuildMetadata(
       'dist/projects/tablecards/workloads/web',

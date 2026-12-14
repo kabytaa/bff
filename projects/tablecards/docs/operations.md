@@ -1,7 +1,7 @@
 # TableCards operations
 
 Created: 2026-09-27
-Last updated: 2026-12-04
+Last updated: 2026-12-14
 Status: No-charge TableCards production preview deployed
 
 This runbook covers the no-charge preview in development and production.
@@ -22,6 +22,27 @@ production extension is tracked in the
 [delta review](reviews/261007-pdf-session-and-live-ai-fixes.md) and
 [earlier remediation acceptance](reviews/261006-tablecards-remediation-and-development-acceptance.md)
 and older runs below remain historical evidence for their versions.
+
+## December 14 development measurement
+
+Use [development](https://tablecards-dev.tofler.app/) and its private
+[PostHog dashboard](https://eu.posthog.com/project/398853/dashboard/1209423).
+Project 397025 remains for production. See the [web configuration](../workloads/web/README.md#optional-analytics)
+and [Business monitoring](../../../platform/bff/monitoring/README.md).
+The product backend receives only its own `TABLECARDS_MONITORING_SECRET`.
+The Business settings use the existing PDF and failure KPI names.
+
+Run `pnpm test:e2e:tablecards-hosted` for the synthetic hosted suite.
+It blocks analytics for the outage scenario. To explicitly verify dev ingestion
+use `TABLECARDS_VERIFY_DEVELOPMENT_INGEST=1 pnpm exec playwright test --config projects/tablecards/e2e/playwright.config.ts analytics.spec`.
+Check the same visit in the development funnel after processing. Only a visible
+sheet counts as a preview. An export can succeed without it. Browser attribution
+expires after 30 minutes. Use the BFF counters for PDF and payment outcomes.
+
+The dev host always sends `noindex`. Production release checks allow only the
+homepage and two crawler files through. Publish and inspect the production
+sitemap before submitting it to Search Console. Production acquisition starts
+on launch day. Keep paid offers disabled until verified separately.
 
 ## Ownership and surfaces
 

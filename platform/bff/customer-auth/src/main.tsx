@@ -4,6 +4,8 @@ import { parseBillingHandoffFragment } from '@bff/contracts';
 
 import { CustomerAuthApp } from './app';
 import { BillingApp } from './billing';
+import { BillingLink, paymentLinkTransaction } from './billingLink';
+import { isPaddleClientToken } from './paddleCheckout';
 import { BillingMethodReplacement } from './billingMethodReplacement';
 import { BillingRecovery } from './billingRecovery';
 import { CheckoutApp } from './checkout';
@@ -41,16 +43,25 @@ function renderApplication() {
       />
     );
   }
+  if (pathname === '/billing' && !__BFF_PADDLE_MODE__) {
+    window.history.replaceState(null, '', pathname);
+  }
   if (__BFF_PADDLE_MODE__ && pathname === '/billing') {
     const handoff = parseBillingHandoffFragment(hash);
+    const transactionId = paymentLinkTransaction(window.location.search, hash);
+    const clientToken = import.meta.env.VITE_PADDLE_CLIENT_TOKEN ?? '';
     // Drop the capability and any untrusted _ptxn query before a provider script
     // can load. A refresh starts from the signed-in Business account again.
     window.history.replaceState(null, '', pathname);
+    if (transactionId && isPaddleClientToken(__BFF_PADDLE_MODE__, clientToken))
+      return (
+        <BillingLink bffSiteUrl={bffSiteUrl} transactionId={transactionId} />
+      );
     return (
       <BillingApp
         bffSiteUrl={bffSiteUrl}
         handoff={handoff}
-        clientToken={import.meta.env.VITE_PADDLE_CLIENT_TOKEN ?? ''}
+        clientToken={clientToken}
         paddleMode={__BFF_PADDLE_MODE__}
       />
     );

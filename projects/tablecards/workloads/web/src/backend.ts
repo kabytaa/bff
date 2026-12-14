@@ -283,6 +283,11 @@ const stopSubscriptionRenewalRef = makeFunctionReference<
   { accessToken: string } & StopRenewalConsent,
   SubscriptionStopRenewalResponse
 >('subscriptionChanges:stopRenewal');
+const resumePaymentLinkRef = makeFunctionReference<
+  'action',
+  { accessToken: string; reference: string },
+  { checkoutUrl: string }
+>('subscriptionChanges:resumePaymentLink');
 const paymentMethodReplacementRef = makeFunctionReference<
   'action',
   { accessToken: string },
@@ -492,6 +497,7 @@ export interface TableCardsBackend {
       consent: StopRenewalConsent,
     ): Promise<SubscriptionStopRenewalResponse>;
   };
+  resumePaymentLink?(reference: string): Promise<{ checkoutUrl: string }>;
   startPaymentMethodReplacement?(): Promise<{ checkoutUrl: string }>;
   beginPurchase(input: PurchaseRequest): Promise<{ checkoutUrl: string }>;
   requestExport(
@@ -870,6 +876,24 @@ export function createTableCardsBackend(
           accessToken: await requireToken(auth),
         });
       },
+    },
+    async resumePaymentLink(reference) {
+      subscribe();
+      const generation = scopeGeneration;
+      const accessToken = await requireToken(auth);
+      const checkScope = () => {
+        if (disposed || generation !== scopeGeneration || scope() === null)
+          throw new Error(
+            'Select your original workspace to review this payment.',
+          );
+      };
+      checkScope();
+      const result = await convex.action(resumePaymentLinkRef, {
+        accessToken,
+        reference,
+      });
+      checkScope();
+      return result;
     },
     async startPaymentMethodReplacement() {
       return await convex.action(paymentMethodReplacementRef, {

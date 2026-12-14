@@ -1,5 +1,6 @@
 import { type BffAccountSelector, useBffAuth } from '@tofler/bff-auth/react';
 import { useEffect, useId, useRef, useState, type ComponentProps } from 'react';
+import { track, endVisit } from './analytics';
 import { safeProductMessage } from './product-error';
 
 export const ACCOUNT_CHANGE_EVENT = 'tablecards:before-account-change';
@@ -89,6 +90,7 @@ export function AccountNavigation({
       const endedAuthenticatedSession = previous.current !== null;
       previous.current = null;
       if (!endedAuthenticatedSession) return;
+      endVisit();
       try {
         const keys = Object.keys(sessionStorage).filter((key) =>
           key.startsWith('tablecards:protected-draft:'),
@@ -102,6 +104,8 @@ export function AccountNavigation({
     if (state.status !== 'authenticated') return;
     const changed =
       previous.current !== null && previous.current !== state.accountId;
+    if (changed) endVisit();
+    else if (previous.current === null) track('sign_in_returned');
     previous.current = state.accountId;
     if (changed && /^\/(?:projects|designs|settings)(?:\/|$)/u.test(pathname()))
       navigate('/projects');

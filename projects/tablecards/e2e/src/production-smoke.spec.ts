@@ -1,5 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import {
+  OFFER_CATALOG,
+  PUBLIC_OFFER_AVAILABILITY,
+} from '@tablecards/core/catalog';
+import {
   MIXED_EXAMPLE_NAMES,
   expectExampleNameLayout,
 } from './support/name-layout';
@@ -113,18 +117,50 @@ test('site icons load as real images from landing and creator deep links', async
   }
 });
 
+test('the search landing page points to itself only until Create opens', async ({
+  page,
+}) => {
+  await page.goto('/?utm_source=organic');
+  await expect(page).toHaveTitle(/Printable Wedding Place Cards/u);
+  const canonical = page.locator('head link[rel="canonical"]');
+  await expect(canonical).toHaveAttribute(
+    'href',
+    'https://tablecards.tofler.app/',
+  );
+  await expect(
+    page.getByRole('table', { name: 'Example spreadsheet row' }),
+  ).toBeVisible();
+  const create = page.getByRole('link', {
+    name: 'Create free — up to 25 cards',
+  });
+  await expect(create).toHaveAttribute('href', '/create');
+  await expectContained(page);
+  await expect(
+    page.getByRole('banner').getByRole('link', { name: 'Log in', exact: true }),
+  ).toBeVisible();
+  await create.click();
+  await expect(page).toHaveURL('/create');
+  await expect(canonical).toHaveCount(0);
+});
+
 test('public pricing, creator, long names and cards-only preview work without dev controls', async ({
   page,
 }, info) => {
   await page.goto('/');
   await expect(
-    page.getByRole('heading', { name: /Place cards that print/u }),
+    page.getByRole('heading', { name: /Printable wedding place cards/u }),
   ).toBeVisible();
-  for (const price of ['$0', '$5', '$9', '$19'])
-    await expect(page.getByText(price, { exact: true })).toBeVisible();
-  await expect(
-    page.getByText('These are preview prices. Live payments are not open yet.'),
-  ).toBeVisible();
+  for (const offer of Object.values(OFFER_CATALOG)) {
+    const card = page.getByRole('article').filter({
+      has: page.getByRole('heading', { name: offer.name, exact: true }),
+    });
+    await expect(
+      card.getByText('$' + offer.priceUsd, { exact: true }),
+    ).toBeVisible();
+    await expect(card.getByText('Currently unavailable')).toHaveCount(
+      PUBLIC_OFFER_AVAILABILITY[offer.id] ? 0 : 1,
+    );
+  }
   await expect(page.getByText(/designated test users/u)).toHaveCount(0);
   await expectContained(page);
   expect(

@@ -27,8 +27,10 @@ import type * as lib_productRights from '../lib/productRights.js';
 import type * as lib_publicIds from '../lib/publicIds.js';
 import type * as lib_validateArtwork from '../lib/validateArtwork.js';
 import type * as operationEvents from '../operationEvents.js';
+import type * as paymentUsage from '../paymentUsage.js';
 import type * as productAccess from '../productAccess.js';
 import type * as projects from '../projects.js';
+import type * as subscriptionChanges from '../subscriptionChanges.js';
 
 import type {
   ApiFromModules,
@@ -56,8 +58,10 @@ declare const fullApi: ApiFromModules<{
   'lib/publicIds': typeof lib_publicIds;
   'lib/validateArtwork': typeof lib_validateArtwork;
   operationEvents: typeof operationEvents;
+  paymentUsage: typeof paymentUsage;
   productAccess: typeof productAccess;
   projects: typeof projects;
+  subscriptionChanges: typeof subscriptionChanges;
 }>;
 
 /**

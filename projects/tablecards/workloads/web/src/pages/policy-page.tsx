@@ -1,3 +1,4 @@
+import { AnalyticsChoice } from '../analytics-choice';
 import { Link } from 'react-router-dom';
 
 type PolicyKind = 'privacy' | 'terms';
@@ -16,7 +17,7 @@ export function PolicyPage({ kind }: { readonly kind: PolicyKind }) {
     >
       <p className="eyebrow">TableCards</p>
       <h1 id="policy-title">{title}</h1>
-      <p>Updated December 5, 2026.</p>
+      <p>Updated December {kind === 'privacy' ? 14 : 5}, 2026.</p>
       <p>
         KooMasha Solutions operates TableCards under its Tofler Studio brand.
         Read the{' '}
@@ -29,6 +30,24 @@ export function PolicyPage({ kind }: { readonly kind: PolicyKind }) {
       </p>
       {kind === 'privacy' ? (
         <>
+          <h2>Optional analytics</h2>
+          <p>
+            If you allow analytics, we use PostHog in the EU to learn where
+            people get stuck, from their first visit through preview, sign-in,
+            export and checkout. Events include a general traffic source and
+            screen size category, import method, card count range, design
+            category, selected offer and broad error categories. PostHog
+            receives connection information such as your IP address when your
+            browser sends an event.
+          </p>
+          <p>
+            We exclude guest names, file contents, account details and payment
+            information. We do not record your screen. Your browser remembers
+            your choice. A random visit ID in this tab expires after 30 minutes.
+            Turning analytics off stops future collection and clears the visit.
+            All features work either way.
+          </p>
+          <AnalyticsChoice settings />
           <h2>What the app stores</h2>
           <p>
             Signing in uses the shared Tofler authentication service. It stores

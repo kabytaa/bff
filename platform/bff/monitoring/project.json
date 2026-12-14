@@ -1,0 +1,34 @@
+{
+  "name": "bff-monitoring",
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "platform/bff/monitoring/src",
+  "projectType": "application",
+  "tags": ["scope:bff", "type:app"],
+  "targets": {
+    "build": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "wrangler deploy --dry-run --config platform/bff/monitoring/wrangler.jsonc --outdir ../../../dist/platform/bff/monitoring"
+      },
+      "outputs": ["{workspaceRoot}/dist/platform/bff/monitoring"]
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tsc -p platform/bff/monitoring/tsconfig.json --noEmit"
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "node --test platform/bff/monitoring/heartbeat.test.mjs && vitest run --config platform/bff/monitoring/vitest.config.ts"
+      }
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "eslint platform/bff/monitoring --max-warnings 0"
+      }
+    }
+  }
+}
