@@ -89,8 +89,12 @@ test('review regression: fresh Free access grants one lifetime AI batch without 
 });
 
 async function step(page: Page, name: 'Design' | 'Guests' | 'Review') {
+  if (!test.info().project.use.isMobile) return;
+  // The navigation briefly leaves the accessibility tree during import.
+  // Wait for the requested step instead of treating that as a desktop layout.
   const button = page.getByRole('button', { name, exact: true });
-  if (await button.isVisible()) await button.click();
+  await button.click();
+  await expect(button).toHaveAttribute('aria-current', 'step');
 }
 
 test('review regression: Make a copy creates a separate editable project without archiving the original', async ({
@@ -252,9 +256,14 @@ async function importNames(page: Page, text: string) {
   const names = page.getByLabel(/Paste one name per line/u);
   await names.fill(text);
   await expect(names).toHaveValue(text);
-  const next = page.getByRole('button', { name: 'Continue to design' });
-  if (await next.isVisible()) await next.click();
-  else await page.getByRole('button', { name: 'Preview names' }).click();
+  if (test.info().project.use.isMobile) {
+    await page.getByRole('button', { name: 'Continue to design' }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Choose the look' }),
+    ).toBeVisible();
+  } else {
+    await page.getByRole('button', { name: 'Preview names' }).click();
+  }
 }
 
 async function expectInlineAction(page: Page, action: Locator, card: Locator) {
