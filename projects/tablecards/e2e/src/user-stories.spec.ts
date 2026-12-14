@@ -203,9 +203,16 @@ test.describe('Free and Event Pass project promises', () => {
     );
     await page.getByLabel(/Paste one name per line/u).fill(tooMany.join('\n'));
     const preview = page.getByRole('button', { name: 'Preview names' });
-    if (await preview.isVisible()) await preview.click();
-    else await page.getByRole('button', { name: 'Continue to design' }).click();
-    await openCreatorReview(page);
+    if (await preview.isVisible()) {
+      await preview.click();
+      await openCreatorReview(page);
+    } else {
+      await page.getByRole('button', { name: 'Continue to design' }).click();
+      await expect(
+        page.getByRole('heading', { name: 'Choose the look' }),
+      ).toBeVisible();
+      await page.getByRole('button', { name: 'Review and export' }).click();
+    }
     await page.getByRole('button', { name: 'Save project' }).click();
     await expect(
       page.getByText(/does not support that many cards/u),

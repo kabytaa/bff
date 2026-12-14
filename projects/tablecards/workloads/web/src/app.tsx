@@ -2292,7 +2292,6 @@ export function Creator({
           <SheetPreview
             previewConfirmed={!fileTable && pastedText === validatedText}
             showSummary={false}
-            previewConfirmed={!fileTable && pastedText === validatedText}
             guests={currentInput}
             title={title.trim() || 'Untitled event'}
             designId={designId}
