@@ -21,6 +21,7 @@ import {
 } from '@bff/contracts';
 import { BACKOFFICE_OPERATOR_EMAILS } from '@bff/static-config';
 import { api, internal } from './_generated/api';
+import crons from './crons';
 import {
   readCustomerSigningConfiguration,
   signCustomerContextToken,
@@ -280,6 +281,7 @@ async function fixture(
       | 'transaction.completed'
       | 'transaction.payment_failed'
       | 'transaction.canceled'
+      | 'subscription.created'
       | 'subscription.updated'
       | 'subscription.canceled' = 'transaction.completed',
     objectId = transactionId,
@@ -2563,6 +2565,7 @@ describe('Sandbox checkout and verified funding', () => {
   });
 
   it('applies two contiguous renewals when the later notification arrives first', async () => {
+    vi.useFakeTimers();
     const { t, bind, event, settlement } = await fixture('monthly');
     await bind();
     await t.mutation(
@@ -2573,6 +2576,7 @@ describe('Sandbox checkout and verified funding', () => {
     const secondStart = firstStart + 31 * day;
     const secondEnd = secondStart + 30 * day;
     const received = secondStart + 120_000;
+    vi.setSystemTime(received);
     const first = await event(
       'older-cycle',
       'transaction.completed',
@@ -2606,11 +2610,21 @@ describe('Sandbox checkout and verified funding', () => {
       paymentPublicId: 'payment_renewal_fixture_second',
     };
     await t.mutation(internal.paymentSubscriptions.applyRenewal, later);
+    await t.mutation(internal.paymentSubscriptions.applyRenewal, later);
     const waiting = await t.run(async (ctx) => ctx.db.get(second));
     expect(waiting).toMatchObject({
       state: 'unmatched',
       errorCode: 'renewal_predecessor_unresolved',
+      nextAttemptAt: received + 60_000,
     });
+    const jobs = await t.run((ctx) =>
+      ctx.db.system.query('_scheduled_functions').collect(),
+    );
+    expect(
+      jobs.filter((job) => job.name === 'paymentReconciliation:run'),
+    ).toMatchObject([
+      { args: [{ eventId: second }], scheduledTime: received + 60_000 },
+    ]);
     await t.mutation(internal.paymentSubscriptions.applyRenewal, {
       ...common,
       eventId: first,
@@ -2625,6 +2639,8 @@ describe('Sandbox checkout and verified funding', () => {
       now: received + 60_000,
       observedRevision: 2,
     });
+    await vi.advanceTimersByTimeAsync(60_000);
+    await t.finishInProgressScheduledFunctions();
     const state = await t.run(async (ctx) => ({
       subscription: await ctx.db.query('accountSubscriptions').first(),
       payments: await ctx.db.query('accountPayments').collect(),
@@ -2889,9 +2905,57 @@ describe('Sandbox checkout and verified funding', () => {
     },
   );
 
-  it.each([false, true])(
-    'settles only after signed webhook and exact provider readback (promotion=%s)',
-    async (appliedPromotion) => {
+  it('runs only one hourly payment sweep when there is no work', async () => {
+    const sweeps = Object.values(crons.crons).filter(
+      (job) => job.name === 'paymentReconciliation:retry',
+    );
+    expect(sweeps.map((job) => job.schedule)).toEqual([
+      { type: 'interval', hours: 1 },
+    ]);
+    const { t, remote } = await emailLinkFixture();
+    await t.action(internal.paymentReconciliation.retry, {});
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+    expect(remote).not.toHaveBeenCalled();
+  });
+
+  it('recovers missed receipts and stops retrying unmatched events after 30 minutes', async () => {
+    const { t, event, remote } = await emailLinkFixture();
+    const received = Date.now() - 29 * 60_000;
+    const unmatched = await event(
+      'unknown',
+      'subscription.updated',
+      'sub_unknown',
+      received,
+    );
+    const other = await event('created', 'subscription.created', 'sub_other');
+    await t.action(internal.paymentReconciliation.retry, {});
+    await vi.advanceTimersByTimeAsync(0);
+    await t.finishInProgressScheduledFunctions();
+    expect(await t.run((ctx) => ctx.db.get(other))).toMatchObject({
+      state: 'processed',
+    });
+    expect(await t.run((ctx) => ctx.db.get(unmatched))).toMatchObject({
+      state: 'unmatched',
+      nextAttemptAt: Date.now() + 60_000,
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+    await t.finishInProgressScheduledFunctions();
+    const final = await t.run((ctx) => ctx.db.get(unmatched));
+    expect(final?.state).toBe('review');
+    expect(final?.nextAttemptAt).toBeUndefined();
+    expect(
+      await t.query(internal.paymentEvents.ready, { now: Date.now() + day }),
+    ).toEqual([]);
+    expect(remote).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [false, false],
+    [true, false],
+    [false, true],
+  ])(
+    'settles only after signed webhook and exact provider readback (promotion=%s, outage=%s)',
+    async (appliedPromotion, outage) => {
       vi.useFakeTimers();
       vi.setSystemTime(now + 31_000);
       const { t, bind, operator, quote, acceptance } = await fixture();
@@ -2998,12 +3062,35 @@ describe('Sandbox checkout and verified funding', () => {
       expect(fetcher).not.toHaveBeenCalled();
       const deliver = (payload: typeof eventPayload) =>
         deliverPaddleFixture(t, payload, secret);
-      expect((await deliver(eventPayload)).status).toBe(204);
-      await t.finishAllScheduledFunctions(() => vi.runAllTimers());
       const replay = {
         ...eventPayload,
         notification_id: `ntf_${'r'.repeat(26)}`,
       };
+      if (outage)
+        fetcher.mockResolvedValueOnce(new Response(null, { status: 503 }));
+      expect((await deliver(eventPayload)).status).toBe(204);
+      await vi.advanceTimersByTimeAsync(0);
+      await t.finishInProgressScheduledFunctions();
+      if (outage) {
+        expect(fetcher).toHaveBeenCalledTimes(1);
+        const receipt = await t.run((ctx) =>
+          ctx.db.query('paymentProviderEvents').unique(),
+        );
+        expect(receipt).toMatchObject({
+          errorCode: 'provider_unavailable',
+          nextAttemptAt: Date.now() + 60_000,
+        });
+        expect((await deliver(replay)).status).toBe(204);
+        await vi.advanceTimersByTimeAsync(59_999);
+        await t.finishInProgressScheduledFunctions();
+        expect(fetcher).toHaveBeenCalledTimes(1);
+        expect(
+          await t.run((ctx) => ctx.db.query('accountPayments').first()),
+        ).toBeNull();
+        await vi.advanceTimersByTimeAsync(1);
+        await t.finishInProgressScheduledFunctions();
+      }
+      expect(fetcher).toHaveBeenCalledTimes(outage ? 2 : 1);
       expect((await deliver(replay)).status).toBe(204);
       for (const changed of [
         { ...replay, event_type: 'transaction.canceled' },
@@ -3018,7 +3105,8 @@ describe('Sandbox checkout and verified funding', () => {
         receipt: await ctx.db.query('paymentProviderEvents').unique(),
         redemption: await ctx.db.query('accountDiscountRedemptions').first(),
       }));
-      expect(fetcher).toHaveBeenCalledExactlyOnceWith(
+      expect(fetcher).toHaveBeenCalledTimes(outage ? 2 : 1);
+      expect(fetcher).toHaveBeenLastCalledWith(
         `https://sandbox-api.paddle.com/transactions/${transactionId}`,
         expect.objectContaining({ method: 'GET', redirect: 'error' }),
       );

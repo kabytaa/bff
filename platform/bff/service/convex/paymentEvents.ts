@@ -1,4 +1,5 @@
 import { v } from 'convex/values';
+import { internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
 import {
   internalMutation,
@@ -124,6 +125,23 @@ function isPending(event: Doc<'paymentProviderEvents'>) {
   );
 }
 
+// Schedule in the same mutation that records nextAttemptAt. A competing
+// delivery or the hourly sweep may already have scheduled this attempt.
+export async function schedulePaymentEventRetry(
+  ctx: MutationCtx,
+  event: Doc<'paymentProviderEvents'>,
+  now: number,
+): Promise<number | undefined> {
+  if (event.nextAttemptAt !== undefined && event.nextAttemptAt > now)
+    return event.nextAttemptAt;
+  if (now - event.receivedAt >= 30 * 60_000) return undefined;
+  const nextAttemptAt = now + 60_000;
+  await ctx.scheduler.runAt(nextAttemptAt, internal.paymentReconciliation.run, {
+    eventId: event._id,
+  });
+  return nextAttemptAt;
+}
+
 export const ready = internalQuery({
   args: { now: v.number() },
   handler: async (ctx, { now }) => {
@@ -164,6 +182,7 @@ export const load = internalQuery({
     if (
       !event ||
       !isPending(event) ||
+      (event.nextAttemptAt !== undefined && event.nextAttemptAt > Date.now()) ||
       !samePaymentProvider(event.provider, activePaymentConnection())
     )
       return null;
@@ -205,16 +224,19 @@ export const noteStatus = internalMutation({
     }
     const retryable =
       result === 'provider_unavailable' || result === 'unmatched';
-    const retry = retryable && now - event.receivedAt < 30 * 60 * 1000;
+    const nextAttemptAt = retryable
+      ? await schedulePaymentEventRetry(ctx, event, now)
+      : undefined;
     await ctx.db.patch(event._id, {
-      state: retry
-        ? result === 'unmatched'
-          ? 'unmatched'
-          : 'received'
-        : retryable || result === 'provider_evidence_invalid'
-          ? 'review'
-          : 'processed',
-      nextAttemptAt: retry ? now + 60_000 : undefined,
+      state:
+        nextAttemptAt !== undefined
+          ? result === 'unmatched'
+            ? 'unmatched'
+            : 'received'
+          : retryable || result === 'provider_evidence_invalid'
+            ? 'review'
+            : 'processed',
+      nextAttemptAt,
       updatedAt: now,
       orderId: order?._id,
       errorCode:

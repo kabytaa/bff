@@ -4,9 +4,10 @@ import { internal } from './_generated/api';
 
 const crons = cronJobs();
 
+// Each pending event schedules its own retry. Only sweep for missed work.
 crons.interval(
   'reconcile verified Sandbox payment events',
-  { minutes: 1 },
+  { hours: 1 },
   internal.paymentReconciliation.retry,
   {},
 );

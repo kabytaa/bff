@@ -2,9 +2,9 @@
 
 > **Status** — In progress. Development and PR authorized. Production and paid cutover remain separate.
 > **Created** — 2026-12-14
-> **Last updated** — 2026-12-14
+> **Last updated** — 2026-12-15
 > **Repository baseline** — Remote main `7952635`, released code `3728667`. Local checkout `fc9f995` contains earlier work. Use the reviewed main baseline for implementation and preserve local changes.
-> **Direction** — Andrew requested this narrow launch plan on December 14. It draws on the [Monitoring and Business Development brainstorm](../brainstorms/261206-monitoring-marketing.md) and his December 12–13 *BFF Product and AI Plan*, sections 01–03. The broader agent workspace remains exploratory.
+> **Direction** — Andrew requested this narrow launch plan on December 14. It draws on the [Monitoring and Business Development brainstorm](../brainstorms/261206-monitoring-marketing.md) and his December 12–13 _BFF Product and AI Plan_, sections 01–03. The broader agent workspace remains exploratory.
 
 ## The launch decision
 
@@ -12,14 +12,14 @@ A US event planner should be able to find TableCards, preview a guest list and g
 
 **Recommendation** — Prepare search, measurement and alerts together while completing Paddle setup in parallel. Let Google index the public TableCards homepage once monitoring and measurement work. This changes search visibility only. Pricing, plan limits, sign-in and project permissions stay the same. Enable paid offers once their separate checks pass.
 
-| What Codex will deliver | What success looks like |
-| --- | --- |
-| Make the public homepage discoverable | Google can fetch its real content and follow the Create link. Private and development routes stay excluded. |
+| What Codex will deliver                   | What success looks like                                                                                             |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Make the public homepage discoverable     | Google can fetch its real content and follow the Create link. Private and development routes stay excluded.         |
 | Connect PostHog and existing BFF outcomes | We can locate drop-off from landing through preview, sign-in and export. Paid success comes from verified payments. |
-| Configure monitoring and Telegram | Andrew gets one daily summary, distinct failures and recovery notices without customer content. |
-| Give Bob a daily update | Bob can see results, missing data and the last experiment without access to customer records. |
-| Connect Paddle Live | A verified payment grants the right access once. The website and Studio agree on which offers are available. |
-| Release and learn | Check the real customer flow on phone and desktop. Pick the next fix from actual results. |
+| Configure monitoring and Telegram         | Andrew gets one daily summary, distinct failures and recovery notices without customer content.                     |
+| Give Bob a daily update                   | Bob can see results, missing data and the last experiment without access to customer records.                       |
+| Connect Paddle Live                       | A verified payment grants the right access once. The website and Studio agree on which offers are available.        |
+| Release and learn                         | Check the real customer flow on phone and desktop. Pick the next fix from actual results.                           |
 
 ### Andrew's shortest list
 
@@ -75,13 +75,13 @@ Tasks 1–4 can proceed alongside 5. If the Paddle domain or credentials are pen
 
 Reuse the daily report. Save a dated, machine-readable summary for each Business in its private workspace. Andrew gets the combined Telegram report. Bob reads only the authorized Business summary and brief, then updates a short experiment journal. Keep the existing backoffice for investigation. No new customer screen or agent platform.
 
-| Bob needs | What to provide |
-| --- | --- |
-| Goal and current offer | US organic discovery through a first useful PDF. Include release, changes since the last run, actual offer availability and the start of customer measurement. Exclude prior testing. |
-| Search demand | Search Console impressions, clicks and relevant queries for the latest complete period. Label delayed data and compare equivalent periods. |
-| Customer journey | Consented PostHog visits, import results, previews, sign-in returns and export steps. Show the separate checkout path. Report counts and comparable samples. |
-| Outcomes and errors | BFF registrations, distinct first exporters, total exports, confirmed purchases, access failures and grouped service or support issues. Show source health and last successful refresh. |
-| What was tried | A dated journal with a stable run ID, observation, hypothesis, action, result and next review. Preserve previous experiments. |
+| Bob needs              | What to provide                                                                                                                                                                         |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Goal and current offer | US organic discovery through a first useful PDF. Include release, changes since the last run, actual offer availability and the start of customer measurement. Exclude prior testing.   |
+| Search demand          | Search Console impressions, clicks and relevant queries for the latest complete period. Label delayed data and compare equivalent periods.                                              |
+| Customer journey       | Consented PostHog visits, import results, previews, sign-in returns and export steps. Show the separate checkout path. Report counts and comparable samples.                            |
+| Outcomes and errors    | BFF registrations, distinct first exporters, total exports, confirmed purchases, access failures and grouped service or support issues. Show source health and last successful refresh. |
+| What was tried         | A dated journal with a stable run ID, observation, hypothesis, action, result and next review. Preserve previous experiments.                                                           |
 
 **Example** — If visits stay steady but imports fail on phones, Bob should flag the mobile import step with evidence. If reporting failed, flag the gap first. An unavailable offer, a delayed source and zero purchases are different states. Avoid recommendations from a handful of test visits.
 
@@ -89,7 +89,7 @@ Reuse the daily report. Save a dated, machine-readable summary for each Business
 
 **Subscription check** — The December 14 review found no reason to upgrade for the pilot. [PostHog](https://eu.posthog.com/project/397025) had all one million included monthly analytics events available and a zero-dollar analytics spending limit. Keep the [existing plan](https://posthog.com/pricing). Use explicit events and daily aggregates. [Convex log streaming](https://docs.convex.dev/production/integrations/log-streams/) would require a paid tier and is unnecessary here.
 
-Check [shared Convex capacity](https://dashboard.convex.dev/t/andrew-tofler/settings/usage) before opening traffic. Development and production share the allowance. Exclude development from demand forecasts. Reassess [Starter](https://www.convex.dev/pricing) only if remaining capacity and measured usage indicate a likely shortfall. No payment polling change is proposed. Confirm [Worker](https://developers.cloudflare.com/workers/platform/pricing/) and [KV](https://developers.cloudflare.com/kv/platform/pricing/) quotas before enabling the monitor. Cloudflare billing access was unavailable.
+Check [shared Convex capacity](https://dashboard.convex.dev/t/andrew-tofler/settings/usage) before opening traffic. Development and production share the allowance. Exclude development from demand forecasts. Reassess [Starter](https://www.convex.dev/pricing) only if remaining capacity and measured usage indicate a likely shortfall. Confirm [Worker](https://developers.cloudflare.com/workers/platform/pricing/) and [KV](https://developers.cloudflare.com/kv/platform/pricing/) quotas before enabling the monitor. Cloudflare billing access was unavailable.
 
 ### 5. CONFIGURE Paddle Live in parallel
 
@@ -119,13 +119,13 @@ pnpm check
 
 Review the [Search Console performance report](https://support.google.com/webmasters/answer/7576553?hl=en) weekly alongside the measured product steps. Use the US filter and separate branded searches. Keep unknown sources visible. Never merge unrelated counts into a user-level conversion rate.
 
-| Observed evidence | Next investigation |
-| --- | --- |
-| No impressions | Check crawling and indexing first, then whether the page answers the query. |
-| Relevant impressions, few clicks | Improve the title and description around the printable result. |
-| Visits, few previews | Check the example and import flow on mobile. |
-| Preview success, few exports | Check sign-in return, restored drafts, limits and PDF failures. |
-| Checkout starts, no confirmed payments | Check provider status and access delivery before changing the offer. |
+| Observed evidence                      | Next investigation                                                          |
+| -------------------------------------- | --------------------------------------------------------------------------- |
+| No impressions                         | Check crawling and indexing first, then whether the page answers the query. |
+| Relevant impressions, few clicks       | Improve the title and description around the printable result.              |
+| Visits, few previews                   | Check the example and import flow on mobile.                                |
+| Preview success, few exports           | Check sign-in return, restored drafts, limits and PDF failures.             |
+| Checkout starts, no confirmed payments | Check provider status and access delivery before changing the offer.        |
 
 Use the most frequent evidenced obstacle to choose one improvement, then check whether the next visitors succeed. Low volume means uncertainty. Save content ideas for questions people actually ask. Search ranking, a specific number of buyers and an automated lead system are not release gates.
 
@@ -149,10 +149,17 @@ No further product decision is needed to prepare search and measurement. The mon
 - The [scheduled monitor](../../platform/bff/monitoring/README.md) runs every five minutes and writes private captures in development. A burst of 106 background jobs without a failed delivery exceeded the initial 100-job check. The revised check handles 400 and flags incomplete evidence beyond that. The scoped report export and journal are ready for a private reader.
 - Telegram receipt, independent heartbeat credentials, automated PostHog read access and an external Bob session remain unverified. Keep links and missing data explicit until these are connected. Exclude synthetic test traffic from launch decisions.
 
+## Convex usage follow-up — December 15
+
+Verified payment notifications still trigger immediate processing. When a provider lookup is unavailable or a matching record is missing, the same mutation that records the next attempt schedules it for one minute later. This includes renewals awaiting an earlier period. The existing 30-minute review cutoff remains. Retries look up payment evidence and never initiate a charge.
+
+An hourly sweep recovers missed work, up to ten due events per pending state. At the observed development read size of about 15.7 kB per idle sweep, 24 instead of 1,440 daily sweeps would use about 11 MB instead of 680 MB over 30 days. This estimate excludes active processing and other jobs. All 315 BFF integration tests and a local Convex deployment passed. Hosted regression remains paused while the shared allowance is exhausted.
+
 ## Document history
 
-| Date | State | Change |
-| --- | --- | --- |
-| 2026-12-14 | Draft | Andrew selected SEO-first acquisition, no paid marketing, minimal monitoring and PostHog, and confirmed the previous print checks. Codex owns available setup and verification. |
-| 2026-12-14 | Reviewed | Added the daily handoff for Bob and checked subscription needs. Andrew confirmed that prelaunch tests should be excluded from launch demand estimates. |
+| Date       | State       | Change                                                                                                                                                                                                                 |
+| ---------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-14 | Draft       | Andrew selected SEO-first acquisition, no paid marketing, minimal monitoring and PostHog, and confirmed the previous print checks. Codex owns available setup and verification.                                        |
+| 2026-12-14 | Reviewed    | Added the daily handoff for Bob and checked subscription needs. Andrew confirmed that prelaunch tests should be excluded from launch demand estimates.                                                                 |
 | 2026-12-14 | Development | Andrew authorized implementation and dev rollout. Reserve PostHog 397025 for production and use new EU project 398853 for synthetic development traffic. Deploy the search rules to development with indexing blocked. |
+| 2026-12-15 | Development | Andrew approved per-event payment retries and an hourly recovery sweep to reduce idle Convex reads.                                                                                                                    |

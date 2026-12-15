@@ -210,6 +210,7 @@ async function fixture(options: { support?: boolean } = {}) {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -345,6 +346,7 @@ describe('provider adjustment support cases', () => {
   });
 
   it('does not open a case or update evidence for an adjustment on another customer', async () => {
+    vi.useFakeTimers();
     const { t, ids } = await fixture({ support: true });
     const eventId = await sendAdjustment(t)({
       ...approved,
