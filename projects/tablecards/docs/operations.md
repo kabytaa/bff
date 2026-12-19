@@ -1,13 +1,51 @@
 # TableCards operations
 
 Created: 2026-09-27
-Last updated: 2026-12-14
-Status: No-charge TableCards production preview deployed
+Last updated: 2026-12-19
+Status: Free launch live. Paid checkout disabled.
 
-This runbook covers the no-charge preview in development and production.
-Andrew authorized production setup, merge, deployment and verification on
-2026-10-07. Real Cloudflare generation is authorized with separate capped usage
-in each deployment. Real payment and customer launch remain later stages.
+## December 19 Free launch
+
+[PR #10](https://github.com/kabytaa/bff/pull/10) merged at `afa3599`.
+[Production CI and smoke](https://github.com/kabytaa/bff/actions/runs/50484294629)
+passed. The [homepage](https://tablecards.tofler.app/) can be indexed. Only it is
+listed in the [sitemap](https://tablecards.tofler.app/sitemap.xml). Verify
+ownership in the TableCards-only Google property before submitting that URL.
+The development site and private routes retain their exclusions.
+
+The signed-out production journey passed on desktop Chromium and mobile
+WebKit with the sample list, Garden Sage, complete preview and PDF review.
+Declining analytics produced no capture. A separate opt-in check reached
+PostHog and both browser visits were queryable in the
+[production project](https://eu.posthog.com/project/397025/dashboard/1228111).
+Revocation stopped further requests. Exclude the December 19 synthetic
+landing visits around 12:09 and 12:11 UTC from customer analysis.
+This check stopped before real sign-in, export and payment.
+
+The [monitor follow-up](https://github.com/kabytaa/bff/actions/runs/50485838599)
+passed production CI and smoke at `d903ecc` after the Professional upgrade. The separate
+[Worker](../../../platform/bff/monitoring/README.md) runs every five minutes.
+Development uses uptime-only checks. At 12:20 UTC the production Worker
+reported no missing service sources or incidents and saved the December 18
+snapshot in private KV with the production dashboard link. The operator
+workspace holds a scoped copy and journal marked prelaunch. An independent
+[heartbeat check](https://github.com/kabytaa/bff/actions/runs/50486612271)
+passed after the switch. Its Cloudflare credential has account-level KV read access. Only the
+two monitoring namespaces existed at setup. Revisit access before adding any
+unrelated namespace. Keep daily reports private and share only scoped
+aggregates with Bob. The first launch day has partial coverage.
+
+[PostHog Logs](https://eu.posthog.com/project/397025/logs) received
+`scheduler_stats` and `concurrency_stats` from `tablecards-production` and
+`bff-production`. Keep this [Convex stream](https://docs.convex.dev/production/integrations/log-streams/)
+allowlist. Do not forward request bodies, raw exceptions, console output or
+identities. Use the dashboard for consented import and checkout failures.
+Use the monitor for repeated backend errors, payment review, support delivery
+and missing sources. Pair the recipient before relying on Telegram. Verify a
+test alert and recovery in isolation. Browser metrics use the dashboard link
+until a project-scoped reader is available.
+
+## Earlier deployments
 
 The December 4 release deployed PR #3's merged candidate after Andrew
 authorized a scoped TableCards production reset. The recorded production

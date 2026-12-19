@@ -1,8 +1,8 @@
 # TableCards MVP Product Specification
 
-Updated: 2026-12-14.
+Updated: 2026-12-19.
 
-Status: Accepted MVP scope; Build 3 no-charge production preview deployed, not a paying-customer launch.
+Status: [Free production release](operations.md#december-19-free-launch) live. Paid checkout remains disabled.
 
 The Build 3 preview, including the 2026-10-08 welcome-credit fix, is recorded in
 its [production release review](reviews/261007-build-3-production-release.md).
@@ -581,7 +581,7 @@ broader initial live-data access beyond the helper's selected sign-in/plan facts
 or change the backoffice's no-product-read boundary.
 MCP is a later possibility, not an MVP dependency.
 
-Operational readiness includes focused product/business events, basic traffic and conversion visibility, billing truth, support visibility, health/error monitoring, a deployment procedure and recovery notes. Dedicated MVP slices must make these capabilities operational before launch rather than leaving them as post-launch polish. Operator work selects Resend for BFF-owned email tickets, private Cloudflare-regenerated screenshot previews, and sparse meaningful save/export/AI/blocked outcomes plus existing BFF facts. The shared workflow, event reporting and private conversion are implemented in development; Resend is still mocked. The broader acquisition/conversion measurement promise remains in Marketing/Launch, not an extra current event platform. Monitoring separately selects technical health/error tools after defining privacy, redaction, costs and actionable thresholds; no monitoring provider is selected. The [approved architecture](../../../docs/architecture/operator-work.md) records implemented fields and ownership; live provider and production acceptance remain unverified.
+Operational readiness includes focused product/business events, basic traffic and conversion visibility, billing truth, support visibility, health/error monitoring, a deployment procedure and recovery notes. Dedicated MVP slices must make these capabilities operational before launch rather than leaving them as post-launch polish. Operator work selects Resend for BFF-owned email tickets, private Cloudflare-regenerated screenshot previews, and sparse meaningful save/export/AI/blocked outcomes plus existing BFF facts. The shared workflow, event reporting and private conversion are implemented in development; Resend is still mocked. The broader acquisition/conversion measurement promise remains in Marketing/Launch, not an extra current event platform. The [December 19 release](operations.md#december-19-free-launch) uses Cloudflare Workers for service checks and PostHog for consented analytics and limited infrastructure statistics. The [approved architecture](../../../docs/architecture/operator-work.md) records implemented fields and ownership; live provider and production acceptance remain unverified.
 
 Canonical analytics should answer a bounded launch funnel: where a visitor came from, whether they signed up, reached first successful preview/export, started checkout, became paid and later needed support. High-volume UI clicks are collected only when they answer a named product question. Analytics must not contain guest names/lists, card contents, credentials, payment details or unnecessary customer profile data.
 
@@ -640,7 +640,7 @@ Every advertised capability must have an understandable workflow, authoritative 
 
 The 2026-09-27 research is desk evidence and a dated price/provider snapshot. It supports the workflow hypothesis, not TableCards willingness to pay, conversion, retention or contribution margin. Automated development runs observe software behavior, not customers. No real-file user pilots or independent paid-buyer results are recorded in the accepted sources used for this reconciliation; AI demand and Studio demand remain unvalidated.
 
-On 2026-12-14 Andrew chose US organic search first. Make the public homepage eligible for search after the production release. Follow consented visits through import, visible preview, sign-in, PDF readiness and download clicks. Compare these with verified server outcomes and investigate one observed obstacle at a time. A ready PDF cannot establish that someone printed it. Andrew closed physical print verification. No paid acquisition or outreach is authorized.
+On 2026-12-14 Andrew chose US organic search first. The December 19 release made the public homepage eligible for search. Follow consented visits through import, visible preview, sign-in, PDF readiness and download clicks. Compare these with verified server outcomes and investigate one observed obstacle at a time. A ready PDF cannot establish that someone printed it. Andrew closed physical print verification. No paid acquisition or outreach is authorized.
 
 The earlier discovery proposal targeted 40 planners or stationers and 10 print shops across two US metros, eight useful conversations and five observed pilots. Preserve its targets of four successful PDFs within ten minutes, three independent buyers and two professional repeat purchases as possible research measures. They do not gate indexing. See the [launch plan](../../../.agent/plans/261214-tablecards-mvp-launch.md).
 

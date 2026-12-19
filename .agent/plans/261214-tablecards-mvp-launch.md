@@ -1,6 +1,6 @@
 # TableCards MVP launch — organic search, usage, alerts and payments
 
-> **Status** — In progress. Andrew authorized the Free production release on December 19. Paid cutover remains separate.
+> **Status** — In progress. The Free release went live on December 19. Paid cutover remains separate.
 > **Created** — 2026-12-14
 > **Last updated** — 2026-12-19
 > **Repository baseline** — Remote main `7952635`, released code `3728667`. Local checkout `fc9f995` contains earlier work. Use the reviewed main baseline for implementation and preserve local changes.
@@ -23,21 +23,21 @@ A US event planner should be able to find TableCards, preview a guest list and g
 
 ### Andrew's shortest list
 
-1. **Search** — Confirm the intended Google owner account for the TableCards-only [Search Console property](https://search.google.com/search-console). Bob added the CNAME and public DNS matches Cloudflare. Ownership remains unverified. Keep Bob’s access scoped to this property. Wait for the release check before submitting the sitemap.
+1. **Search** — Confirm the intended Google owner account for the TableCards-only [Search Console property](https://search.google.com/search-console). Bob added the CNAME and public DNS matches Cloudflare. Ownership remains unverified. Keep Bob’s access scoped to this property. After ownership verification, submit the [production sitemap](https://tablecards.tofler.app/sitemap.xml).
 2. **Paddle** — Have Bob open the existing `auth.tofler.app` submission in [Website Approval](https://vendors.paddle.com/settings/website-approval) and capture the exact feedback. The Live API now reports [a soft decline](https://developer.paddle.com/api-reference/checkout-domains/list-checkout-domains/) at `automated_review`. Correct the specific issue before resubmitting. Complete [payout setup](https://vendors.paddle.com/payouts) privately and approve the [sub-$10 request](#5-configure-paddle-live-in-parallel) before anyone sends it.
 3. **Alerts** — Start the dedicated bot in the private chat using the pairing link. The token is verified. For paid cutover, authorize the controlled real purchase separately. Keep secrets out of chat.
 
-**Closed** — Andrew confirmed on December 14 that the physical print checks were completed repeatedly. No further print work. Keep the existing PostHog and Convex plans for now. Check capacity at launch.
+**Closed** — Andrew confirmed on December 14 that the physical print checks were completed repeatedly. No further print work. Andrew upgraded Convex to Professional and the shared team is back in normal usage status.
 
 ## December 19 launch handoff
 
-[PR #10](https://github.com/kabytaa/bff/pull/10) is a draft. CI passed at `937e41d`. Merging the code runs [production delivery](../../.github/workflows/ci.yml). Use the normal release workflow after validation. Bob reported 1.16 GB used against the shared 1 GB Convex allowance and scheduled a reset check. Use local checks until capacity returns.
+[PR #10](https://github.com/kabytaa/bff/pull/10) merged and the [production release](https://github.com/kabytaa/bff/actions/runs/50484294629) passed. The [operations record](../../projects/tablecards/docs/operations.md#december-19-free-launch) covers the rollout, follow-up and limits of the evidence.
 
 | Area | Verified state and next step |
 | --- | --- |
-| Search | Production still sends `noindex, nofollow` and serves HTML at both crawler URLs. The PR contains the header rules, robots file and one-URL sitemap. After release check the homepage, crawler responses, private routes and development exclusions before requesting indexing. |
-| Analytics | Bob confirmed separate projects with replay off. Codex set the GitHub production **variable** `TABLECARDS_PRODUCTION_POSTHOG_TOKEN` to the verified public token for EU project 397025. Keep 398853 for development. Give Bob fixed aggregates only. |
-| Monitoring | Codex created a separate production KV namespace. Both lanes use uptime-only checks during the quota pause. Follow the [monitor runbook](../../platform/bff/monitoring/README.md) for private production KV, Worker bindings and an isolated alert and recovery. The [heartbeat workflow](../../.github/workflows/monitor-heartbeat.yml) is on the PR. Repository variables `MONITOR_ACCOUNT`, `MONITOR_KV` and secret `MONITOR_KV_READ_TOKEN` are absent. Keep Telegram credentials on the Worker if delivery is enabled. |
+| Search | The homepage is indexable. Private and development routes remain excluded. DNS resolves. Google ownership and submission are unverified. |
+| Analytics | The EU [production dashboard](https://eu.posthog.com/project/397025/dashboard/1228111) uses project 397025. Keep 398853 for development. Exclude synthetic traffic. Give Bob only business-scoped aggregates. |
+| Monitoring | Convex Professional restored capacity. Production uses full checks and private daily storage. [Heartbeat](../../.github/workflows/monitor-heartbeat.yml) passed. Pair the recipient and prove Telegram delivery. The optional analytics reader and independent Bob access are unverified. |
 | Paid checkout | Bob submitted the domain and initially saw In review. The domain now requires action, with no reason in the API. The parent domain remains approved. Live has no active prices, active client token, default payment link or notification destinations. The GitHub production **variable** `VITE_PADDLE_CLIENT_TOKEN` is absent. Leave paid checkout disabled for the Free launch. |
 
 ## December 14 baseline and boundaries
@@ -98,9 +98,9 @@ Reuse the daily report. Save a dated, machine-readable summary for each Business
 
 **Verify once before relying on automation** — Read the summary from a fresh Bob session with its own scoped access. Test a quiet day, a real decline in synthetic data and a disconnected source. Repeat a run without duplicating journal entries. Deny cross-Business access. Keep customer data, admin credentials and raw logs out of the handoff. No spending, outreach or code changes are authorized by this report.
 
-**Subscription check** — The December 14 review found no reason to upgrade for the pilot. [PostHog](https://eu.posthog.com/project/397025) had all one million included monthly analytics events available and a zero-dollar analytics spending limit. Keep the [existing plan](https://posthog.com/pricing). Use explicit events and daily aggregates. [Convex log streaming](https://docs.convex.dev/production/integrations/log-streams/) would require a paid tier and is unnecessary here.
+**Subscription check** — The December 14 review found no reason to upgrade for the pilot. [PostHog](https://eu.posthog.com/project/397025) had all one million included monthly analytics events available and a zero-dollar analytics spending limit. Keep the [existing plan](https://posthog.com/pricing). Use explicit events and daily aggregates. The December 19 upgrade supersedes the earlier decision to defer [Convex log streaming](https://docs.convex.dev/production/integrations/log-streams/). Send only scheduler and concurrency statistics.
 
-Check [shared Convex capacity](https://dashboard.convex.dev/t/andrew-tofler/settings/usage) before opening traffic. Development and production share the allowance. Exclude development from demand forecasts. Reassess [Starter](https://www.convex.dev/pricing) only if remaining capacity and measured usage indicate a likely shortfall. Confirm [Worker](https://developers.cloudflare.com/workers/platform/pricing/) and [KV](https://developers.cloudflare.com/kv/platform/pricing/) quotas before enabling the monitor. Cloudflare billing access was unavailable.
+Check [shared Convex capacity](https://dashboard.convex.dev/t/andrew-tofler/settings/usage) before opening traffic. Development and production share the allowance. Exclude development from demand forecasts. Continue to check the shared allowance before a broad hosted run. Confirm [Worker](https://developers.cloudflare.com/workers/platform/pricing/) and [KV](https://developers.cloudflare.com/kv/platform/pricing/) quotas before enabling the monitor. Cloudflare billing access was unavailable.
 
 ### 5. CONFIGURE Paddle Live in parallel
 
@@ -179,3 +179,4 @@ An hourly sweep recovers missed work, up to ten due events per pending state. At
 | 2026-12-19 | Planning    | Andrew added a request for Paddle to allow payments below $10 USD.                                                                                                                                                     |
 | 2026-12-19 | Handoff | Reconciled Bob’s DNS and domain submissions with the Live API, deployment workflow, hosted headers and missing production configuration. |
 | 2026-12-19 | Release | Andrew authorized production launch. Keep paid checkout disabled and use uptime-only checks on both lanes while the shared Convex allowance is exhausted. |
+| 2026-12-19 | Production | Free launch passed. After Andrew upgraded Convex, enable private daily reports, production business checks and filtered PostHog Logs. Keep development uptime-only. |
