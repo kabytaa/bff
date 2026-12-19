@@ -2,7 +2,7 @@
 
 > **Status** — In progress. Development and PR authorized. Production and paid cutover remain separate.
 > **Created** — 2026-12-14
-> **Last updated** — 2026-12-15
+> **Last updated** — 2026-12-19
 > **Repository baseline** — Remote main `7952635`, released code `3728667`. Local checkout `fc9f995` contains earlier work. Use the reviewed main baseline for implementation and preserve local changes.
 > **Direction** — Andrew requested this narrow launch plan on December 14. It draws on the [Monitoring and Business Development brainstorm](../brainstorms/261206-monitoring-marketing.md) and his December 12–13 _BFF Product and AI Plan_, sections 01–03. The broader agent workspace remains exploratory.
 
@@ -93,6 +93,8 @@ Check [shared Convex capacity](https://dashboard.convex.dev/t/andrew-tofler/sett
 
 ### 5. CONFIGURE Paddle Live in parallel
 
+- [ ] **Ask Paddle to allow live payments below $10 USD** on the shared account. Include the [TableCards offers](../../projects/tablecards/libs/core/src/catalog.ts) of $5 for a one-time Event Pass and $9 per month for Planner Pro, including renewals. Confirm how discounts affect eligibility and record Paddle’s response before enabling affected offers. This can proceed independently of the Free launch.
+
 - Check domain status in Paddle MCP. Prepare the Live price mapping from `projects/tablecards/libs/core/src/catalog.ts` with the existing `paymentSetup.ts:263` offer publisher. Verify amount, currency, interval, tax treatment and enabled revision. Use the existing inline path for supported changes. Do not copy Sandbox identifiers or change terms or prices.
 - Follow the [Live runbook](../../docs/operations/provider-accounts-and-secrets.md#paddle). Verify the scoped backend key and shared service credentials without printing their values. Configure the client token for the customer-auth production build and the Live notification destination at the production BFF Convex origin plus `/v1/billing/webhooks/paddle-live`. Store signing and handoff secrets separately. Check `platform/bff/service/convex/lib/paymentHttp.ts:616–628,713` and `lib/paymentConfiguration.ts:1–44`. Activate the connection last.
 - Resolve a real integration gap before registering the [default payment link](https://developer.paddle.com/build/transactions/default-payment-link/). In `platform/bff/customer-auth/src/main.tsx:37–58`, paid checkout uses `/billing` with a signed handoff. The page drops raw transaction queries and `/checkout` is a simulation. Provide an authenticated re-entry path for Paddle email links. Resolve the matching, authorized transaction server-side before issuing a fresh handoff. Reject expired, replayed and wrong-account requests. Prove normal and email entry in Sandbox before setting the approved Live URL.
@@ -163,3 +165,4 @@ An hourly sweep recovers missed work, up to ten due events per pending state. At
 | 2026-12-14 | Reviewed    | Added the daily handoff for Bob and checked subscription needs. Andrew confirmed that prelaunch tests should be excluded from launch demand estimates.                                                                 |
 | 2026-12-14 | Development | Andrew authorized implementation and dev rollout. Reserve PostHog 397025 for production and use new EU project 398853 for synthetic development traffic. Deploy the search rules to development with indexing blocked. |
 | 2026-12-15 | Development | Andrew approved per-event payment retries and an hourly recovery sweep to reduce idle Convex reads.                                                                                                                    |
+| 2026-12-19 | Planning    | Andrew added a request for Paddle to allow payments below $10 USD.                                                                                                                                                     |
