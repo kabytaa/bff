@@ -140,6 +140,15 @@ async function assertStaticSurface(
     surface === 'business-factory-tablecards',
   );
   const html = await pageResponse.text();
+  if (surface === 'business-factory-customer-auth') {
+    // A successful HTTP status alone can hide a blank sign-in shell.
+    const links = ['#products', '#pricing', 'terms', 'privacy', 'refunds'];
+    if (
+      !html.includes('KooMasha Solutions') ||
+      !links.every((path) => html.includes(`href="https://tofler.app/${path}"`))
+    )
+      throw new Error('Public sign-in and checkout information is missing.');
+  }
   const assetResponse = await successfulResponse(
     fetcher,
     javascriptAsset(html, baseUrl),

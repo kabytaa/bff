@@ -23,6 +23,21 @@ verified billing response identifies the Business. TableCards checkout and
 sign-in use the shared [paper palette](../libs/config/src/tablecards-paper.css).
 The verified order supplies the amounts and terms. Paddle hosts the card form.
 
+## Public entry point
+
+The bare HTTPS origin serves readable Studio information, product and pricing
+links and the shared policies in the initial HTML. Keep it available without
+a session or JavaScript. Only the bare root uses this entry point. Query strings,
+fragments and other routes stay with the sign-in and checkout handlers.
+The host remains excluded from search. The Cloudflare redirect rule for
+`auth.tofler.app` upgrades HTTP to HTTPS while preserving paths and queries.
+
+For domain review, verify the bare URL with and without JavaScript, the
+links to Studio and a malformed sign-in link. A 200 response alone can
+mask a blank page or an expired-request error. Check the existing review
+in [Paddle](https://vendors.paddle.com/settings/website-approval) before
+requesting another review. The domain approval does not activate billing.
+
 ## Local commands
 
 Set `VITE_BFF_SITE_URL` to the exact HTTPS Convex site origin for the intended

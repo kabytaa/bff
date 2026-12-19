@@ -221,3 +221,55 @@ h1 {
     border-radius: 1.25rem;
   }
 }
+
+.studio-entry {
+  --auth-accent: #173c2b;
+}
+
+.studio-entry nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem 1.25rem;
+}
+
+.studio-entry a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--auth-accent);
+  font-weight: 600;
+  text-underline-offset: 0.2em;
+}
+
+.studio-entry .products-link {
+  padding: 0.8rem 1.25rem;
+  border-radius: 999px;
+  background: var(--auth-accent);
+  color: white;
+  text-decoration: none;
+}
+
+.studio-entry .products-link:hover {
+  background: #28573f;
+}
+
+.studio-entry a:focus-visible {
+  outline: 3px solid #995036;
+  outline-offset: 4px;
+}
+
+.studio-entry footer {
+  border-top: 1px solid #d5ded6;
+  margin-top: 1.8rem;
+  padding-top: 1.3rem;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: #526058;
+}
+
+.studio-entry footer p {
+  margin: 0 auto 0.4rem;
+  max-width: 16rem;
+}

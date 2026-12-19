@@ -278,9 +278,16 @@ function routes(): Map<string, RouteResponder> {
     [
       `${config.customerAuthUrl}/`,
       () =>
-        page(
-          'https://accounts.google.com https://*.convex.site',
-          '/assets/customer-auth.js',
+        new Response(
+          readFileSync('platform/bff/customer-auth/index.html', 'utf8').replace(
+            '/src/main.tsx',
+            '/assets/customer-auth.js',
+          ),
+          {
+            headers: staticHeaders(
+              'https://accounts.google.com https://*.convex.site',
+            ),
+          },
         ),
     ],
     [
@@ -362,6 +369,20 @@ describe('production smoke', () => {
     await expect(
       checkProductionOnce({ ...config, tablecards }, createFetcher()),
     ).resolves.toBeUndefined();
+  });
+
+  it('rejects a blank auth homepage even if its script and headers are valid', async () => {
+    const empty = () =>
+      page(
+        'https://accounts.google.com https://*.convex.site',
+        '/assets/customer-auth.js',
+      );
+    const fetcher = createFetcher(
+      new Map([[config.customerAuthUrl + '/', empty]]),
+    );
+    await expect(checkProductionOnce(config, fetcher)).rejects.toThrow(
+      'Public sign-in and checkout information is missing.',
+    );
   });
 
   it.each([

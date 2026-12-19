@@ -70,4 +70,10 @@ function renderApplication() {
   return <CustomerAuthApp bffSiteUrl={bffSiteUrl} />;
 }
 
-createRoot(root).render(<StrictMode>{renderApplication()}</StrictMode>);
+// The bare origin has a public HTML entry point, even without JavaScript.
+// Keep all handoffs (including malformed ones) on their validated paths.
+const { pathname, search, hash } = window.location;
+if (pathname !== '/' || search || hash) {
+  document.title = 'Continue with Tofler';
+  createRoot(root).render(<StrictMode>{renderApplication()}</StrictMode>);
+}
