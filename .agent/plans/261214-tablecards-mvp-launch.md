@@ -24,8 +24,7 @@ A US event planner should be able to find TableCards, preview a guest list and g
 ### Andrew's shortest list
 
 1. **Search** — Confirm the intended Google owner account for the TableCards-only [Search Console property](https://search.google.com/search-console). Bob added the CNAME and public DNS matches Cloudflare. Ownership remains unverified. Keep Bob’s access scoped to this property. After ownership verification, submit the [production sitemap](https://tablecards.tofler.app/sitemap.xml).
-2. **Paddle** — Have Bob open the existing `auth.tofler.app` submission in [Website Approval](https://vendors.paddle.com/settings/website-approval) and capture the exact feedback. The Live API now reports [a soft decline](https://developer.paddle.com/api-reference/checkout-domains/list-checkout-domains/) at `automated_review`. Correct the specific issue before resubmitting. Complete [payout setup](https://vendors.paddle.com/payouts) privately and approve the [sub-$10 request](#5-configure-paddle-live-in-parallel) before anyone sends it.
-3. **Alerts** — Start the dedicated bot in the private chat using the pairing link. The token is verified. For paid cutover, authorize the controlled real purchase separately. Keep secrets out of chat.
+2. **Paddle** — The seller email reported that Paddle could not reach `auth.tofler.app`. The [public entry](https://auth.tofler.app/) passed production checks. Resubmit the existing review through the email or [Website Approval](https://vendors.paddle.com/settings/website-approval). Complete [payout setup](https://vendors.paddle.com/payouts) privately and approve the [sub-$10 request](#5-configure-paddle-live-in-parallel) before anyone sends it. Authorize the controlled real purchase separately before paid cutover.
 
 **Closed** — Andrew confirmed on December 14 that the physical print checks were completed repeatedly. No further print work. Andrew upgraded Convex to Professional and the shared team is back in normal usage status.
 
@@ -37,8 +36,8 @@ A US event planner should be able to find TableCards, preview a guest list and g
 | --- | --- |
 | Search | The homepage is indexable. Private and development routes remain excluded. DNS resolves. Google ownership and submission are unverified. |
 | Analytics | The EU [production dashboard](https://eu.posthog.com/project/397025/dashboard/1228111) uses project 397025. Keep 398853 for development. Exclude synthetic traffic. Give Bob only business-scoped aggregates. |
-| Monitoring | Convex Professional restored capacity. Production uses full checks and private daily storage. [Heartbeat](../../.github/workflows/monitor-heartbeat.yml) passed. Pair the recipient and prove Telegram delivery. The optional analytics reader and independent Bob access are unverified. |
-| Paid checkout | Bob submitted the domain and initially saw In review. The domain now requires action, with no reason in the API. The parent domain remains approved. Live has no active prices, active client token, default payment link or notification destinations. The GitHub production **variable** `VITE_PADDLE_CLIENT_TOKEN` is absent. Leave paid checkout disabled for the Free launch. |
+| Monitoring | Convex Professional restored capacity. Production uses full checks and private daily storage. [Heartbeat](../../.github/workflows/monitor-heartbeat.yml) passed. Telegram accepted the test alert and recovery. The production Worker sent its December 18 baseline to the private group at 12:30 UTC on December 19. The optional analytics reader and independent Bob access are unverified. |
+| Paid checkout | Paddle reports `action_required` for the checkout host. The email identifies a reachability problem. The parent domain remains approved. Live has no active prices, active client token, default payment link or notification destinations. The GitHub production **variable** `VITE_PADDLE_CLIENT_TOKEN` is absent. Leave paid checkout disabled for the Free launch. |
 
 ## December 14 baseline and boundaries
 
@@ -160,7 +159,7 @@ No further product decision is needed to prepare search and measurement. The mon
 - The [development dashboard](https://eu.posthog.com/project/398853/dashboard/1209423) received all nine consented landing-to-download steps in a single visit on both desktop and mobile, plus checkout start and provider handoff events. The hosted tests used synthetic accounts and a development sign-in adapter.
 - A pending Event Pass link reopened the original Paddle Sandbox transaction. A test payment unlocked the project once. Reopening the link after fulfillment could not start a second checkout. Incoming email delivery, automatic renewals and live payments need separate evidence.
 - The [scheduled monitor](../../platform/bff/monitoring/README.md) runs every five minutes and writes private captures in development. A burst of 106 background jobs without a failed delivery exceeded the initial 100-job check. The revised check handles 400 and flags incomplete evidence beyond that. The scoped report export and journal are ready for a private reader.
-- Telegram receipt, independent heartbeat credentials, automated PostHog read access and an external Bob session remain unverified. Keep links and missing data explicit until these are connected. Exclude synthetic test traffic from launch decisions.
+- The December 14 run left Telegram and the heartbeat unverified. See the December 19 launch handoff for production evidence. Automated PostHog read access and an external Bob session remain unverified. Keep links and missing data explicit until these are connected. Exclude synthetic test traffic from launch decisions.
 
 ## Convex usage follow-up — December 15
 
@@ -180,3 +179,32 @@ An hourly sweep recovers missed work, up to ten due events per pending state. At
 | 2026-12-19 | Handoff | Reconciled Bob’s DNS and domain submissions with the Live API, deployment workflow, hosted headers and missing production configuration. |
 | 2026-12-19 | Release | Andrew authorized production launch. Keep paid checkout disabled and use uptime-only checks on both lanes while the shared Convex allowance is exhausted. |
 | 2026-12-19 | Production | Free launch passed. After Andrew upgraded Convex, enable private daily reports, production business checks and filtered PostHog Logs. Keep development uptime-only. |
+| 2026-12-19 | Telegram | Andrew selected a private group for production alerts and the daily report. The API accepted both tests and the scheduled report. Development delivery stays isolated. |
+
+### December 19 checkout domain review
+
+Paddle could not reach the submitted checkout host. We verified a trusted
+certificate and HTTPS 200 but reproduced an empty HTML shell without
+JavaScript and an expired sign-in error with JavaScript. The exact cause
+of Paddle’s result is unknown. HTTP also served the page directly.
+
+The [customer auth surface](../../platform/bff/customer-auth/README.md#public-entry-point)
+now includes a public entry explaining sign-in and checkout with Studio links
+for products, pricing and policies. It preserves the protected handoffs,
+search exclusions and bot protections. A host-specific Cloudflare rule
+redirects HTTP to HTTPS. Keep domain review separate from enabling Live.
+If another review fails, request the exact URL, UTC timestamp and response
+from Paddle before changing any security controls.
+
+[Release 9bebc8a](https://github.com/kabytaa/bff/actions/runs/50491242166)
+passed hosted smoke. Desktop Chromium and mobile WebKit showed the public
+content with JavaScript enabled and disabled. All five Studio destinations
+worked without JavaScript. Malformed sign-in and checkout paths continued
+to reject missing credentials. The review has not been resubmitted.
+
+[Release 4127867](https://github.com/kabytaa/bff/actions/runs/50492179476)
+also fixed the Google sign-in button. A validated sign-in now supplies
+only the origin as the referrer. The production TableCards login challenge
+and Google button both returned HTTP 200. The button was visible and the
+transaction was absent from the referrer. Testing stopped before signing in.
+The public page and all five links passed again on the final release.

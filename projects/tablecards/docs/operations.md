@@ -41,9 +41,19 @@ aggregates with Bob. The first launch day has partial coverage.
 allowlist. Do not forward request bodies, raw exceptions, console output or
 identities. Use the dashboard for consented import and checkout failures.
 Use the monitor for repeated backend errors, payment review, support delivery
-and missing sources. Pair the recipient before relying on Telegram. Verify a
-test alert and recovery in isolation. Browser metrics use the dashboard link
-until a project-scoped reader is available.
+and missing sources. Browser metrics use the dashboard link until a
+project-scoped reader is available.
+
+Andrew selected a private Telegram group for production alerts and the
+07:00 UTC report. Only the owner and the bot were members at pairing.
+The production Worker holds the destination as a secret. Development
+still uses its own KV namespace for test captures. An isolated five-tick
+simulation produced one incident and one recovery. Telegram separately
+accepted the two labeled test messages in the verified group. At 12:30 UTC
+on December 19 the scheduled Worker cleared `storedOnly` and recorded
+`daily` for December 18 with no missing sources, delivery failures or open
+incidents. This confirms Telegram acceptance. Phone notification settings
+and human receipt cannot be determined from that response.
 
 ## Earlier deployments
 
