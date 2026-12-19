@@ -31,7 +31,7 @@ describe('production workflow credential boundaries', () => {
     },
   );
 
-  it('ships TableCards preview security headers without disabling immutable artwork caching', async () => {
+  it('exempts only the production homepage and crawler files while keeping TableCards security and immutable artwork caching', async () => {
     const headers = await readFile(
       'projects/tablecards/workloads/web/public/_headers',
       'utf8',
@@ -41,7 +41,18 @@ describe('production workflow credential boundaries', () => {
     expect(headers).toContain("connect-src 'self' blob:");
     expect(headers).toContain('https://*.tofler.app');
     expect(headers).toContain('wss://*.convex.cloud');
-    expect(headers).toContain('X-Robots-Tag: noindex, nofollow');
+    const robotRules = headers
+      .trim()
+      .split(/\n\n/u)
+      .filter((rule) => /X-Robots-Tag/iu.test(rule));
+    const defaults = robotRules.shift()?.split('\n');
+    expect(defaults?.[0]).toBe('/*');
+    expect(defaults).toContain('  X-Robots-Tag: noindex, nofollow');
+    expect(robotRules).toEqual(
+      ['/', '/robots.txt', '/sitemap.xml'].map(
+        (path) => `https://tablecards.tofler.app${path}\n  ! X-Robots-Tag`,
+      ),
+    );
     expect(headers).toContain('/\n  Cache-Control: no-store');
     expect(headers).toContain('/:route\n  Cache-Control: no-store');
     expect(headers).toContain('/settings/*\n  Cache-Control: no-store');

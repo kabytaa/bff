@@ -399,7 +399,7 @@ footer > a:hover {
 }
 
 .hero-actions {
-  margin-top: 2rem;
+  margin: 2rem 0 0.75rem;
 }
 
 .hero-actions span {
@@ -1213,12 +1213,29 @@ textarea {
   line-height: 1.65;
 }
 
+.how-grid table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+  text-align: left;
+}
+
+.how-grid th,
+.how-grid td {
+  border: 1px solid var(--line);
+  padding: 0.4rem;
+}
+
+.how-grid th {
+  background: var(--sage-wash);
+}
+
 .pricing-section {
   background: #27312c;
 }
 
 .pricing-section .section-intro h2,
-.pricing-section .section-intro p:last-child {
+.pricing-section .section-intro p {
   color: white;
 }
 

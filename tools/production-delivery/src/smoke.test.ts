@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { SmokeConfig } from './config';
@@ -130,12 +131,44 @@ function routes(): Map<string, RouteResponder> {
     ],
     [
       `${tablecards.webUrl}/`,
-      () =>
-        page(
+      () => {
+        const response = page(
           'https://*.tofler.app https://*.convex.cloud https://*.convex.site',
           '/assets/tablecards.js',
-        ),
+        );
+        response.headers.delete('x-robots-tag');
+        return response;
+      },
     ],
+    ...[
+      '/create',
+      '/settings',
+      '/projects/check',
+      '/invite/check',
+      '/support/feedback',
+      '/unknown',
+    ].map((path): [string, RouteResponder] => [
+      tablecards.webUrl + path,
+      () => new Response(null, { headers: baseHeaders }),
+    ]),
+    ...['robots.txt', 'sitemap.xml'].map((file): [string, RouteResponder] => [
+      `${tablecards.webUrl}/${file}`,
+      () =>
+        new Response(
+          readFileSync(
+            'projects/tablecards/workloads/web/public/' + file,
+            'utf8',
+          ),
+          {
+            headers: {
+              'content-type':
+                file === 'robots.txt'
+                  ? 'text/plain; charset=utf-8'
+                  : 'application/xml',
+            },
+          },
+        ),
+    ]),
     [
       `${tablecards.webUrl}/assets/tablecards.js`,
       () =>
@@ -251,6 +284,10 @@ function routes(): Map<string, RouteResponder> {
         ),
     ],
     [
+      `${config.customerAuthUrl}/billing`,
+      () => new Response(null, { headers: baseHeaders }),
+    ],
+    [
       `${config.customerAuthUrl}/assets/customer-auth.js`,
       () => new Response(config.bffConvexSiteUrl),
     ],
@@ -327,6 +364,24 @@ describe('production smoke', () => {
     ).resolves.toBeUndefined();
   });
 
+  it.each([
+    config.customerAuthUrl + '/',
+    config.customerAuthUrl + '/billing',
+    config.backofficeUrl + '/',
+    config.exampleWebUrl + '/',
+  ])('continues to require noindex on %s', async (url) => {
+    const original = routes().get(url);
+    if (!original) throw new Error('Missing fixture for ' + url);
+    const unprotected: RouteResponder = (input, init) => {
+      const response = original(input, init);
+      response.headers.delete('x-robots-tag');
+      return response;
+    };
+    await expect(
+      checkProductionOnce(config, createFetcher(new Map([[url, unprotected]]))),
+    ).rejects.toThrow('X-Robots-Tag is missing noindex');
+  });
+
   it('checks the optional operator provider stays private and runtime-only', async () => {
     const fetcher = createFetcher();
     await expect(
@@ -361,6 +416,42 @@ describe('production smoke', () => {
   });
 
   it.each([
+    [
+      'homepage still requesting noindex',
+      tablecards.webUrl + '/',
+      () =>
+        page(
+          'https://*.tofler.app https://*.convex.cloud https://*.convex.site',
+          '/assets/tablecards.js',
+        ),
+    ],
+    [
+      'project eligible for indexing',
+      tablecards.webUrl + '/projects/check',
+      () => new Response(null),
+    ],
+    [
+      'robots.txt served as SPA',
+      tablecards.webUrl + '/robots.txt',
+      () =>
+        new Response('<html></html>', {
+          headers: { 'content-type': 'text/html' },
+        }),
+    ],
+    [
+      'robots.txt disallows crawling',
+      tablecards.webUrl + '/robots.txt',
+      () => new Response('User-agent: *\nDisallow: /'),
+    ],
+    [
+      'sitemap lists a private project',
+      tablecards.webUrl + '/sitemap.xml',
+      () =>
+        new Response(
+          '<urlset><url><loc>https://tablecards.tofler.app/projects/check</loc></url></urlset>',
+          { headers: { 'content-type': 'application/xml' } },
+        ),
+    ],
     [
       'stale product version',
       `${tablecards.convexSiteUrl}/v1/health`,

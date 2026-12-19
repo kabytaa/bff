@@ -18,6 +18,10 @@ export default defineConfig({
         workspaceRoot,
         'platform/bff/libs/contracts/src/index.ts',
       ),
+      '@tablecards/core/catalog': resolve(
+        workspaceRoot,
+        'projects/tablecards/libs/core/src/catalog.ts',
+      ),
       '@tablecards/core': resolve(
         workspaceRoot,
         'projects/tablecards/libs/core/src/index.ts',

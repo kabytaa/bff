@@ -6,6 +6,8 @@ import {
 import { useEffect, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { WorkspaceSelector } from '../auth-navigation';
+import { holdPaymentLink, paymentLinkFromHash } from '../billing-link';
+import { track } from '../analytics';
 import { RouteFocus } from '../route-focus';
 import { HelpActions } from '../help';
 import { ReturningPromotionNotice } from '../returning-promotion-notice';
@@ -24,6 +26,20 @@ const primaryNavigation = [
 function SetupRequired() {
   const { client, state } = useBffAuth();
   const location = useLocation();
+  const billingLink =
+    location.pathname === '/settings'
+      ? paymentLinkFromHash(location.hash)
+      : undefined;
+  useEffect(() => {
+    if (billingLink && state.status === 'signed_out') {
+      holdPaymentLink(billingLink);
+      window.history.replaceState(
+        window.history.state,
+        '',
+        location.pathname + location.search,
+      );
+    }
+  }, [billingLink, state.status, location.pathname, location.search]);
   const promotion =
     location.pathname === '/settings'
       ? privatePromotionFromHash(location.hash)?.value
@@ -43,7 +59,8 @@ function SetupRequired() {
         <BffAuthLink
           className="button"
           intent="login"
-          returnPath={`${location.pathname}${location.search}${promotion ? '' : location.hash}`}
+          onClick={() => track('sign_in_started')}
+          returnPath={`${location.pathname}${location.search}${promotion || billingLink ? '' : location.hash}`}
         >
           Log in with Google
         </BffAuthLink>

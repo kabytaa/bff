@@ -3,6 +3,7 @@ import { httpRouter } from 'convex/server';
 import { mountConvexBffAuthRoutes } from '@tofler/bff-auth/convex/server';
 import { httpAction } from './_generated/server';
 import { download, upload } from './files';
+import { reportingHealth } from './operationEvents';
 import { readProjectUsage } from './paymentUsage';
 import {
   tablecardsCustomerSession,
@@ -10,6 +11,11 @@ import {
 } from './environment';
 
 const http = httpRouter();
+http.route({
+  path: '/v1/monitoring/source',
+  method: 'GET',
+  handler: reportingHealth,
+});
 mountConvexBffAuthRoutes(http, tablecardsCustomerSession);
 http.route({
   path: '/v1/billing/internal/project-usage',

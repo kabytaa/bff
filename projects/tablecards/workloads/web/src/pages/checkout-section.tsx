@@ -16,6 +16,7 @@ import type {
   PurchaseOptions,
   TableCardsBackend,
 } from '../backend';
+import { track } from '../analytics';
 import { safeProductMessage } from '../product-error';
 
 const purchaseOffers = [
@@ -137,6 +138,7 @@ export function CheckoutSection({
       : undefined;
     const parsed = billingPromotionInputSchema.optional().safeParse(candidate);
     if (!parsed.success) {
+      track('checkout_failed', { offer: chosen[0], reason: 'validation' });
       setError('Enter a valid promo code to review the offer.');
       return;
     }
@@ -151,6 +153,7 @@ export function CheckoutSection({
         : undefined,
     );
     if (!location.success) {
+      track('checkout_failed', { offer: chosen[0], reason: 'validation' });
       setError('Check your billing country and postal code.');
       return;
     }
@@ -166,8 +169,10 @@ export function CheckoutSection({
         parsed.data,
         location.data,
       ]);
-      if (attempt.current?.details !== details)
+      if (attempt.current?.details !== details) {
         attempt.current = { details, key: crypto.randomUUID() };
+        track('checkout_started', { offer: offerKey });
+      }
       const { checkoutUrl } = await backend.beginPurchase({
         offerKey,
         idempotencyKey: attempt.current.key,
@@ -175,9 +180,13 @@ export function CheckoutSection({
         ...(parsed.data ? { promotion: parsed.data } : {}),
         ...(location.data ? { billingLocation: location.data } : {}),
       });
-      if (!signal.aborted) window.location.assign(checkoutUrl);
+      if (!signal.aborted) {
+        track('checkout_handed_off', { offer: offerKey });
+        window.location.assign(checkoutUrl);
+      }
     } catch (caught) {
       if (signal.aborted) return;
+      track('checkout_failed', { offer: chosen[0], reason: 'handoff' });
       setError(safeProductMessage(caught, 'Checkout could not be started.'));
       checkoutStarted.current = false;
       setOpening(false);

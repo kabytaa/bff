@@ -3,6 +3,8 @@ import { httpRouter } from 'convex/server';
 
 import { httpAction } from './_generated/server';
 import { getServiceVersion } from './lib/serviceMetadata';
+import { verifyOperationServiceAuthorization } from './lib/operationsTransport';
+import { monitoringReport } from './monitoring';
 import { registerPaymentRoutes } from './lib/paymentHttp';
 import { registerPaymentSubscriptionRoutes } from './lib/paymentSubscriptionHttp';
 import { registerPaymentMethodRoutes } from './lib/paymentMethodHttp';
@@ -66,9 +68,29 @@ import {
 } from './lib/operationsHttp';
 
 const http = httpRouter();
+http.route({
+  path: '/v1/operations/events/check',
+  method: 'GET',
+  handler: httpAction(async (_, request) => {
+    const key = new URL(request.url).searchParams.get('environment') ?? '';
+    const ok = await verifyOperationServiceAuthorization(
+      key,
+      request.headers.get('authorization'),
+    );
+    return new Response(null, {
+      status: ok ? 204 : 403,
+      headers: { 'cache-control': 'no-store' },
+    });
+  }),
+});
 registerPaymentRoutes(http);
 registerPaymentSubscriptionRoutes(http);
 registerPaymentMethodRoutes(http);
+http.route({
+  path: '/v1/monitoring/report',
+  method: 'GET',
+  handler: monitoringReport,
+});
 
 http.route({
   path: '/v1/health',

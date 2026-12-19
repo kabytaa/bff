@@ -642,7 +642,14 @@ export const retry = internalAction({
     const ready = await ctx.runQuery(internal.paymentEvents.ready, {
       now: Date.now(),
     });
-    for (const id of ready) await reconcile(ctx, id);
+    // One interrupted provider lookup must not block other due receipts.
+    await Promise.all(
+      ready.map((eventId) =>
+        ctx.scheduler.runAfter(0, internal.paymentReconciliation.run, {
+          eventId,
+        }),
+      ),
+    );
     return null;
   },
 });

@@ -1,16 +1,25 @@
 # TableCards hosted development acceptance
 
-This project drives the deployed TableCards development surfaces through the
-real BFF development-auth handoff, same-site gateway, TableCards Convex backend,
-server-generated PDF export, development offer projection and deterministic AI
-provider. Normal regression explicitly chooses the no-inference fixture engine;
-it never uses Google, OpenAI or a real payment provider.
-
-Run after all development surfaces are deployed:
+Run `pnpm check` for routine local validation. The hosted command defaults to
+two signed-out creator checks in Chromium at desktop and phone widths. These
+use the deployed site but do not sign in, save projects or generate PDFs.
 
 ```bash
+pnpm test:e2e:tablecards-hosted --list
 pnpm test:e2e:tablecards-hosted
 ```
+
+For a targeted hosted check, set `TABLECARDS_FULL_HOSTED=1` for one command
+and select the case. List the selection first, then omit `--list` to run it.
+
+```bash
+TABLECARDS_FULL_HOSTED=1 pnpm exec playwright test --config projects/tablecards/e2e/playwright.config.ts --project=desktop-chromium -g 'public preview survives sign-in' --list
+```
+
+Reserve `TABLECARDS_FULL_HOSTED=1 pnpm test:e2e:tablecards-hosted` for full
+release acceptance after checking shared Convex usage. This creates synthetic
+accounts, projects and stored PDFs. Recheck only failed cases. The full suite
+uses development auth and fixture AI. Real provider checks have separate gates.
 
 The local development signing key remains outside Git. Production cannot trust
 these grants. For the same
@@ -99,9 +108,8 @@ and Studio invitation acceptance. Ten remediation journeys on each device
 additionally inspect actual edited PDF title/guest multiplicity,
 unauthenticated and post-logout private byte denial, policy/design/navigation
 actions, explicit fit failures and the paid 500-card ceiling with embedded
-fonts. Together the hosted command configures 41 cases: 24 desktop and 17 mobile,
-including one intentionally skipped manual AI case per device. Normal regression
-therefore executes 39 cases without paid inference.
+fonts. The full run also checks analytics consent and behavior during an
+outage. Manual AI cases stay skipped unless separately enabled.
 The Studio owner and member contexts both inherit the selected desktop/mobile
 device settings. The creator checks keep the whole page within
 phone and desktop viewports while allowing only the design carousel to scroll
@@ -114,7 +122,7 @@ how the run is triggered, not manual execution of each browser step.
 Only with explicit provider-spend authority and available daily budget:
 
 ```sh
-TABLECARDS_TEST_MANUAL_AI=true pnpm exec playwright test \
+TABLECARDS_FULL_HOSTED=1 TABLECARDS_TEST_MANUAL_AI=true pnpm exec playwright test \
   --config projects/tablecards/e2e/playwright.config.ts \
   projects/tablecards/e2e/src/manual-ai.spec.ts
 ```

@@ -1,4 +1,7 @@
 import {
+  BILLING_LINK_RESUME_PATH,
+  billingLinkResumeRequestSchema,
+  billingLinkResumeResponseSchema,
   BILLING_ORDER_AVAILABILITY_PATH,
   BILLING_ORDER_PREVIEW_PATH,
   SUBSCRIPTION_CHANGE_OPTIONS_PATH,
@@ -87,6 +90,11 @@ export interface BffBillingClient {
     context: BffBillingRequestContext,
     input: SubscriptionStopRenewalRequest,
   ): Promise<SubscriptionStopRenewalResponse>;
+  resumePaymentLink(
+    context: BffBillingRequestContext,
+    expectedAccountId: string,
+    reference: string,
+  ): Promise<z.output<typeof billingLinkResumeResponseSchema>>;
   paymentMethodReplacement(
     context: BffBillingRequestContext,
     expectedAccountId: string,
@@ -203,6 +211,18 @@ export function createBffBillingClient(
   }
 
   return {
+    resumePaymentLink: (context, expectedAccountId, reference) =>
+      request(
+        context,
+        BILLING_LINK_RESUME_PATH,
+        billingLinkResumeResponseSchema,
+        JSON.stringify(
+          billingLinkResumeRequestSchema.parse({
+            expectedAccountId,
+            reference,
+          }),
+        ),
+      ),
     getAvailability: (context, expectedAccountId) =>
       request(
         context,

@@ -10,6 +10,11 @@ import type {
 } from '../backend';
 import { useTableCardsBackend } from '../use-tablecards-backend';
 import { safeProductMessage } from '../product-error';
+import {
+  forgetPaymentLink,
+  heldPaymentLink,
+  paymentLinkFromHash,
+} from '../billing-link';
 import { CheckoutSection, isPurchasableOffer } from './checkout-section';
 import { SubscriptionChangesPanel } from './subscription-changes-panel';
 import {
@@ -34,6 +39,9 @@ export function Component() {
     readonly operation: 'usage' | 'payment-method' | 'rename';
   } | null>(null);
   const [showCheckoutReturn, setShowCheckoutReturn] = useState(false);
+  const [paymentLink, setPaymentLink] = useState(
+    () => paymentLinkFromHash(window.location.hash) ?? heldPaymentLink(),
+  );
   const [linkedPromotion] = useState(() => {
     const linked =
       privatePromotionFromHash(window.location.hash) ??
@@ -93,9 +101,13 @@ export function Component() {
       />
     ) : null;
   useEffect(() => {
+    forgetPaymentLink();
     forgetHeldPrivatePromotion();
     const { hash, pathname, search } = window.location;
-    if (new URLSearchParams(hash.slice(1)).has('promotion')) {
+    if (
+      hash.startsWith('#billing=') ||
+      new URLSearchParams(hash.slice(1)).has('promotion')
+    ) {
       window.history.replaceState(
         window.history.state,
         '',
@@ -205,6 +217,42 @@ export function Component() {
             </button>
           ) : null}
         </p>
+      ) : null}
+      {paymentLink ? (
+        <div className="notice">
+          {isOwner && backend.resumePaymentLink ? (
+            <>
+              Review the payment from your email for this workspace.{' '}
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={busy}
+                onClick={() => {
+                  setBusy(true);
+                  setError(null);
+                  void backend
+                    .resumePaymentLink?.(paymentLink)
+                    .then(({ checkoutUrl }) =>
+                      window.location.assign(checkoutUrl),
+                    )
+                    .catch(() => {
+                      setPaymentLink(undefined);
+                      setError({
+                        operation: 'payment-method',
+                        message:
+                          'We couldn’t verify this payment. Check that you’re in the right workspace and reopen the email if payment is still due.',
+                      });
+                    })
+                    .finally(() => setBusy(false));
+                }}
+              >
+                {busy ? 'Checking payment…' : 'Review payment'}
+              </button>
+            </>
+          ) : (
+            'Only the workspace owner can review this payment. Check that you’re in the right workspace.'
+          )}
+        </div>
       ) : null}
       {planNotice ? (
         <p className="notice" role="status">

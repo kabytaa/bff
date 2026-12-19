@@ -1,4 +1,5 @@
 import {
+  BILLING_LINK_PATH,
   BILLING_ORDER_ACCEPT_PATH,
   BILLING_ORDER_PREVIEW_PATH,
   BILLING_ORDER_STATUS_PATH,
@@ -49,9 +50,10 @@ import {
 } from './paymentConfiguration';
 import {
   exactInitialOffer,
-  matchesQuotedMoney,
+  payableInitialTransaction,
   observedMoney,
 } from './paymentEvidence';
+import { registerPaymentLinkRoutes } from './paymentLink';
 import { makeBillingHandoff, verifyBillingHandoff } from './paymentHandoff';
 import type { Doc } from '../_generated/dataModel';
 
@@ -560,25 +562,7 @@ async function withBillingHandoff(
         });
         if (result.ok) {
           const transaction = result.data;
-          const money = observedMoney(transaction);
-          const matches =
-            exactInitialOffer(
-              {
-                items: claim.items,
-                customerId: claim.binding.customerId,
-                addressId: claim.binding.addressId,
-                currency: claim.money.currency,
-                cadence: claim.cadence,
-                discountId: claim.promotion?.providerDiscountId,
-              },
-              transaction,
-            ) &&
-            money !== null &&
-            matchesQuotedMoney(claim.money, money) &&
-            transaction.status === 'ready' &&
-            transaction.capturedAt === null &&
-            transaction.subscriptionId === null &&
-            transaction.collectionMode === 'automatic';
+          const matches = payableInitialTransaction(claim, transaction);
           await ctx.runMutation(internal.paymentOrders.resolveDispatch, {
             orderId: claim.orderId,
             now: Date.now(),
@@ -661,6 +645,7 @@ async function ingestPaddleWebhook(
 }
 
 export function registerPaymentRoutes(http: HttpRouter) {
+  registerPaymentLinkRoutes(http);
   http.route({
     path: '/v1/billing/orders/availability',
     method: 'GET',
@@ -686,7 +671,11 @@ export function registerPaymentRoutes(http: HttpRouter) {
     method: 'GET',
     handler: httpAction((ctx, req) => withBillingHandoff(ctx, req, 'status')),
   });
-  for (const path of [BILLING_ORDER_STATUS_PATH, BILLING_ORDER_ACCEPT_PATH]) {
+  for (const path of [
+    BILLING_ORDER_STATUS_PATH,
+    BILLING_ORDER_ACCEPT_PATH,
+    BILLING_LINK_PATH,
+  ]) {
     http.route({
       path,
       method: 'OPTIONS',

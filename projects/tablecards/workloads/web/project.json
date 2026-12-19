@@ -18,7 +18,10 @@
         { "env": "VITE_CONVEX_URL" },
         { "env": "VITE_CONVEX_SITE_URL" },
         { "env": "VITE_TABLECARDS_WEB_ORIGIN" },
-        { "env": "VITE_TABLECARDS_DEV_CONTROLS" }
+        { "env": "VITE_TABLECARDS_DEV_CONTROLS" },
+        { "env": "VITE_TABLECARDS_POSTHOG_ENVIRONMENT" },
+        { "env": "VITE_TABLECARDS_POSTHOG_TOKEN" },
+        { "env": "VITE_TABLECARDS_POSTHOG_HOST" }
       ],
       "options": {
         "command": "vite build --config projects/tablecards/workloads/web/vite.config.ts && tsx --tsconfig tsconfig.base.json projects/tablecards/workloads/web/scripts/generate-print-test.ts dist/projects/tablecards/workloads/web/six-card-landscape-print-test.pdf"

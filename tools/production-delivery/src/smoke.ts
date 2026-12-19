@@ -69,9 +69,22 @@ function javascriptAsset(html: string, baseUrl: string): string {
   throw new Error('HTML does not reference a same-origin JavaScript asset.');
 }
 
+function assertRobotsHeader(response: Response, discoverable: boolean): void {
+  const robots = response.headers.get('x-robots-tag');
+  if (discoverable) {
+    if (robots !== null)
+      throw new Error('Public search entry retained X-Robots-Tag.');
+  } else if (
+    !robots?.split(',').some((rule) => rule.trim().toLowerCase() === 'noindex')
+  ) {
+    throw new Error('X-Robots-Tag is missing noindex.');
+  }
+}
+
 function assertStaticHeaders(
   response: Response,
   cspMarkers: readonly string[],
+  discoverable: boolean,
 ): void {
   assertIncludes(
     response.headers.get('cache-control'),
@@ -88,11 +101,7 @@ function assertStaticHeaders(
     'deny',
     'X-Frame-Options',
   );
-  assertIncludes(
-    response.headers.get('x-robots-tag'),
-    'noindex',
-    'X-Robots-Tag',
-  );
+  assertRobotsHeader(response, discoverable);
   assertIncludes(
     response.headers.get('content-security-policy'),
     "frame-ancestors 'none'",
@@ -125,7 +134,11 @@ async function assertStaticSurface(
   }
 
   const pageResponse = await successfulResponse(fetcher, baseUrl);
-  assertStaticHeaders(pageResponse, cspMarkers);
+  assertStaticHeaders(
+    pageResponse,
+    cspMarkers,
+    surface === 'business-factory-tablecards',
+  );
   const html = await pageResponse.text();
   const assetResponse = await successfulResponse(
     fetcher,
@@ -335,6 +348,13 @@ export async function checkProductionOnce(
     ['https://accounts.google.com', 'https://*.convex.site'],
     (content) => assertCustomerAuthBundleContent(content, config),
   );
+  assertRobotsHeader(
+    await successfulResponse(
+      fetcher,
+      new URL('/billing', config.customerAuthUrl).href,
+    ),
+    false,
+  );
   await assertStaticSurface(
     fetcher,
     config.exampleWebUrl,
@@ -389,6 +409,48 @@ async function checkOperatorRuntimeProduction(
         body: '{}',
       },
     );
+  }
+}
+
+async function checkTableCardsDiscovery(fetcher: Fetcher, origin: string) {
+  // A missing file falls through to the SPA, which also returns HTTP 200.
+  for (const [path, type, contents] of [
+    [
+      '/robots.txt',
+      'text/plain',
+      `User-agent: *\nAllow: /\n\nSitemap: ${origin}/sitemap.xml`,
+    ],
+    [
+      '/sitemap.xml',
+      'application/xml',
+      `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>${origin}/</loc>
+  </url>
+</urlset>`,
+    ],
+  ] as const) {
+    const response = await successfulResponse(fetcher, origin + path);
+    assertRobotsHeader(response, true);
+    if (
+      response.headers.get('content-type')?.split(';')[0] !== type ||
+      (await response.text()).trim() !== contents
+    ) {
+      throw new Error(`Invalid TableCards ${path}.`);
+    }
+  }
+
+  for (const path of [
+    '/create',
+    '/settings',
+    '/projects/check',
+    '/invite/check',
+    '/support/feedback',
+    '/unknown',
+  ]) {
+    const response = await successfulResponse(fetcher, origin + path);
+    assertRobotsHeader(response, false);
   }
 }
 
@@ -472,6 +534,7 @@ async function checkTableCardsProduction(
     ['https://*.tofler.app', 'https://*.convex.cloud', 'https://*.convex.site'],
     (content) => assertTableCardsBundleContent(content, config),
   );
+  await checkTableCardsDiscovery(fetcher, target.webUrl);
 }
 
 export async function runProductionSmoke(

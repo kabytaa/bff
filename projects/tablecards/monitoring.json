@@ -1,0 +1,38 @@
+{
+  "label": "TableCards",
+  "goal": "US planners get a printable PDF from their guest list",
+  "outcome": "PDFs ready",
+  "successKey": "pdfs_ready",
+  "failureKey": "export_failures",
+  "funnel": [
+    "tablecards_landing_viewed",
+    "tablecards_create_clicked",
+    "tablecards_import_succeeded",
+    "tablecards_preview_viewed",
+    "tablecards_sign_in_started",
+    "tablecards_sign_in_returned",
+    "tablecards_export_requested",
+    "tablecards_pdf_ready",
+    "tablecards_download_clicked",
+    "tablecards_offer_selected",
+    "tablecards_checkout_started",
+    "tablecards_checkout_handed_off",
+    "tablecards_import_failed",
+    "tablecards_checkout_failed"
+  ],
+  "development": {
+    "key": "tablecards-development",
+    "web": "https://tablecards-dev.tofler.app",
+    "backend": "https://scrupulous-hawk-991.convex.site",
+    "gateway": "https://api.tablecards-dev.tofler.app",
+    "project": 398853,
+    "dashboard": 1209423
+  },
+  "production": {
+    "key": "tablecards-production",
+    "web": "https://tablecards.tofler.app",
+    "backend": "https://clean-gerbil-451.convex.site",
+    "gateway": "https://api.tablecards.tofler.app",
+    "project": 397025
+  }
+}

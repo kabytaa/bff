@@ -71,6 +71,52 @@ describe('BFF server billing SDK', () => {
     });
   });
 
+  it('posts the opaque payment reference only with trusted account scope and rejects raw provider URLs', async () => {
+    const reference = 'n'.repeat(32) + '.1796259660000.' + 'm'.repeat(43);
+    const checkoutUrl = `https://auth-dev.tofler.app/billing/recovery#environment=${environmentKey}&order=account_public_identifier&proof=${'a'.repeat(43)}`;
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(Response.json({ checkoutUrl }))
+      .mockResolvedValueOnce(
+        Response.json({
+          checkoutUrl: checkoutUrl.replace('#', '?_ptxn=unsafe#'),
+        }),
+      );
+    const client = createBffBillingClient({
+      bffBaseUrl,
+      environmentKey,
+      serviceToken,
+      fetch,
+    });
+    const resume = () =>
+      client.resumePaymentLink(
+        { contextToken },
+        request.expectedAccountId,
+        reference,
+      );
+    await expect(resume()).resolves.toEqual({ checkoutUrl });
+    expect(fetch).toHaveBeenCalledWith(
+      new URL('/v1/billing/link/resume', bffBaseUrl),
+      expect.objectContaining({
+        method: 'POST',
+        cache: 'no-store',
+        redirect: 'error',
+        headers: expect.objectContaining({
+          authorization: `Bearer ${contextToken}`,
+          'x-tofler-environment': environmentKey,
+          'x-tofler-service-authorization': `Bearer ${serviceToken}`,
+        }),
+        body: JSON.stringify({
+          expectedAccountId: request.expectedAccountId,
+          reference,
+        }),
+      }),
+    );
+    await expect(resume()).rejects.toEqual(
+      new BffBillingError('RETRYABLE_UNAVAILABLE', 503),
+    );
+  });
+
   it('fails closed without leaking a provider response or returning an invalid link', async () => {
     const fetch = vi.fn<typeof globalThis.fetch>(async () =>
       Response.json({

@@ -1,6 +1,12 @@
-import { OFFER_CATALOG, type OfferId } from '@tablecards/core/catalog';
+import {
+  OFFER_CATALOG,
+  PUBLIC_OFFER_AVAILABILITY,
+  PUBLIC_WEBSITE_ORIGIN,
+  type OfferId,
+} from '@tablecards/core/catalog';
 import { useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { track } from '../analytics';
 import { PublicSessionAction } from '../public-session-action';
 
 const offerFeatures: Record<OfferId, readonly string[]> = {
@@ -38,18 +44,26 @@ export function Component() {
   }, [location.hash, location.search]);
   return (
     <main className="landing-page" id="public-content" tabIndex={-1}>
+      {window.location.origin === PUBLIC_WEBSITE_ORIGIN &&
+        location.pathname === '/' && (
+          <link rel="canonical" href={PUBLIC_WEBSITE_ORIGIN + '/'} />
+        )}
       <section className="hero" aria-labelledby="landing-title">
         <div className="hero-copy">
           <p className="eyebrow">Your guest list, ready for the table</p>
           <h1 id="landing-title">
-            Place cards that print <em>right</em> the first time.
+            Printable wedding <em>place cards</em>
           </h1>
           <p className="hero-lead">
-            Import names, preview every folded card, then download a precise PDF
-            to print at home or at the print shop you choose.
+            Paste your guest list or upload a CSV or XLSX file. Preview every
+            folded card, then sign in to download a US Letter PDF.
           </p>
           <div className="hero-actions">
-            <Link className="button" to="/create">
+            <Link
+              className="button"
+              to="/create"
+              onClick={() => track('create_clicked', { entry: 'hero' })}
+            >
               Create free — up to 25 cards
             </Link>
             <PublicSessionAction
@@ -80,7 +94,11 @@ export function Component() {
         </div>
         <div className="how-grid">
           {[
-            ['01', 'Bring the list', 'Paste names or upload CSV/XLSX.'],
+            [
+              '01',
+              'Bring the list',
+              'Use one row per guest. Only the name is required.',
+            ],
             ['02', 'Inspect every sheet', 'Check names, folds and page count.'],
             [
               '03',
@@ -92,6 +110,24 @@ export function Component() {
               <span>{number}</span>
               <h3>{title}</h3>
               <p>{copy}</p>
+              {number === '01' && (
+                <table aria-label="Example spreadsheet row">
+                  <thead>
+                    <tr>
+                      <th>Name</th>
+                      <th>Table</th>
+                      <th>Meal</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>Ada Lovelace</td>
+                      <td>12</td>
+                      <td>Vegan</td>
+                    </tr>
+                  </tbody>
+                </table>
+              )}
             </article>
           ))}
         </div>
@@ -99,13 +135,17 @@ export function Component() {
 
       <section className="pricing-section" id="pricing">
         <div className="section-intro centered">
-          <p className="eyebrow">Simple pilot pricing</p>
-          <h2>Start free, then pay for the workflow you need</h2>
-          <p>These are preview prices. Live payments are not open yet.</p>
+          <p className="eyebrow">Pricing</p>
+          <h2>Compare plans for your events</h2>
+          <p>Create up to 25 cards for free.</p>
         </div>
         <div className="pricing-grid">
           {(Object.keys(OFFER_CATALOG) as OfferId[]).map((offerId) => {
             const offer = OFFER_CATALOG[offerId];
+            const available = PUBLIC_OFFER_AVAILABILITY[offerId];
+            const action = available
+              ? offerActions[offerId]
+              : `Check ${offer.name} access`;
             return (
               <article className="price-card" key={offerId}>
                 <h3>{offer.name}</h3>
@@ -124,18 +164,26 @@ export function Component() {
                     <li key={feature}>{feature}</li>
                   ))}
                 </ul>
+                {!available && <p>Currently unavailable</p>}
                 {offerId === 'free' ? (
-                  <Link className="secondary-button" to="/create">
+                  <Link
+                    className="secondary-button"
+                    to="/create"
+                    onClick={() =>
+                      track('create_clicked', { entry: 'pricing' })
+                    }
+                  >
                     {offerActions[offerId]}
                   </Link>
                 ) : (
                   <PublicSessionAction
                     className="secondary-button"
                     intent="continue"
+                    analyticsOffer={offerId}
                     returnPath={`/settings?offer=${offerId}`}
                     destination={`/settings?offer=${offerId}`}
-                    signedInLabel={offerActions[offerId]}
-                    signedOutLabel={offerActions[offerId]}
+                    signedInLabel={action}
+                    signedOutLabel={action}
                   />
                 )}
               </article>

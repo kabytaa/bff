@@ -81,6 +81,27 @@ describe('production configuration', () => {
     ).toThrow(/separate Convex/u);
   });
 
+  it('isolates analytics from dev builds and rejects private keys', () => {
+    const dev = {
+      ...tablecardsEnvironment,
+      VITE_TABLECARDS_POSTHOG_TOKEN: 'phc_' + 'a'.repeat(32),
+    };
+    expect(readBuildConfig(dev).tablecards?.analyticsToken).toBeUndefined();
+    const publicKey = 'phc_' + 'b'.repeat(32);
+    expect(
+      readBuildConfig({
+        ...dev,
+        TABLECARDS_PRODUCTION_POSTHOG_TOKEN: publicKey,
+      }).tablecards?.analyticsToken,
+    ).toBe(publicKey);
+    expect(() =>
+      readBuildConfig({
+        ...dev,
+        TABLECARDS_PRODUCTION_POSTHOG_TOKEN: 'personal',
+      }),
+    ).toThrow(/public PostHog/u);
+  });
+
   it('rejects a wrong TableCards deployment key before writes', () => {
     expect(
       readTableCardsDeploymentTargetConfig({

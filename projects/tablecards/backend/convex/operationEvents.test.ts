@@ -105,6 +105,50 @@ describe('TableCards server outcome reporting', () => {
     vi.useRealTimers();
   });
 
+  it('accepts a busy reporting window and flags an incomplete scan', async () => {
+    const t = convexTest(schema, modules);
+    const failed = makeFunctionReference<
+      'query',
+      Record<string, never>,
+      boolean
+    >('operationEvents:reportingFailures');
+    const schedule = (count: number) =>
+      t.run(async (ctx) => {
+        for (let i = 0; i < count; i++) {
+          await ctx.scheduler.runAfter(3600000, report, outcome);
+        }
+      });
+    await schedule(400);
+    expect(await t.query(failed, {})).toBe(false);
+    await schedule(1);
+    expect(await t.query(failed, {})).toBe(true);
+    vi.advanceTimersByTime(16 * 60000);
+    expect(await t.query(failed, {})).toBe(false);
+  });
+
+  it('checks the reporting path without publishing a business event or reading private outcomes', async () => {
+    const t = convexTest(schema, modules);
+    const token = 'x'.repeat(48);
+    vi.stubEnv('TABLECARDS_MONITORING_SECRET', token);
+    const probe = () =>
+      t.fetch('/v1/monitoring/source', {
+        headers: { authorization: 'Bearer ' + token },
+      });
+    expect((await t.fetch('/v1/monitoring/source')).status).toBe(403);
+    const upstream = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response(null, { status: 403 }));
+    vi.stubGlobal('fetch', upstream);
+    expect((await probe()).status).toBe(204);
+    expect((await probe()).status).toBe(503);
+    expect(String(upstream.mock.calls[0]?.[0])).toBe(
+      'https://bff-backend.convex.site/v1/operations/events/check?environment=tablecards-development',
+    );
+    vi.stubEnv('TABLECARDS_OPERATIONS_EVENT_SECRET', '');
+    expect((await probe()).status).toBe(503);
+    expect(upstream).toHaveBeenCalledTimes(2);
+  });
   it('reports actual project revisions with trusted IDs and no private content', async () => {
     const t = convexTest(schema, modules);
     const saved = await project(t);
@@ -268,7 +312,9 @@ describe('TableCards server outcome reporting', () => {
     expect(scheduled[0]?.scheduledTime).toBe(Date.now() + 30_000);
     expect(scheduled[0]?.args[0]).toEqual({ ...outcome, attempt: 2 });
     await t.action(report, { ...outcome, attempt: 2 });
-    await t.action(report, { ...outcome, attempt: 3 });
+    await expect(t.action(report, { ...outcome, attempt: 3 })).rejects.toThrow(
+      'reporting stopped',
+    );
     expect(await jobs(t)).toHaveLength(2);
     const calls = fetchMock.mock.calls;
     expect(String(calls[0]?.[0])).toBe(
@@ -294,7 +340,9 @@ describe('TableCards server outcome reporting', () => {
     );
     const t = convexTest(schema, modules);
     const saved = await project(t);
-    await t.action(report, outcome);
+    await expect(t.action(report, outcome)).rejects.toThrow(
+      'reporting stopped',
+    );
     expect(await jobs(t)).toHaveLength(1);
     expect(await t.run(async (ctx) => await ctx.db.get(saved._id))).toEqual(
       saved,

@@ -10,7 +10,9 @@ import { TableCardsApplicationProvider } from './application-context';
 import { readTableCardsWebConfiguration } from './config';
 import { tableCardsRouter } from './router';
 import { AccountNavigation } from './auth-navigation';
+import { configureAnalytics } from './analytics';
 import './styles.css';
+import './analytics-choice.css';
 
 const rootElement = document.getElementById('root');
 if (!rootElement) throw new Error('TableCards root element is missing');
@@ -22,6 +24,7 @@ const currentPathname = () => tableCardsRouter.state.location.pathname;
 
 try {
   const configuration = readTableCardsWebConfiguration();
+  configureAnalytics(configuration.analytics);
   const authClient = createBffAuthBrowserClient({
     bffBaseUrl: configuration.bffBaseUrl,
     environmentKey: configuration.environmentKey,

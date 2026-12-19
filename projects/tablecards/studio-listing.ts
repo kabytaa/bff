@@ -1,7 +1,10 @@
-import { DESIGN_CATALOG, OFFER_CATALOG } from './libs/core/src/catalog';
+import {
+  DESIGN_CATALOG,
+  OFFER_CATALOG,
+  PUBLIC_OFFER_AVAILABILITY,
+  PUBLIC_WEBSITE_ORIGIN as website,
+} from '@tablecards/core/catalog';
 
-const website = 'https://tablecards.tofler.app';
-const publicPaidCheckoutAvailable = false;
 const offerDescriptions = {
   free: 'One active project and three predefined designs.',
   event_pass: 'One event with premium designs and your own artwork.',
@@ -31,6 +34,6 @@ export default {
     ...(offer.billing === 'monthly' && { priceSuffix: ' / month' }),
     ...(offer.billing === 'one_time' && { priceSuffix: ' / event' }),
     description: `${offerDescriptions[offer.id]} Up to ${offer.numericLimits.maximum_cards_per_project} cards per project.`,
-    available: offer.billing === 'free' || publicPaidCheckoutAvailable,
+    available: PUBLIC_OFFER_AVAILABILITY[offer.id],
   })),
 };

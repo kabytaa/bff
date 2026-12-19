@@ -144,14 +144,16 @@ test('published landscape print-test PDF has six-card page geometry', async ({
   ]);
 });
 
-test('mobile creator is step focused and has no horizontal page overflow', async ({
+test('mobile creator is step focused and has no horizontal page overflow @smoke', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 844 });
-  await page.goto('/');
+  const home = await page.goto('/');
+  expect(home?.headers()['x-robots-tag']).toContain('noindex');
   await expect(
-    page.getByRole('heading', { name: /Place cards that print/u }),
+    page.getByRole('heading', { name: /Printable wedding place cards/u }),
   ).toBeVisible();
+  await expect(page.locator('link[rel="canonical"]')).toHaveCount(0);
   const landingResources = await page.evaluate(() =>
     performance
       .getEntriesByType('resource')
@@ -208,7 +210,7 @@ test('mobile creator is step focused and has no horizontal page overflow', async
   await expectNoHorizontalPageOverflow(page);
 });
 
-test('desktop creator keeps the design and print controls aligned', async ({
+test('desktop creator keeps the design and print controls aligned @smoke', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 900 });

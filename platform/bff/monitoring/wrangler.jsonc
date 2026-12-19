@@ -1,0 +1,12 @@
+{
+  "$schema": "../../../node_modules/wrangler/config-schema.json",
+  "name": "business-factory-monitor-dev",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-09",
+  "workers_dev": false,
+  "preview_urls": false,
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "kv_namespaces": [{ "binding": "STATE", "id": "4a3bafa90a42425fbe2fa5340c564cd0" }],
+  "vars": { "LANE": "development", "DELIVERY": "capture", "UPTIME_ONLY": "true" },
+  "observability": { "enabled": false }
+}

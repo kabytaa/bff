@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 import { devices, expect, test, type Page } from '@playwright/test';
+import { PUBLIC_OFFER_AVAILABILITY } from '@tablecards/core/catalog';
 import { PDFDocument } from 'pdf-lib';
 import { encode } from 'fast-png';
 import { readBrowserDownload } from './support/pdf';
@@ -100,7 +101,7 @@ test.describe('public creation, import, authentication and navigation', () => {
     const persona = uniquePersona('public-story', testInfo.project.name);
     await page.goto('/');
     await expect(
-      page.getByRole('heading', { name: /Place cards that print/u }),
+      page.getByRole('heading', { name: /Printable wedding place cards/u }),
     ).toBeVisible();
     await expect(page.getByText('$0')).toBeVisible();
     await expect(page.getByText('$5')).toBeVisible();
@@ -110,7 +111,11 @@ test.describe('public creation, import, authentication and navigation', () => {
       page.getByRole('link', { name: 'Create free PDF' }),
     ).toHaveAttribute('href', '/create');
     await expect(
-      page.getByRole('link', { name: 'Finish one event' }),
+      page.getByRole('link', {
+        name: PUBLIC_OFFER_AVAILABILITY.event_pass
+          ? 'Finish one event'
+          : 'Check Event Pass access',
+      }),
     ).toBeVisible();
 
     const howItWorks = page.getByRole('link', { name: 'How it works' });
@@ -198,9 +203,16 @@ test.describe('Free and Event Pass project promises', () => {
     );
     await page.getByLabel(/Paste one name per line/u).fill(tooMany.join('\n'));
     const preview = page.getByRole('button', { name: 'Preview names' });
-    if (await preview.isVisible()) await preview.click();
-    else await page.getByRole('button', { name: 'Continue to design' }).click();
-    await openCreatorReview(page);
+    if (await preview.isVisible()) {
+      await preview.click();
+      await openCreatorReview(page);
+    } else {
+      await page.getByRole('button', { name: 'Continue to design' }).click();
+      await expect(
+        page.getByRole('heading', { name: 'Choose the look' }),
+      ).toBeVisible();
+      await page.getByRole('button', { name: 'Review and export' }).click();
+    }
     await page.getByRole('button', { name: 'Save project' }).click();
     await expect(
       page.getByText(/does not support that many cards/u),

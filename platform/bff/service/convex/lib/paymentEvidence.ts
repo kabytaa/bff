@@ -96,6 +96,38 @@ export function exactInitialOffer(
   );
 }
 
+export function payableInitialTransaction(
+  claim: {
+    items: AcceptedItems;
+    binding: { customerId: string; addressId: string };
+    money: Money;
+    cadence: 'one_time' | 'monthly';
+    promotion?: { providerDiscountId: string };
+  },
+  transaction: PaddleTransactionObservation,
+) {
+  const money = observedMoney(transaction);
+  return (
+    exactInitialOffer(
+      {
+        items: claim.items,
+        customerId: claim.binding.customerId,
+        addressId: claim.binding.addressId,
+        currency: claim.money.currency,
+        cadence: claim.cadence,
+        discountId: claim.promotion?.providerDiscountId,
+      },
+      transaction,
+    ) &&
+    money !== null &&
+    matchesQuotedMoney(claim.money, money) &&
+    transaction.status === 'ready' &&
+    transaction.capturedAt === null &&
+    transaction.subscriptionId === null &&
+    transaction.collectionMode === 'automatic'
+  );
+}
+
 export function verifiedInitialPeriod(
   order: Doc<'accountOrders'>,
   transaction: PaddleTransactionObservation,

@@ -5,6 +5,12 @@ import { components } from './_generated/api';
 import { internalAction, type ActionCtx } from './_generated/server';
 
 export const customerRateLimiter = new RateLimiter(components.rateLimiter, {
+  monitoringRead: {
+    kind: 'fixed window',
+    period: MINUTE,
+    rate: 10,
+    capacity: 10,
+  },
   publicCustomerAuthGlobal: {
     kind: 'fixed window',
     period: MINUTE,

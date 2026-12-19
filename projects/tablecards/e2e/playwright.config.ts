@@ -5,6 +5,8 @@ export const TABLECARDS_WEB_URL = 'https://tablecards-dev.tofler.app';
 
 export default defineConfig({
   testDir: './src',
+  // The full suite creates accounts and projects on shared cloud deployments.
+  grep: process.env['TABLECARDS_FULL_HOSTED'] === '1' ? /.*/ : /@smoke\b/,
   testIgnore: [
     '**/production-smoke.spec.ts',
     '**/operator-work.spec.ts',
@@ -39,7 +41,7 @@ export default defineConfig({
     },
     {
       name: 'mobile-webkit',
-      testMatch: /(?:user-stories|remediation|manual-ai)\.spec\.ts/u,
+      testMatch: /(?:user-stories|remediation|manual-ai|analytics)\.spec\.ts/u,
       use: { ...devices['iPhone 13'] },
     },
   ],

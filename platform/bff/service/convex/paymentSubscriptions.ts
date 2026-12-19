@@ -7,6 +7,7 @@ import {
   type QueryCtx,
 } from './_generated/server';
 import type { Doc } from './_generated/dataModel';
+import { schedulePaymentEventRetry } from './paymentEvents';
 import { fail } from './lib/errors';
 import { queryMemberships } from './lib/membershipStorage';
 import { grantOrderBenefits } from './lib/paymentBenefits';
@@ -503,11 +504,15 @@ export const applyRenewal = internalMutation({
         (subscription.revision !== args.observedRevision ||
           subscription.activeChangeOrderId !== undefined))
     ) {
-      const retry = args.now - event.receivedAt < 30 * 60 * 1000;
+      const nextAttemptAt = await schedulePaymentEventRetry(
+        ctx,
+        event,
+        args.now,
+      );
       await ctx.db.patch(event._id, {
-        state: retry ? 'unmatched' : 'review',
+        state: nextAttemptAt !== undefined ? 'unmatched' : 'review',
         errorCode: 'renewal_predecessor_unresolved',
-        nextAttemptAt: retry ? args.now + 60_000 : undefined,
+        nextAttemptAt,
         updatedAt: args.now,
       });
       return null;

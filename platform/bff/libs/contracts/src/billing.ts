@@ -6,6 +6,25 @@ import {
   productAccessKeySchema,
 } from './productAccess';
 
+export const BILLING_LINK_PATH = '/v1/billing/link';
+export const BILLING_LINK_RESUME_PATH = '/v1/billing/link/resume';
+export const BILLING_LINK_WINDOW_MS = 15 * 60 * 1000;
+
+export const billingLinkRequestSchema = z
+  .object({
+    transactionId: z.string().regex(/^txn_[a-z0-9]{26}$/u),
+  })
+  .strict();
+export const billingLinkReferenceSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{32}\.\d{13}\.[A-Za-z0-9_-]{43}$/u);
+export const billingLinkResumeRequestSchema = z
+  .object({
+    expectedAccountId: publicIdentifierSchema,
+    reference: billingLinkReferenceSchema,
+  })
+  .strict();
+
 export const BILLING_ORDER_PREVIEW_PATH = '/v1/billing/orders/preview';
 export const BILLING_ORDER_AVAILABILITY_PATH =
   '/v1/billing/orders/availability';
@@ -157,6 +176,28 @@ export const billingHandoffSchema = z
       .regex(/^[A-Za-z0-9_.-]+$/u),
   })
   .strict();
+
+export const billingLinkResponseSchema = z
+  .object({
+    accountOrigin: billingUrlSchema.refine(
+      (value) => URL.canParse(value) && new URL(value).origin === value,
+    ),
+    reference: billingLinkReferenceSchema,
+  })
+  .strict();
+
+export const billingLinkResumeResponseSchema = z
+  .object({ checkoutUrl: billingUrlSchema })
+  .strict()
+  .refine(({ checkoutUrl }) => {
+    if (!URL.canParse(checkoutUrl)) return false;
+    const url = new URL(checkoutUrl);
+    return (
+      ['/billing', '/billing/recovery'].includes(url.pathname) &&
+      !url.search &&
+      parseBillingHandoffFragment(url.hash) !== null
+    );
+  }, 'Expected a scoped billing handoff URL');
 
 export const billingPreviewResponseSchema = z
   .object({ checkoutUrl: billingUrlSchema, expiresAt: timestampSchema })

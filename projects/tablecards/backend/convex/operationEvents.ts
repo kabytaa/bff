@@ -1,6 +1,11 @@
 import { makeFunctionReference } from 'convex/server';
 import { v } from 'convex/values';
-import { internalAction, type MutationCtx } from './_generated/server';
+import {
+  httpAction,
+  internalAction,
+  internalQuery,
+  type MutationCtx,
+} from './_generated/server';
 import { tablecardsCustomerSession } from './environment';
 
 const eventName = v.union(
@@ -126,10 +131,80 @@ export const deliver = internalAction({
         attempt: attempt + 1,
       });
     } else {
-      console.error(
-        'TableCards operation outcome reporting stopped without changing product state.',
-      );
+      // Mark only the detached delivery as failed. The customer operation
+      // already committed and must never be rolled back, repeated or blocked.
+      throw new Error('Operation reporting stopped after terminal failure.');
     }
     return null;
   },
+});
+
+// Inspect only a bounded time slice. Never expose the scheduled job arguments.
+const maxReportingJobs = 400;
+export const reportingFailures = internalQuery({
+  args: {},
+  returns: v.boolean(),
+  handler: async (ctx) => {
+    const recent = await ctx.db.system
+      .query('_scheduled_functions')
+      .withIndex('by_creation_time', (q) =>
+        q.gte('_creationTime', Date.now() - 15 * 60_000),
+      )
+      .order('desc')
+      .take(maxReportingJobs + 1);
+    return (
+      recent.length > maxReportingJobs ||
+      recent.some(
+        (job) =>
+          /^operationEvents(?:\.js)?:deliver$/u.test(job.name) &&
+          job.state.kind === 'failed',
+      )
+    );
+  },
+});
+const failureQuery = makeFunctionReference<
+  'query',
+  Record<string, never>,
+  boolean
+>('operationEvents:reportingFailures');
+
+export const reportingHealth = httpAction(async (ctx, request) => {
+  const token = process.env.TABLECARDS_MONITORING_SECRET;
+  const encoder = new TextEncoder();
+  const hash = async (value: string) =>
+    new Uint8Array(
+      await crypto.subtle.digest('SHA-256', encoder.encode(value)),
+    );
+  const supplied = request.headers.get('authorization') ?? '';
+  if (!token || token.length < 32 || supplied.length > 1024)
+    return new Response(null, { status: 403 });
+  const [a, b] = await Promise.all([hash('Bearer ' + token), hash(supplied)]);
+  if (a.reduce((diff, byte, i) => diff | (byte ^ b[i]!), 0) !== 0)
+    return new Response(null, { status: 403 });
+  const secret = eventSecret();
+  const base = new URL(tablecardsCustomerSession.bffBaseUrl);
+  const url = new URL('/v1/operations/events/check', base);
+  url.searchParams.set('environment', tablecardsCustomerSession.environmentKey);
+  let healthy = false;
+  if (
+    secret.length >= 32 &&
+    base.protocol === 'https:' &&
+    base.href === base.origin + '/'
+  ) {
+    try {
+      const response = await fetch(url, {
+        headers: { authorization: 'Bearer ' + secret },
+        redirect: 'error',
+        signal: AbortSignal.timeout(6000),
+      });
+      healthy =
+        response.status === 204 && !(await ctx.runQuery(failureQuery, {}));
+    } catch {
+      /* Missing evidence stays unavailable. */
+    }
+  }
+  return new Response(null, {
+    status: healthy ? 204 : 503,
+    headers: { 'cache-control': 'no-store' },
+  });
 });

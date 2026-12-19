@@ -1,0 +1,21 @@
+name: Business monitor heartbeat
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  heartbeat:
+    if: vars.MONITOR_KV != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: node platform/bff/monitoring/heartbeat.mjs
+        env:
+          MONITOR_ACCOUNT: ${{ vars.MONITOR_ACCOUNT }}
+          MONITOR_KV: ${{ vars.MONITOR_KV }}
+          MONITOR_KV_READ_TOKEN: ${{ secrets.MONITOR_KV_READ_TOKEN }}
