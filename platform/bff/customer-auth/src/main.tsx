@@ -70,10 +70,16 @@ function renderApplication() {
   return <CustomerAuthApp bffSiteUrl={bffSiteUrl} />;
 }
 
-// The bare origin has a public HTML entry point, even without JavaScript.
-// Keep all handoffs (including malformed ones) on their validated paths.
+// Only known campaign keys may accompany a public visit. Even one other
+// key or a fragment leaves validation to the existing handoff handler.
 const { pathname, search, hash } = window.location;
-if (pathname !== '/' || search || hash) {
+const publicEntry =
+  pathname === '/' &&
+  !hash &&
+  [...new URLSearchParams(search).keys()].every((key) =>
+    /^(?:utm_[a-z0-9_]+|gclid|fbclid|msclkid|dclid|gbraid|wbraid)$/iu.test(key),
+  );
+if (!publicEntry) {
   document.title = 'Continue with Tofler';
   createRoot(root).render(<StrictMode>{renderApplication()}</StrictMode>);
 }

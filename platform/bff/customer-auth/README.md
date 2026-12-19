@@ -27,8 +27,12 @@ The verified order supplies the amounts and terms. Paddle hosts the card form.
 
 The bare HTTPS origin serves readable Studio information, product and pricing
 links and the shared policies in the initial HTML. Keep it available without
-a session or JavaScript. Only the bare root uses this entry point. Query strings,
-fragments and other routes stay with the sign-in and checkout handlers.
+a session or JavaScript. The root also accepts tracking-only links with UTM
+tags or ad click IDs. Any other parameter, a fragment or a protected route
+keeps the existing handoff validation, even when tracking keys are present.
+The build emits an XML sitemap listing only the public root and an XML
+index pointing to that sitemap, each using its own deployment's hostname.
+Both files and the favicon take precedence over the application fallback.
 The host remains excluded from search. The Cloudflare redirect rule for
 `auth.tofler.app` upgrades HTTP to HTTPS while preserving paths and queries.
 
@@ -38,8 +42,9 @@ document so the Google button can verify its origin. Paths and transaction
 queries stay out of the referrer. The public page and checkout do not load
 the Google client. See [Google Identity Services setup](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid).
 
-For domain review, verify the bare URL with and without JavaScript, the
-links to Studio and a malformed sign-in link. A 200 response alone can
+For domain review, verify the bare URL and `/?utm_source=example` with and
+without JavaScript, the links to Studio, the XML files and a malformed
+sign-in link. A 200 response alone can
 mask a blank page or an expired-request error. Check the existing review
 in [Paddle](https://vendors.paddle.com/settings/website-approval) before
 requesting another review. The domain approval does not activate billing.

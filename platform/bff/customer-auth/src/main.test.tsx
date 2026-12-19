@@ -23,8 +23,13 @@ async function openPage(path: string) {
   await import('./main');
 }
 
-it('keeps the public Studio information visible after the app loads at the bare origin', async () => {
-  await openPage('/');
+it.each([
+  '/',
+  '/?utm_source=example',
+  '/?utm_source=a&utm_medium=email&utm_campaign=winter&gclid=123',
+  '/?fbclid=1&msclkid=2&UTM_CONTENT=test',
+])('keeps the public Studio information visible at %s', async (path) => {
+  await openPage(path);
   expect(mount).not.toHaveBeenCalled();
   expect(document.querySelector('h1')?.textContent).toBe(
     'Sign-in and checkout',
@@ -36,10 +41,21 @@ it('keeps the public Studio information visible after the app loads at the bare 
 
 it.each([
   '/?environment=example-production&transaction=abcdefghijklmnop',
+  '/?utm_source=email&environment=example-production&transaction=abcdefghijklmnop',
+  '/?utm_campaign=test&transaction=',
+  '/?environment=invalid&utm_source=example',
+  '/?utm_source=test&%74ransaction=bad',
+  '/?utm_source=test&_ptxn=invalid',
+  '/?utm_source=test#invalid',
+  '/?unknown=1',
   '/?transaction=invalid',
   '/#invalid',
   '/checkout',
+  '/checkout?utm_source=test',
   '/billing',
+  '/billing?_ptxn=invalid&utm_source=example',
+  '/billing/recovery#invalid',
+  '/billing/payment-method#invalid',
 ])('keeps the application in control of %s', async (path) => {
   await openPage(path);
   expect(mount).toHaveBeenCalledWith(document.getElementById('root'));

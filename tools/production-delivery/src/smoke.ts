@@ -148,6 +148,31 @@ async function assertStaticSurface(
       !links.every((path) => html.includes(`href="https://tofler.app/${path}"`))
     )
       throw new Error('Public sign-in and checkout information is missing.');
+    // Missing static files also return the sign-in HTML with a 200 status.
+    for (const [file, root, target] of [
+      ['sitemap.xml', 'urlset', '/'],
+      ['sitemap-index.xml', 'sitemapindex', '/sitemap.xml'],
+    ] as const) {
+      const response = await successfulResponse(
+        fetcher,
+        new URL(file, baseUrl).href,
+      );
+      assertRobotsHeader(response, false);
+      const xml = await response.text();
+      const locations = [...xml.matchAll(/<loc>(.*?)<\/loc>/gsu)];
+      if (
+        response.headers.get('content-type')?.split(';')[0] !==
+          'application/xml' ||
+        !xml.includes(
+          `<${root} xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">`,
+        ) ||
+        !xml.trimEnd().endsWith(`</${root}>`) ||
+        locations.length !== 1 ||
+        locations[0]?.[1] !== new URL(target, baseUrl).href
+      ) {
+        throw new Error(`Invalid customer auth ${file}.`);
+      }
+    }
   }
   const assetResponse = await successfulResponse(
     fetcher,

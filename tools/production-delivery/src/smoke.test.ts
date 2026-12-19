@@ -294,6 +294,17 @@ function routes(): Map<string, RouteResponder> {
       `${config.customerAuthUrl}/billing`,
       () => new Response(null, { headers: baseHeaders }),
     ],
+    ...[
+      ['sitemap.xml', 'urlset', 'url', '/'],
+      ['sitemap-index.xml', 'sitemapindex', 'sitemap', '/sitemap.xml'],
+    ].map(([file, root, entry, path]): [string, RouteResponder] => [
+      `${config.customerAuthUrl}/${file}`,
+      () =>
+        new Response(
+          `<${root} xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><${entry}><loc>${config.customerAuthUrl}${path}</loc></${entry}></${root}>`,
+          { headers: { ...baseHeaders, 'content-type': 'application/xml' } },
+        ),
+    ]),
     [
       `${config.customerAuthUrl}/assets/customer-auth.js`,
       () => new Response(config.bffConvexSiteUrl),
@@ -386,7 +397,33 @@ describe('production smoke', () => {
   });
 
   it.each([
+    ['sitemap.xml', '<html>Sign-in</html>', 'text/html'],
+    ['sitemap-index.xml', '<html>Sign-in</html>', 'text/html'],
+    [
+      'sitemap.xml',
+      `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${config.customerAuthUrl}/billing</loc></url></urlset>`,
+      'application/xml',
+    ],
+  ])(
+    'rejects a fallback page or a private route in auth %s',
+    async (file, body, type) => {
+      const invalid = () =>
+        new Response(body, {
+          headers: { ...baseHeaders, 'content-type': type },
+        });
+      const fetcher = createFetcher(
+        new Map([[`${config.customerAuthUrl}/${file}`, invalid]]),
+      );
+      await expect(checkProductionOnce(config, fetcher)).rejects.toThrow(
+        `Invalid customer auth ${file}.`,
+      );
+    },
+  );
+
+  it.each([
     config.customerAuthUrl + '/',
+    config.customerAuthUrl + '/sitemap.xml',
+    config.customerAuthUrl + '/sitemap-index.xml',
     config.customerAuthUrl + '/billing',
     config.backofficeUrl + '/',
     config.exampleWebUrl + '/',

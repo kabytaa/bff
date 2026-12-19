@@ -29,6 +29,35 @@ export function customerAuthConfig(mode: string, development: boolean) {
     define: { __BFF_PADDLE_MODE__: JSON.stringify(paddleMode) },
     plugins: [
       react(),
+      {
+        name: 'customer-auth-public-sitemaps',
+        apply: 'build',
+        generateBundle() {
+          // Serve real files before the SPA fallback. Only the public root
+          // belongs in the map, never a transaction or billing route.
+          const origin = development
+            ? 'https://auth-dev.tofler.app'
+            : 'https://auth.tofler.app';
+          this.emitFile({
+            type: 'asset',
+            fileName: 'sitemap.xml',
+            source: `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>${origin}/</loc></url>
+</urlset>
+`,
+          });
+          this.emitFile({
+            type: 'asset',
+            fileName: 'sitemap-index.xml',
+            source: `<?xml version="1.0" encoding="UTF-8"?>
+<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <sitemap><loc>${origin}/sitemap.xml</loc></sitemap>
+</sitemapindex>
+`,
+          });
+        },
+      },
       ...(paddleMode
         ? [paddleCheckoutHeaders(projectRoot, outDir, paddleMode)]
         : []),
