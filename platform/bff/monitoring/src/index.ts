@@ -13,6 +13,7 @@ import {
 
 export interface Bindings extends Secrets {
   LANE: Settings['lane'];
+  UPTIME_ONLY?: 'true' | 'false';
   CONFIG: string;
   DELIVERY: 'capture' | 'telegram';
   TELEGRAM_BOT_TOKEN?: string;
@@ -121,17 +122,43 @@ export async function run(env: Bindings, now: number) {
     if (!(await p)) failures.add(id);
   };
   const reporting = new Map<string, boolean>();
+  const uptimeOnly = env.UPTIME_ONLY === 'true';
+  // An unobserved incident must not appear recovered during a quota pause.
+  if (uptimeOnly) {
+    for (const id of Object.keys(state.incidents)) {
+      if (
+        id !== 'shared sign-in' &&
+        !id.endsWith(' homepage') &&
+        !id.endsWith(' gateway')
+      )
+        unknown.add(id);
+    }
+  }
   await Promise.all([
     check('shared sign-in', ok(c.auth + '/', 200, {}, html)),
-    check('shared service', ok(c.bff + '/v1/health', 200, {}, health)),
+    !uptimeOnly &&
+      check('shared service', ok(c.bff + '/v1/health', 200, {}, health)),
+    ...c.products.map((p) => {
+      const k = p.key;
+      return Promise.all([
+        check(k + ' homepage', ok(p.web + '/', 200, {}, html)),
+        check(
+          k + ' gateway',
+          ok(p.gateway + '/_tofler/session-gateway/health', 200, {}, health),
+        ),
+      ]);
+    }),
     ...c.products.map(async (p) => {
       const k = p.key;
+      if (uptimeOnly) {
+        missing.add(k);
+        return;
+      }
       const [data, source] = await Promise.all([
         summary(c, p, env, now, 'recent'),
         ok(p.backend + '/v1/monitoring/source', 204, {
           headers: authorization(p, env),
         }),
-        check(k + ' homepage', ok(p.web + '/', 200, {}, html)),
         check(k + ' backend', ok(p.backend + '/v1/health', 200, {}, health)),
         check(
           k + ' session',
@@ -214,7 +241,7 @@ export async function run(env: Bindings, now: number) {
     }
   }
   const reportingDay = date(now - day);
-  if (now % day >= 7 * 3600000 && state.daily !== reportingDay) {
+  if (!uptimeOnly && now % day >= 7 * 3600000 && state.daily !== reportingDay) {
     try {
       const reports = await Promise.all(
         c.products.map((p) =>

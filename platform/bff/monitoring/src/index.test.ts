@@ -115,6 +115,41 @@ function fixture() {
   };
 }
 afterEach(() => vi.unstubAllGlobals());
+it('keeps uptime alerts and recovery without any backend reads or false recoveries during the quota pause', async () => {
+  const { env, tick, scenario, state, alerts, mock, c, p } = fixture();
+  env.UPTIME_ONLY = 'true';
+  env.REPORT_KEYS = '';
+  state.set(
+    'heartbeat',
+    JSON.stringify({
+      at: now - 300000,
+      incidents: { 'shared service': { sent: true, since: now - 600000 } },
+      deliveryFailed: false,
+      missingSources: [],
+    }),
+  );
+  scenario.web = false;
+  await tick(0);
+  await tick(1);
+  await tick(2);
+  scenario.web = true;
+  await tick(3);
+  expect(alerts()).toHaveLength(2);
+  expect(alerts()[0]).toContain('Check example-development homepage');
+  expect(alerts()[1]).toContain('Recovered example-development homepage');
+  expect(alerts().join('')).not.toContain('Recovered shared service');
+  expect([...state.keys()].some((k) => k.includes('daily'))).toBe(false);
+  expect(new Set(mock.mock.calls.map(([url]) => url))).toEqual(
+    new Set([
+      c.auth + '/',
+      p.web + '/',
+      p.gateway + '/_tofler/session-gateway/health',
+    ]),
+  );
+  expect(JSON.parse(state.get('heartbeat')!).gaps['2026-10-10']).toEqual([
+    p.key,
+  ]);
+});
 it('captures one grouped daily report, omitting raw evidence and labeling missing metrics', async () => {
   const { tick, state, mock, alerts } = fixture();
   await tick(0);

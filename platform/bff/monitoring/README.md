@@ -7,6 +7,18 @@ minutes later triggers one grouped incident. Recovery is sent once. Reporting
 gaps remain attached to the relevant UTC day. At 07:00 UTC or the next
 successful run, one message covers yesterday across the configured Businesses.
 
+## Uptime during the Convex quota pause
+
+Both lanes currently use `UPTIME_ONLY=true`. The Worker checks the public
+homepage, shared sign-in HTML and the gateway's local health response. It
+keeps the heartbeat, deduplication and recovery logic. This mode makes zero
+Convex calls. It suspends daily reports, records gaps in coverage and keeps
+any outstanding backend incidents open until they can be checked again.
+
+After confirming shared capacity and report bindings, set `UPTIME_ONLY=false`
+for one lane at a time and verify receipt and I/O before expanding. Full mode
+also checks the application backends and authenticated reporting sources.
+
 ## Configuration
 
 Run from the repository root with Node 24. Generate the non-secret settings from
@@ -24,8 +36,8 @@ pnpm exec nx run-many -p bff-monitoring -t lint,typecheck,test,build
   least 32 bytes of entropy per Business and lane. Also provision that Business
   token on its product backend. The Worker secret `REPORT_KEYS` maps each key
   to just its token. Merge maps when adding another Business.
-- Each lane needs its own private `STATE` KV namespace. Bind the production ID
-  in the production config before any separate production release. The build is
+- Each lane needs its own private `STATE` KV namespace. Verify the production ID
+  against the production config before a separate production release. The build is
   a dry run. Apply the five-minute trigger and keep public routes disabled.
   Preserve `CONFIG` with Wrangler secret bindings when updating the Worker.
 - Development uses `DELIVERY=capture`. Inspect the private `heartbeat`,
