@@ -24,7 +24,7 @@ A US event planner should be able to find TableCards, preview a guest list and g
 ### Andrew's shortest list
 
 1. **Search** — Confirm the intended Google owner account for the TableCards-only [Search Console property](https://search.google.com/search-console). Bob added the CNAME and public DNS matches Cloudflare. Ownership remains unverified. Keep Bob’s access scoped to this property. After ownership verification, submit the [production sitemap](https://tablecards.tofler.app/sitemap.xml).
-2. **Paddle** — The seller email reported that Paddle could not reach `auth.tofler.app`. The [public entry](https://auth.tofler.app/) passed production checks. Resubmit the existing review through the email or [Website Approval](https://vendors.paddle.com/settings/website-approval). Complete [payout setup](https://vendors.paddle.com/payouts) privately and approve the [sub-$10 request](#5-configure-paddle-live-in-parallel) before anyone sends it. Authorize the controlled real purchase separately before paid cutover.
+2. **Paddle** — A [manual review](#december-19-checkout-domain-review) was requested after the second reachability notice. Await Seller Support and check [Website Approval](https://vendors.paddle.com/settings/website-approval) before another submission. Complete [payout setup](https://vendors.paddle.com/payouts) privately and approve the [sub-$10 request](#5-configure-paddle-live-in-parallel) before anyone sends it. Authorize the controlled real purchase separately before paid cutover.
 
 **Closed** — Andrew confirmed on December 14 that the physical print checks were completed repeatedly. No further print work. Andrew upgraded Convex to Professional and the shared team is back in normal usage status.
 
@@ -37,7 +37,7 @@ A US event planner should be able to find TableCards, preview a guest list and g
 | Search | The homepage is indexable. Private and development routes remain excluded. DNS resolves. Google ownership and submission are unverified. |
 | Analytics | The EU [production dashboard](https://eu.posthog.com/project/397025/dashboard/1228111) uses project 397025. Keep 398853 for development. Exclude synthetic traffic. Give Bob only business-scoped aggregates. |
 | Monitoring | Convex Professional restored capacity. Production uses full checks and private daily storage. [Heartbeat](../../.github/workflows/monitor-heartbeat.yml) passed. Telegram accepted the test alert and recovery. The production Worker sent its December 18 baseline to the private group at 12:30 UTC on December 19. The optional analytics reader and independent Bob access are unverified. |
-| Paid checkout | Paddle reports `action_required` for the checkout host. The email identifies a reachability problem. The parent domain remains approved. Live has no active prices, active client token, default payment link or notification destinations. The GitHub production **variable** `VITE_PADDLE_CLIENT_TOKEN` is absent. Leave paid checkout disabled for the Free launch. |
+| Paid checkout | Paddle reports `action_required` for the checkout host. Two reachability notices prompted a request for manual review. The parent domain remains approved. Live has no active prices, active client token, default payment link or notification destinations. The GitHub production **variable** `VITE_PADDLE_CLIENT_TOKEN` is absent. Leave paid checkout disabled for the Free launch. |
 
 ## December 14 baseline and boundaries
 
@@ -200,7 +200,7 @@ from Paddle before changing any security controls.
 passed hosted smoke. Desktop Chromium and mobile WebKit showed the public
 content with JavaScript enabled and disabled. All five Studio destinations
 worked without JavaScript. Malformed sign-in and checkout paths continued
-to reject missing credentials. The review has not been resubmitted.
+to reject missing credentials. The second reachability notice arrived after this release.
 
 [Release 4127867](https://github.com/kabytaa/bff/actions/runs/50492179476)
 also fixed the Google sign-in button. A validated sign-in now supplies
@@ -208,3 +208,21 @@ only the origin as the referrer. The production TableCards login challenge
 and Google button both returned HTTP 200. The button was visible and the
 transaction was absent from the referrer. Testing stopped before signing in.
 The public page and all five links passed again on the final release.
+
+Following the second notice we reproduced the expired sign-in error on
+tracking links. Both sitemap paths and the favicon also returned application
+HTML. [Release 727ea8f](https://github.com/kabytaa/bff/actions/runs/50501826378)
+keeps tracking-only visits public, serves XML and a real icon, and checks
+the sitemap contents during release. The 48 authentication and 73 delivery
+tests passed. The deployed page passed desktop Chromium and mobile WebKit
+with and without JavaScript, including tracking links, XML, the icon and all
+five Studio destinations. Protected links retained validation. The local
+challenge tests used synthetic sign-in data.
+
+Cloudflare recorded [Browser Integrity Check](https://developers.cloudflare.com/waf/tools/browser-integrity-check/)
+blocks for our default Python client at 15:04 UTC (HTTP 403, error 1010).
+The same client with a descriptive user agent received HTTP 200. No recorded
+block or request could be attributed to Paddle’s second attempt. Keep
+protections enabled. At 15:05 UTC we emailed [Paddle Seller Support](https://www.paddle.com/help/start/intro-to-paddle/how-do-i-contact-support)
+for manual review and request details if the error recurs. Sent mail was
+verified. Approval and paid checkout remain separate.
