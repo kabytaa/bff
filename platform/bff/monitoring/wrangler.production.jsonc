@@ -7,6 +7,6 @@
   "preview_urls": false,
   "triggers": { "crons": ["*/5 * * * *"] },
   "kv_namespaces": [{ "binding": "STATE", "id": "67784693fea840d2b918fe9571164553" }],
-  "vars": { "LANE": "production", "DELIVERY": "telegram", "UPTIME_ONLY": "true" },
+  "vars": { "LANE": "production", "DELIVERY": "telegram", "UPTIME_ONLY": "false" },
   "observability": { "enabled": false }
 }

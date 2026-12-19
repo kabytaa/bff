@@ -35,6 +35,9 @@ interface State {
   at: number;
   incidents: Record<string, Incident>;
   daily?: string;
+  // Until a private recipient is paired, keep one report without re-reading
+  // both days from the application on every scheduled tick.
+  storedOnly?: string;
   deliveryFailed: boolean;
   missingSources: string[];
   gaps?: Record<string, string[]>;
@@ -241,7 +244,17 @@ export async function run(env: Bindings, now: number) {
     }
   }
   const reportingDay = date(now - day);
-  if (!uptimeOnly && now % day >= 7 * 3600000 && state.daily !== reportingDay) {
+  const awaitingChat =
+    env.LANE === 'production' &&
+    env.DELIVERY === 'telegram' &&
+    !!env.TELEGRAM_BOT_TOKEN &&
+    !env.TELEGRAM_CHAT_ID;
+  if (
+    !uptimeOnly &&
+    now % day >= 7 * 3600000 &&
+    state.daily !== reportingDay &&
+    !(awaitingChat && state.storedOnly === reportingDay)
+  ) {
     try {
       const reports = await Promise.all(
         c.products.map((p) =>
@@ -254,17 +267,22 @@ export async function run(env: Bindings, now: number) {
           JSON.stringify(report),
           { expirationTtl: 14 * 86400 },
         );
-      const title = 'Daily report · ' + reportingDay + ' UTC';
-      await notify(
-        env,
-        'daily-' + reportingDay,
-        [
-          title,
-          ...reports.map(digest),
-          ...[...failures].map((f) => 'Check ' + f),
-        ].join('\n\n'),
-      );
-      state.daily = reportingDay;
+      if (awaitingChat) {
+        state.storedOnly = reportingDay;
+      } else {
+        const title = 'Daily report · ' + reportingDay + ' UTC';
+        await notify(
+          env,
+          'daily-' + reportingDay,
+          [
+            title,
+            ...reports.map(digest),
+            ...[...failures].map((f) => 'Check ' + f),
+          ].join('\n\n'),
+        );
+        state.daily = reportingDay;
+        delete state.storedOnly;
+      }
     } catch {
       state.deliveryFailed = true;
     }

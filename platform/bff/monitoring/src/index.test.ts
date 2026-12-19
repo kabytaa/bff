@@ -186,6 +186,35 @@ it('alerts once per incident, suppresses repeats and recovers after service retu
   expect(alerts()).toHaveLength(2);
   expect(alerts()[1]).toContain('Recovered');
 });
+it('stores a daily report once while pairing, keeps alerts visible and delivers once after pairing', async () => {
+  const { env, c, p, tick, mock, state, scenario } = fixture();
+  env.LANE = 'production';
+  env.DELIVERY = 'telegram';
+  env.TELEGRAM_BOT_TOKEN = 'fake';
+  p.key = 'example-production';
+  env.REPORT_KEYS = JSON.stringify({ [p.key]: 'a'.repeat(48) });
+  env.CONFIG = JSON.stringify({ ...c, lane: env.LANE });
+  const calls = (part: string) =>
+    mock.mock.calls.filter(([url]) => url.includes(part));
+  const heartbeat = () => JSON.parse(state.get('heartbeat')!);
+  await tick(0);
+  await tick(1);
+  expect(state.has('daily/example-production/2026-10-09')).toBe(true);
+  expect(heartbeat().storedOnly).toBe('2026-10-09');
+  expect(heartbeat().daily).toBeUndefined();
+  expect(calls('period=yesterday')).toHaveLength(1);
+  expect(calls('telegram.org')).toHaveLength(0);
+  scenario.web = false;
+  await tick(2);
+  await expect(tick(3)).rejects.toThrow('delivery failed');
+  expect(heartbeat().deliveryFailed).toBe(true);
+  env.TELEGRAM_CHAT_ID = 'mock';
+  await tick(4);
+  await tick(5);
+  expect(heartbeat().daily).toBe('2026-10-09');
+  expect(heartbeat().storedOnly).toBeUndefined();
+  expect(calls('telegram.org')).toHaveLength(2);
+});
 it('distinguishes a missing source and a quiet day and makes unsuccessful Telegram deliveries retryable', async () => {
   const { env, scenario, tick, state } = fixture();
   scenario.source = false;
