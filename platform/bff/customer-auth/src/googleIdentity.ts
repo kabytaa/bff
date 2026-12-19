@@ -45,6 +45,12 @@ export async function loadGoogleIdentityApi(): Promise<GoogleIdentityApi> {
   );
   const script = existing ?? document.createElement('script');
   if (!existing) {
+    // Google validates the origin on its button iframe. Set the policy only
+    // after a valid challenge, without sharing the transaction query.
+    const referrer = document.createElement('meta');
+    referrer.name = 'referrer';
+    referrer.content = 'strict-origin';
+    document.head.append(referrer);
     script.src = GOOGLE_IDENTITY_SCRIPT;
     script.async = true;
     script.dataset.customerGoogleIdentity = 'true';

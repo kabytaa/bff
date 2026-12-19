@@ -32,6 +32,12 @@ fragments and other routes stay with the sign-in and checkout handlers.
 The host remains excluded from search. The Cloudflare redirect rule for
 `auth.tofler.app` upgrades HTTP to HTTPS while preserving paths and queries.
 
+The default referrer policy is `no-referrer`. After the BFF validates a
+sign-in challenge, the Google client loader sets `strict-origin` for that
+document so the Google button can verify its origin. Paths and transaction
+queries stay out of the referrer. The public page and checkout do not load
+the Google client. See [Google Identity Services setup](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid).
+
 For domain review, verify the bare URL with and without JavaScript, the
 links to Studio and a malformed sign-in link. A 200 response alone can
 mask a blank page or an expired-request error. Check the existing review

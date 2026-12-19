@@ -1,7 +1,10 @@
+// @vitest-environment jsdom
+
 import { describe, expect, it, vi } from 'vitest';
 
 import type { CustomerAuthTransactionChallenge } from '@bff/contracts';
 import {
+  loadGoogleIdentityApi,
   renderGoogleIdentityButton,
   type GoogleIdentityApi,
 } from './googleIdentity';
@@ -25,6 +28,23 @@ const challenge: CustomerAuthTransactionChallenge = {
 };
 
 describe('Google Identity Services button', () => {
+  it('enables origin-only referrers before the Google client and its button load', async () => {
+    expect(document.head.querySelector('meta[name="referrer"]')).toBeNull();
+    const pending = loadGoogleIdentityApi();
+    const script = document.head.querySelector(
+      'script[data-customer-google-identity]',
+    );
+    const policy = script?.previousElementSibling;
+    expect(policy?.getAttribute('name')).toBe('referrer');
+    expect(policy?.getAttribute('content')).toBe('strict-origin');
+    script?.dispatchEvent(new Event('error'));
+    await expect(pending).rejects.toThrow(
+      'Google Identity Services could not be loaded',
+    );
+    script?.remove();
+    policy?.remove();
+  });
+
   it('binds the BFF nonce and returns the credential without decoding it', () => {
     let callback: ((response: { credential: string }) => void) | undefined;
     const initialize = vi.fn<GoogleIdentityApi['initialize']>((options) => {
