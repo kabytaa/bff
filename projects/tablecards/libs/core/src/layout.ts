@@ -243,12 +243,26 @@ interface FittedName {
 }
 
 interface FittedGuestText extends FittedName {
+  readonly detailOffset: number;
   readonly tableSize?: number;
   readonly markerSize?: number;
 }
 
-const NAME_MAXIMUM_WIDTH = FINISHED_CARD.width - 48;
-const NAME_VERTICAL_INSET = 16;
+// Clear rectangles measured on the six pinned 7:4 illustrations, in points
+// from the edges of an upright face. Recheck these when artwork changes.
+// Custom artwork uses the neutral minimal-ivory geometry in both renderers.
+const TEXT_INSETS = {
+  'minimal-ivory': { side: 24, top: 16, bottom: 16 },
+  'garden-sage': { side: 36, top: 42, bottom: 40 },
+  'coastal-blue': { side: 39, top: 16, bottom: 30 },
+  'rosewater-frame': { side: 44, top: 26, bottom: 26 },
+  'midnight-gold': { side: 41, top: 20, bottom: 20 },
+  'modern-charcoal': { side: 27, top: 32, bottom: 32 },
+} as const satisfies Record<
+  DesignId,
+  { side: number; top: number; bottom: number }
+>;
+type TextInsets = (typeof TEXT_INSETS)[DesignId];
 const NAME_DETAIL_GAP = 6;
 // Conservative reserve below the PDF's ascender-centered text baseline.
 // Both pinned Noto fonts have a descent below 0.35 em; SVG shares these bounds.
@@ -307,6 +321,8 @@ function fitName(
   detailMetrics: FontMetrics,
   tableSize: number | undefined,
   markerSize: number | undefined,
+  insets: TextInsets,
+  detailOffset: number,
   style?: NameStyle,
 ): FittedName | undefined {
   const maximumSize =
@@ -321,11 +337,12 @@ function fitName(
         : hasDetails
           ? 10
           : 0);
-  let minimumY = NAME_VERTICAL_INSET;
-  let maximumY = FINISHED_CARD.height - NAME_VERTICAL_INSET;
+  const maximumWidth = FINISHED_CARD.width - 2 * insets.side;
+  let minimumY: number = insets.bottom;
+  let maximumY = FINISHED_CARD.height - insets.top;
   for (const [size, offset] of [
-    [tableSize, 20],
-    [markerSize, tableSize === undefined ? 20 : 34],
+    [tableSize, detailOffset],
+    [markerSize, tableSize === undefined ? detailOffset : detailOffset + 14],
   ] as const) {
     if (size === undefined) continue;
     const halfHeight = detailMetrics.heightAtSize(size) / 2;
@@ -354,13 +371,20 @@ function fitName(
     // quarter-point size (important for embedded-font 500-card exports).
     const widths = lines.map((line) => metrics.widthOfTextAtSize(line, 1));
     for (let size = maximumSize; size >= minimumSize; size -= 0.25) {
-      if (widths.some((width) => width * size > NAME_MAXIMUM_WIDTH)) continue;
+      const width = Math.max(...widths) * size;
+      // The middle strip between the two sprigs is wider. Keep long
+      // lines large when the entire block fits inside that strip.
+      const middleStrip = width > maximumWidth;
+      if (middleStrip && (insets !== TEXT_INSETS['garden-sage'] || width > 196))
+        continue;
       const lineHeight = size * 1.25;
       const upperExtent =
         metrics.heightAtSize(size) / 2 + ((lines.length - 1) * lineHeight) / 2;
       const lowerExtent = upperExtent + size * DESCENDER_RESERVE_EM;
-      const lowestCenter = minimumY + lowerExtent;
-      const highestCenter = maximumY - upperExtent;
+      const lowestCenter =
+        (middleStrip ? Math.max(minimumY, 47) : minimumY) + lowerExtent;
+      const highestCenter =
+        (middleStrip ? Math.min(maximumY, 94) : maximumY) - upperExtent;
       if (lowestCenter > highestCenter) continue;
       const center = Math.max(
         lowestCenter,
@@ -370,7 +394,8 @@ function fitName(
         nameSize: size,
         nameLines: Object.freeze([...lines]),
         nameLineHeight: lineHeight,
-        nameOffset: center - FINISHED_CARD.height / 2,
+        // Embedded and pinned metrics may differ by a floating-point ulp.
+        nameOffset: Number((center - FINISHED_CARD.height / 2).toFixed(10)),
       });
     }
     return undefined;
@@ -406,6 +431,7 @@ function fitName(
 function fitGuest(
   guest: GuestRow,
   guestIndex: number,
+  designId: DesignId,
   metrics: FontMetrics,
   nameMetrics: FontMetrics = metrics,
   nameStyle?: NameStyle,
@@ -435,14 +461,39 @@ function fitGuest(
     guest.table === undefined || metrics.supportsText(guest.table);
   const markerSupported =
     guest.marker === undefined || metrics.supportsText(guest.marker);
+  const insets = TEXT_INSETS[designId];
+  const detailWidth = Math.min(200, FINISHED_CARD.width - 2 * insets.side);
   const tableSize =
     guest.table === undefined || !tableSupported
       ? undefined
-      : fitText(guest.table, metrics, 200, 11, 7);
+      : fitText(guest.table, metrics, detailWidth, 11, 7);
   const markerSize =
     guest.marker === undefined || !markerSupported
       ? undefined
-      : fitText(guest.marker, metrics, 200, 9, 6);
+      : fitText(guest.marker, metrics, detailWidth, 9, 6);
+  // Keep the outside label off the decoration. A second label sits
+  // 14 pt beyond the first. Reserve its ascent or descent as appropriate.
+  const outerSize = markerSize ?? tableSize ?? 0;
+  const above = nameStyle?.position === 'bottom';
+  const outerExtent =
+    metrics.heightAtSize(outerSize) / 2 +
+    (above ? 0 : outerSize * DESCENDER_RESERVE_EM);
+  let outerInset: number = above ? insets.top : insets.bottom;
+  // Short table numbers can sit between the bottom leaves. Keep the
+  // extra room for two-line names and for cards with a meal marker.
+  const label = guest.marker ?? guest.table;
+  if (designId === 'garden-sage' && !above && label && outerSize) {
+    const labelWidth = metrics.widthOfTextAtSize(label, outerSize);
+    if (labelWidth <= 34) outerInset = 29;
+    else if (labelWidth <= 150) outerInset = 37;
+  }
+  const detailOffset = Math.min(
+    designId === 'garden-sage' ? 25 : 20,
+    FINISHED_CARD.height / 2 -
+      outerInset -
+      outerExtent -
+      (markerSize && tableSize ? 14 : 0),
+  );
   const name = nameSupported
     ? fitName(
         guest.name,
@@ -450,6 +501,8 @@ function fitGuest(
         metrics,
         tableSize,
         markerSize,
+        insets,
+        detailOffset,
         nameStyle,
       )
     : undefined;
@@ -482,6 +535,7 @@ function fitGuest(
     ok: true,
     fitted: Object.freeze({
       ...name,
+      detailOffset,
       ...(tableSize === undefined ? {} : { tableSize }),
       ...(markerSize === undefined ? {} : { markerSize }),
     }),
@@ -536,6 +590,7 @@ export function preflightRender(
     const fitted = fitGuest(
       parsed.data,
       index,
+      input.designId,
       metrics,
       selectedNameMetrics,
       input.nameStyle,
@@ -596,7 +651,7 @@ function addFace(
         type: 'text',
         text: normalizeRenderText(guest.table),
         centerX: x + FINISHED_CARD.width / 2,
-        centerY: centerY - detailsDirection * 20,
+        centerY: centerY - detailsDirection * fitted.detailOffset,
         fontSize: fitted.tableSize,
         color: design.palette.secondaryText,
         rotation,
@@ -611,7 +666,9 @@ function addFace(
         text: normalizeRenderText(guest.marker),
         centerX: x + FINISHED_CARD.width / 2,
         centerY:
-          centerY - detailsDirection * (guest.table === undefined ? 20 : 34),
+          centerY -
+          detailsDirection *
+            (fitted.detailOffset + (guest.table === undefined ? 0 : 14)),
         fontSize: fitted.markerSize,
         color: design.palette.accent,
         rotation,
@@ -740,6 +797,7 @@ function createCardsPage(
     const fitted = fitGuest(
       guest,
       guestOffset + slot,
+      design.id,
       metrics,
       nameMetrics,
       nameStyle,
@@ -853,7 +911,7 @@ export function renderDesignFaceToSvg(
 ): string {
   const design = getDesignDefinition(designId);
   const guest = { name: 'Alex Morgan', table: 'TABLE 8' };
-  const fitted = fitGuest(guest, 0, APPROXIMATE_NOTO_SANS_METRICS);
+  const fitted = fitGuest(guest, 0, designId, APPROXIMATE_NOTO_SANS_METRICS);
   if (!fitted.ok) throw new RenderPreflightError(fitted.issues);
   const commands: RenderCommand[] = [];
   addFace(commands, guest, fitted.fitted, design, 0, 0, 0);
@@ -938,7 +996,13 @@ export function renderManifestPageToSvg(
       // CSS is required: browsers do not consistently honor the font-* SVG
       // presentation attributes. Geometric precision also avoids inheriting
       // UI legibility/hinting adjustments that change scaled preview advances.
-      return `<text x="${command.centerX}" y="${y}" text-anchor="middle" dominant-baseline="middle" font-family="${escapeXml(family)}" style="font-kerning:none;font-variant-ligatures:none;text-rendering:geometricPrecision" font-size="${command.fontSize}" fill="${command.color}"${transform}>${escapeXml(command.text)}</text>`;
+      // Match the PDF alphabetic baseline. SVG "middle" uses x-height,
+      // which lifted the preview into the leaves. Rotate about the face text
+      // center, not the adjusted baseline.
+      const font =
+        command.fontFamily === 'serif' ? NOTO_SERIF_METRICS : NOTO_SANS_METRICS;
+      const baseline = y + font.heightAtSize(command.fontSize) / 2;
+      return `<text x="${command.centerX}" y="${baseline}" text-anchor="middle" xml:space="preserve" font-family="${escapeXml(family)}" style="font-kerning:none;font-variant-ligatures:none;text-rendering:geometricPrecision" font-size="${command.fontSize}" fill="${command.color}"${transform}>${escapeXml(command.text)}</text>`;
     })
     .join('');
   const sheetNumber = manifest.pages

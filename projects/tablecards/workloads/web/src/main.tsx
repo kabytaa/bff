@@ -1,5 +1,4 @@
 import { createBffAuthBrowserClient } from '@tofler/bff-auth/browser';
-import { BffConvexProvider } from '@tofler/bff-auth/convex/client';
 import { BffAuthProvider } from '@tofler/bff-auth/react';
 import { ConvexReactClient } from 'convex/react';
 import { StrictMode } from 'react';
@@ -8,7 +7,7 @@ import { RouterProvider } from 'react-router-dom';
 
 import { TableCardsApplicationProvider } from './application-context';
 import { readTableCardsWebConfiguration } from './config';
-import { tableCardsRouter } from './router';
+import { createTableCardsRouter } from './router';
 import { AccountNavigation } from './auth-navigation';
 import { configureAnalytics } from './analytics';
 import './styles.css';
@@ -16,12 +15,9 @@ import './analytics-choice.css';
 
 const rootElement = document.getElementById('root');
 if (!rootElement) throw new Error('TableCards root element is missing');
+// The router owns the canonical once the static homepage becomes interactive.
+document.head.querySelector('link[data-static-home]')?.remove();
 const root = createRoot(rootElement);
-const navigateAccount = (path: string) => {
-  void tableCardsRouter.navigate(path, { replace: true });
-};
-const currentPathname = () => tableCardsRouter.state.location.pathname;
-
 try {
   const configuration = readTableCardsWebConfiguration();
   configureAnalytics(configuration.analytics);
@@ -35,6 +31,12 @@ try {
   });
   const convexClient = new ConvexReactClient(configuration.convexUrl);
 
+  const tableCardsRouter = createTableCardsRouter(convexClient);
+  const navigateAccount = (path: string) => {
+    void tableCardsRouter.navigate(path, { replace: true });
+  };
+  const currentPathname = () => tableCardsRouter.state.location.pathname;
+
   root.render(
     <StrictMode>
       <BffAuthProvider client={authClient}>
@@ -42,19 +44,16 @@ try {
           navigate={navigateAccount}
           pathname={currentPathname}
         />
-        <BffConvexProvider client={convexClient}>
-          <TableCardsApplicationProvider
-            operations={{
-              apiBaseUrl: configuration.bffBaseUrl,
-              environmentKey: configuration.environmentKey,
-            }}
-            developmentControlsEnabled={
-              configuration.developmentControlsEnabled
-            }
-          >
-            <RouterProvider router={tableCardsRouter} />
-          </TableCardsApplicationProvider>
-        </BffConvexProvider>
+
+        <TableCardsApplicationProvider
+          operations={{
+            apiBaseUrl: configuration.bffBaseUrl,
+            environmentKey: configuration.environmentKey,
+          }}
+          developmentControlsEnabled={configuration.developmentControlsEnabled}
+        >
+          <RouterProvider router={tableCardsRouter} />
+        </TableCardsApplicationProvider>
       </BffAuthProvider>
     </StrictMode>,
   );

@@ -101,7 +101,7 @@ describe('Optional analytics', () => {
     const initializations = sdk.init.mock.calls.length;
     const initial = mount();
     track('landing_viewed');
-    fireEvent.click(screen.getByText('Decline analytics'));
+    fireEvent.click(screen.getByText('No thanks'));
     initial.unmount();
     expect(mount().container.textContent).toBe('');
     track('create_clicked', { entry: 'hero' });
@@ -110,6 +110,45 @@ describe('Optional analytics', () => {
     expect(sdk.capture).not.toHaveBeenCalled();
     expect(analyticsChoice()).toBe('declined');
     expect(sessionStorage.length).toBe(0);
+  });
+
+  it('explains the benefit without a vendor pitch and leaves tracking off until saved', async () => {
+    mount();
+    const banner = screen.getByRole('complementary', {
+      name: 'Optional analytics',
+    });
+    expect(banner.textContent).toMatch(
+      /from adding names to getting your PDF/u,
+    );
+    expect(banner.textContent).toMatch(/names, emails and guest lists/u);
+    expect(banner.textContent).not.toMatch(
+      /PostHog|visit ID|minutes|no personal data/iu,
+    );
+    const toggle = screen.getByRole('checkbox', {
+      hidden: true,
+    }) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    fireEvent.click(toggle);
+    track('landing_viewed');
+    await vi.dynamicImportSettled();
+    expect(analyticsChoice()).toBe('pending');
+    expect(sdk.capture).not.toHaveBeenCalled();
+    fireEvent.submit(toggle.form!);
+    expect(analyticsChoice()).toBe('allowed');
+    await vi.waitFor(() => expect(sdk.capture).toHaveBeenCalledOnce());
+  });
+
+  it('saves an unchecked preference as declined without a visit ID', async () => {
+    mount();
+    const toggle = screen.getByRole('checkbox', {
+      hidden: true,
+    }) as HTMLInputElement;
+    fireEvent.submit(toggle.form!);
+    expect(analyticsChoice()).toBe('declined');
+    track('create_clicked', { entry: 'hero' });
+    await vi.dynamicImportSettled();
+    expect(sessionStorage.length).toBe(0);
+    expect(sdk.capture).not.toHaveBeenCalled();
   });
 
   it('deduplicates remounts and stops queued and subsequent events on withdrawal', async () => {

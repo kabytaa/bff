@@ -1,7 +1,7 @@
 # TableCards Application
 
 Created: 2026-09-28
-Updated: 2026-10-25
+Updated: 2026-12-20
 Status: Accepted — Build 3 no-charge preview deployed in development and production
 
 This document defines the customer-facing TableCards application experience:
@@ -285,7 +285,7 @@ the inspected development code and identifies consequential differences.
 The landing page explains the problem and gets out of the way. It contains:
 
 - the one-sentence outcome and PDF-only clarification;
-- one representative card/sheet example;
+- event examples and a downloadable sample sheet;
 - primary `Create free` and secondary `Log in` actions;
 - a short three-step explanation;
 - the accepted four-offer pricing summary;
@@ -296,11 +296,25 @@ development controls. Returning signed-in users may still visit it; the header
 also gives them a direct Projects action.
 
 **Delivered:** [Landing](../workloads/web/src/pages/landing-page.tsx) contains
-the PDF-only hero, CSS card example, three-step explanation, four pricing
-cards and native FAQ disclosures. The first FAQ is open by default. The shared
-footer has policy/contact routes with truthful preview-only disclosures.
-Paid pricing actions authenticate if necessary, then open
-`/settings?offer=<offer>` to start checkout; they are not inert price cards.
+the PDF-only hero, three-step explanation, four pricing cards and native FAQ
+disclosures. The [public homepage](../workloads/web/README.md#public-homepage-and-film)
+includes a captioned film, a sample sheet and free design examples for a
+company dinner, garden wedding and birthday party. The first FAQ is open by
+default. The footer links to policies and contact options. The Free plan opens
+the creator. Unavailable paid offers show prices and let visitors check account access.
+
+The [optional analytics panel](../workloads/web/src/analytics-choice.tsx)
+sits at the bottom of the viewport while the examples are in view. On shorter
+screens it appears as the visitor scrolls past the film and sample. Visitors
+can keep creating without deciding. The prompt asks for help simplifying the
+steps from adding names to getting a PDF. “Allow analytics” comes first in dark
+terracotta. “No thanks” uses warm charcoal. Both buttons take one tap and have
+the same size. Settings explains essential operation and gives an example
+of what the optional analytics checkbox covers, such as a guest list failing
+to load. The box starts unchecked. Cancel or Escape discards edits. Privacy in the footer lets a visitor
+change the saved choice and expand “What analytics collects” for details.
+The [December 20 review](reviews/261220-optional-analytics.md)
+covers the invitation and privacy settings.
 
 ### Creator `/create`
 

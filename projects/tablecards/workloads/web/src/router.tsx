@@ -1,7 +1,10 @@
-import { createBrowserRouter, Link } from 'react-router-dom';
+import { BffConvexProvider } from '@tofler/bff-auth/convex/client';
+import type { ConvexReactClient } from 'convex/react';
+import { createBrowserRouter, Link, Outlet } from 'react-router-dom';
 
 import { ApplicationShell } from './layouts/application-shell';
 import { PublicShell } from './layouts/public-shell';
+import { Component as LandingPage } from './pages/landing-page';
 import { PolicyPage } from './pages/policy-page';
 import { ContactPage, SupportSurveyPage, TableCardsHelpRoot } from './help';
 
@@ -18,45 +21,71 @@ function RouteError() {
   );
 }
 
-export const tableCardsRouter = createBrowserRouter([
-  {
-    element: <TableCardsHelpRoot />,
-    children: [
-      {
-        element: <PublicShell />,
-        errorElement: <RouteError />,
-        children: [
-          { index: true, lazy: () => import('./pages/landing-page') },
-          { path: 'privacy', element: <PolicyPage kind="privacy" /> },
-          { path: 'terms', element: <PolicyPage kind="terms" /> },
-          { path: 'contact', element: <ContactPage /> },
-          { path: 'support/feedback', element: <SupportSurveyPage /> },
-          {
-            path: 'invite/:invitationToken',
-            lazy: () => import('./pages/invitation-page'),
-          },
-          { path: '*', element: <RouteError /> },
-        ],
-      },
-      {
-        path: 'create',
-        lazy: () => import('./pages/create-page'),
-        errorElement: <RouteError />,
-      },
-      {
-        element: <ApplicationShell />,
-        errorElement: <RouteError />,
-        children: [
-          { path: 'projects', lazy: () => import('./pages/projects-page') },
-          {
-            path: 'projects/:projectId',
-            lazy: () => import('./pages/project-page'),
-          },
-          { path: 'designs', lazy: () => import('./pages/designs-page') },
-          { path: 'settings', lazy: () => import('./pages/account-page') },
-          { path: 'settings/team', lazy: () => import('./pages/team-page') },
-        ],
-      },
-    ],
-  },
-]);
+export function createTableCardsRouter(client: ConvexReactClient) {
+  return createBrowserRouter([
+    {
+      element: <TableCardsHelpRoot />,
+      children: [
+        // The public film must survive the initial session check. Convex
+        // remounts its children on identity changes, including loading → guest.
+        {
+          element: <PublicShell />,
+          errorElement: <RouteError />,
+          children: [{ index: true, element: <LandingPage /> }],
+        },
+        {
+          element: (
+            <BffConvexProvider client={client}>
+              <Outlet />
+            </BffConvexProvider>
+          ),
+          children: [
+            {
+              element: <PublicShell />,
+              errorElement: <RouteError />,
+              children: [
+                { path: 'privacy', element: <PolicyPage kind="privacy" /> },
+                { path: 'terms', element: <PolicyPage kind="terms" /> },
+                { path: 'contact', element: <ContactPage /> },
+                { path: 'support/feedback', element: <SupportSurveyPage /> },
+                {
+                  path: 'invite/:invitationToken',
+                  lazy: () => import('./pages/invitation-page'),
+                },
+                { path: '*', element: <RouteError /> },
+              ],
+            },
+            {
+              path: 'create',
+              lazy: () => import('./pages/create-page'),
+              errorElement: <RouteError />,
+            },
+            {
+              element: <ApplicationShell />,
+              errorElement: <RouteError />,
+              children: [
+                {
+                  path: 'projects',
+                  lazy: () => import('./pages/projects-page'),
+                },
+                {
+                  path: 'projects/:projectId',
+                  lazy: () => import('./pages/project-page'),
+                },
+                { path: 'designs', lazy: () => import('./pages/designs-page') },
+                {
+                  path: 'settings',
+                  lazy: () => import('./pages/account-page'),
+                },
+                {
+                  path: 'settings/team',
+                  lazy: () => import('./pages/team-page'),
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  ]);
+}

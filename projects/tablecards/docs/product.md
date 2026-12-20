@@ -1,6 +1,6 @@
 # TableCards MVP Product Specification
 
-Updated: 2026-12-19.
+Updated: 2026-12-20.
 
 Status: [Free production release](operations.md#december-19-free-launch) live. Paid checkout remains disabled.
 
@@ -132,6 +132,14 @@ impossible fits still fail explicitly. The same layout protects card-edge and
 table/meal-detail clearance on both folded faces. The example list mixes short,
 medium, accented and long names instead of showing four extreme names first.
 This does not alter saved guest content or already downloaded PDFs.
+
+The December 20 layout update also gives each predefined design
+room for its own borders and illustrations. Names and labels can shrink or
+move within those limits. For uploaded and AI backgrounds the browser checks
+for low contrast or strong patterns behind each name and points to the first
+sheet that may need attention. This is a visual aid. It can miss details
+or flag an intentional effect. It leaves artwork, styling and export access
+under the customer's control.
 
 ## Designs
 

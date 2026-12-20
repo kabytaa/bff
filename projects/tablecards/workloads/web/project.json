@@ -24,7 +24,7 @@
         { "env": "VITE_TABLECARDS_POSTHOG_HOST" }
       ],
       "options": {
-        "command": "vite build --config projects/tablecards/workloads/web/vite.config.ts && tsx --tsconfig tsconfig.base.json projects/tablecards/workloads/web/scripts/generate-print-test.ts dist/projects/tablecards/workloads/web/six-card-landscape-print-test.pdf"
+        "command": "vite build --config projects/tablecards/workloads/web/vite.config.ts && tsx --tsconfig tsconfig.base.json projects/tablecards/workloads/web/scripts/generate-print-test.ts dist/projects/tablecards/workloads/web/six-card-landscape-print-test.pdf && tsx --tsconfig tsconfig.base.json projects/tablecards/workloads/web/scripts/prerender-home.ts dist/projects/tablecards/workloads/web"
       },
       "outputs": ["{workspaceRoot}/dist/projects/tablecards/workloads/web"]
     },

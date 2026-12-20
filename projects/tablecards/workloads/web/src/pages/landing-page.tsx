@@ -1,4 +1,5 @@
 import {
+  DESIGN_CATALOG,
   OFFER_CATALOG,
   PUBLIC_OFFER_AVAILABILITY,
   PUBLIC_WEBSITE_ORIGIN,
@@ -6,8 +7,28 @@ import {
 } from '@tablecards/core/catalog';
 import { useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { PlaceCardFilm } from './place-card-film';
+import { AnalyticsChoice } from '../analytics-choice';
 import { track } from '../analytics';
 import { PublicSessionAction } from '../public-session-action';
+
+const eventExamples = [
+  {
+    occasion: 'Company dinner',
+    design: DESIGN_CATALOG['minimal-ivory'],
+    alt: 'Jordan Lee, Table 7, with fine engraved corners on ivory.',
+  },
+  {
+    occasion: 'Garden wedding',
+    design: DESIGN_CATALOG['garden-sage'],
+    alt: 'Sofía Elena Martínez on two lines above Table 4, framed by green leaves.',
+  },
+  {
+    occasion: 'Birthday party',
+    design: DESIGN_CATALOG['midnight-gold'],
+    alt: 'Maya Brooks, Table 2, with Art Deco fans in each corner.',
+  },
+];
 
 const offerFeatures: Record<OfferId, readonly string[]> = {
   free: ['25 cards', '1 active project', '3 designs', '1 AI batch'],
@@ -33,7 +54,7 @@ const offerActions: Record<OfferId, string> = {
   studio: 'Start Studio',
 };
 
-export function Component() {
+export function Component({ prerender = false }: { prerender?: boolean }) {
   const location = useLocation();
   useEffect(() => {
     const section =
@@ -44,19 +65,21 @@ export function Component() {
   }, [location.hash, location.search]);
   return (
     <main className="landing-page" id="public-content" tabIndex={-1}>
-      {window.location.origin === PUBLIC_WEBSITE_ORIGIN &&
+      {!prerender &&
+        window.location.origin === PUBLIC_WEBSITE_ORIGIN &&
         location.pathname === '/' && (
           <link rel="canonical" href={PUBLIC_WEBSITE_ORIGIN + '/'} />
         )}
       <section className="hero" aria-labelledby="landing-title">
         <div className="hero-copy">
-          <p className="eyebrow">Your guest list, ready for the table</p>
+          <p className="eyebrow">Weddings · Company dinners · Birthdays</p>
           <h1 id="landing-title">
-            Printable wedding <em>place cards</em>
+            Printable place cards <em>for any event</em>
           </h1>
           <p className="hero-lead">
-            Paste your guest list or upload a CSV or XLSX file. Preview every
-            folded card, then sign in to download a US Letter PDF.
+            Paste your guest list once. TableCards fits longer names across two
+            lines and flags anything that won’t fit. Preview every folded card
+            before you sign in.
           </p>
           <div className="hero-actions">
             <Link
@@ -66,26 +89,46 @@ export function Component() {
             >
               Create free — up to 25 cards
             </Link>
-            <PublicSessionAction
-              className="secondary-button"
-              signedInLabel="Open Projects"
-            />
+            {!prerender && (
+              <PublicSessionAction
+                className="secondary-button"
+                signedInLabel="Open Projects"
+              />
+            )}
           </div>
-          <p className="muted">Digital PDF only. No printing or shipping.</p>
+          <p className="muted">
+            Sign in to download a US Letter PDF. You print it.
+          </p>
         </div>
-        <div className="hero-art" aria-label="Example folded place cards">
-          <div className="linen" />
-          <div className="place-card place-card-back">
-            <span>Table 12</span>
-            <strong>Lin Manuel</strong>
-          </div>
-          <div className="place-card place-card-front">
-            <span>Table 12 · Vegan</span>
-            <strong>Ada Lovelace</strong>
-            <i aria-hidden="true">✦</i>
-          </div>
-        </div>
+        <PlaceCardFilm prerender={prerender} />
       </section>
+
+      {/* The bottom notice can follow the examples without covering the film or sample. */}
+      <div className="landing-examples">
+        <section
+          className="event-examples"
+          aria-label="Free place card designs by occasion"
+        >
+          {eventExamples.map(({ occasion, design, alt }) => (
+            <figure key={design.id}>
+              <img
+                src={`/examples/${design.id}.webp`}
+                width="720"
+                height="405"
+                loading="lazy"
+                fetchPriority="low"
+                alt={alt}
+              />
+              <figcaption>
+                {occasion}
+                <span>{design.name}</span>
+              </figcaption>
+            </figure>
+          ))}
+        </section>
+
+        {!prerender && <AnalyticsChoice />}
+      </div>
 
       <section className="how-section" id="how-it-works">
         <div className="section-intro centered">
@@ -97,13 +140,17 @@ export function Component() {
             [
               '01',
               'Bring the list',
-              'Use one row per guest. Only the name is required.',
+              'Paste names or upload a CSV or XLSX file. Include table numbers if you have them.',
             ],
-            ['02', 'Inspect every sheet', 'Check names, folds and page count.'],
+            [
+              '02',
+              'Make it yours',
+              'Choose a design or save your project and describe your theme to get four AI backgrounds. One free set per account.',
+            ],
             [
               '03',
               'Download the PDF',
-              'Print at Actual Size wherever you choose.',
+              'Sign in to download. Print at Actual Size, then trim and fold along the guides.',
             ],
           ].map(([number, title, copy]) => (
             <article key={number}>
@@ -175,7 +222,7 @@ export function Component() {
                   >
                     {offerActions[offerId]}
                   </Link>
-                ) : (
+                ) : prerender ? null : (
                   <PublicSessionAction
                     className="secondary-button"
                     intent="continue"

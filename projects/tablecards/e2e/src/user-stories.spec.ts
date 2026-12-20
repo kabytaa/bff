@@ -101,7 +101,9 @@ test.describe('public creation, import, authentication and navigation', () => {
     const persona = uniquePersona('public-story', testInfo.project.name);
     await page.goto('/');
     await expect(
-      page.getByRole('heading', { name: /Printable wedding place cards/u }),
+      page.getByRole('heading', {
+        name: /Printable place cards for any event/u,
+      }),
     ).toBeVisible();
     await expect(page.getByText('$0')).toBeVisible();
     await expect(page.getByText('$5')).toBeVisible();

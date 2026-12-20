@@ -17,7 +17,7 @@ export function PolicyPage({ kind }: { readonly kind: PolicyKind }) {
     >
       <p className="eyebrow">TableCards</p>
       <h1 id="policy-title">{title}</h1>
-      <p>Updated December {kind === 'privacy' ? 14 : 5}, 2026.</p>
+      <p>Updated December {kind === 'privacy' ? 20 : 5}, 2026.</p>
       <p>
         KooMasha Solutions operates TableCards under its Tofler Studio brand.
         Read the{' '}
@@ -32,23 +32,41 @@ export function PolicyPage({ kind }: { readonly kind: PolicyKind }) {
         <>
           <h2>Optional analytics</h2>
           <p>
-            If you allow analytics, we use PostHog in the EU to learn where
-            people get stuck, from their first visit through preview, sign-in,
-            export and checkout. Events include a general traffic source and
-            screen size category, import method, card count range, design
-            category, selected offer and broad error categories. PostHog
-            receives connection information such as your IP address when your
-            browser sends an event.
-          </p>
-          <p>
-            We exclude guest names, file contents, account details and payment
-            information. We do not record your screen. Your browser remembers
-            your choice. A random visit ID in this tab expires after 30 minutes.
-            Turning analytics off stops future collection and clears the visit.
-            All features work either way.
+            Help us see where people get stuck creating cards. All features work
+            with analytics on or off.
           </p>
           <AnalyticsChoice settings />
+          <details className="analytics-details">
+            <summary>What analytics collects</summary>
+            <p>
+              If you allow analytics, we use PostHog in the EU to see which
+              steps you take, from opening TableCards to previewing cards,
+              signing in, exporting a PDF or starting checkout.
+            </p>
+            <p>
+              We include general traffic source, screen size category, import
+              method, card count range, design category, selected offer and
+              broad error categories. PostHog receives connection information
+              such as your IP address when your browser sends an event.
+            </p>
+            <p>
+              Analytics excludes names, email addresses, guest lists, file
+              contents, account details and payment information. We never record
+              your screen.
+            </p>
+            <p>
+              Your browser remembers your choice. A random visit ID links steps
+              in this tab for up to 30 minutes. Turning analytics off clears
+              that ID and stops future analytics events.
+            </p>
+          </details>
           <h2>What the app stores</h2>
+          <p>
+            With either choice, we count page requests, signups and successful
+            PDF exports to understand usage. We record failures to fix problems.
+            For example, a failed export can include an error code and internal
+            user, account and project IDs so we can investigate.
+          </p>
           <p>
             Signing in uses the shared Tofler authentication service. It stores
             your verified identity, workspace memberships and session

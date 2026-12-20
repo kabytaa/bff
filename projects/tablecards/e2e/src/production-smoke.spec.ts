@@ -121,7 +121,7 @@ test('the search landing page points to itself only until Create opens', async (
   page,
 }) => {
   await page.goto('/?utm_source=organic');
-  await expect(page).toHaveTitle(/Printable Wedding Place Cards/u);
+  await expect(page).toHaveTitle(/Printable Place Cards for Any Event/u);
   const canonical = page.locator('head link[rel="canonical"]');
   await expect(canonical).toHaveAttribute(
     'href',
@@ -148,7 +148,7 @@ test('public pricing, creator, long names and cards-only preview work without de
 }, info) => {
   await page.goto('/');
   await expect(
-    page.getByRole('heading', { name: /Printable wedding place cards/u }),
+    page.getByRole('heading', { name: /Printable place cards for any event/u }),
   ).toBeVisible();
   for (const offer of Object.values(OFFER_CATALOG)) {
     const card = page.getByRole('article').filter({

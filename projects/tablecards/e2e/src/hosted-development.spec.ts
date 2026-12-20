@@ -151,7 +151,7 @@ test('mobile creator is step focused and has no horizontal page overflow @smoke'
   const home = await page.goto('/');
   expect(home?.headers()['x-robots-tag']).toContain('noindex');
   await expect(
-    page.getByRole('heading', { name: /Printable wedding place cards/u }),
+    page.getByRole('heading', { name: /Printable place cards for any event/u }),
   ).toBeVisible();
   await expect(page.locator('link[rel="canonical"]')).toHaveCount(0);
   const landingResources = await page.evaluate(() =>
@@ -166,8 +166,7 @@ test('mobile creator is step focused and has no horizontal page overflow @smoke'
   await expect(
     page.getByRole('heading', { name: 'Build your first sheet' }),
   ).toHaveCount(0);
-  // Wait for the initial session probe to finish so its provider remount cannot
-  // replace the landing route while WebKit is following the creator link.
+  // Wait for the public navigation to show the signed-out action.
   await expect(
     page.getByRole('banner').getByRole('link', { name: 'Log in', exact: true }),
   ).toBeVisible();

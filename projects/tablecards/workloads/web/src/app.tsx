@@ -43,6 +43,7 @@ import { aiInputWasRejected, safeProductMessage } from './product-error';
 import { ACCOUNT_CHANGE_EVENT, WorkspaceSelector } from './auth-navigation';
 import { PreviewDialog } from './preview-dialog';
 import { useTableCardsBackend } from './use-tablecards-backend';
+import { useCrowdedSheet } from './artwork-readability';
 import { useArtwork } from './use-artwork';
 import { MetadataPageControls, useMetadataPages } from './metadata-pages';
 import {
@@ -281,6 +282,13 @@ function DesignPicker({
   );
 }
 
+const defaultArtworkStyle: NameStyle = {
+  color: DESIGN_CATALOG['minimal-ivory'].palette.text,
+  position: 'center',
+  size: 'large',
+  font: 'sans',
+};
+
 export function SheetPreview({
   guests,
   designId,
@@ -349,6 +357,7 @@ export function SheetPreview({
     pageIndex,
     title,
   ]);
+  const crowdedSheet = useCrowdedSheet(backgroundImageHref, preview?.manifest);
   const totalPages = preview?.manifest.pages.length ?? 0;
   const previewSheet = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -447,6 +456,22 @@ export function SheetPreview({
           </button>
         </div>
       </div>
+      {crowdedSheet >= 0 && (
+        <p role="status" className="print-callout">
+          The background may make a name hard to read on sheet{' '}
+          {crowdedSheet + 1}. Check the lettering before printing or try a
+          different background.
+          {crowdedSheet !== pageIndex && (
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => setPageIndex(crowdedSheet)}
+            >
+              View sheet {crowdedSheet + 1}
+            </button>
+          )}
+        </p>
+      )}
       <div
         ref={previewSheet}
         className="paper-preview"
@@ -1039,6 +1064,9 @@ export function Creator({
     state.status === 'authenticated' ? backend : null,
     customArtworkAddress,
   );
+  // The PDF renderer uses the neutral palette and bounds for custom art.
+  // A previously selected template should not affect its preview or fit.
+  const renderDesignId = customDesign ? 'minimal-ivory' : designId;
   const customArtworkUrl = selectedArtwork.url;
   const customArtworkState = customDesign
     ? !customArtworkAddress
@@ -1257,13 +1285,13 @@ export function Creator({
       preflightRender({
         guests: currentInput,
         title: title.trim() || 'Untitled event',
-        designId,
+        designId: renderDesignId,
         layoutId,
         ...(customDesign?.nameStyle
           ? { nameStyle: customDesign.nameStyle }
           : {}),
       }),
-    [currentInput, customDesign?.nameStyle, designId, layoutId, title],
+    [currentInput, customDesign?.nameStyle, renderDesignId, layoutId, title],
   );
   const resolveCurrentGuests = () => {
     if (fileTable) {
@@ -1303,7 +1331,7 @@ export function Creator({
     const currentFitIssues = preflightRender({
       guests: currentGuests,
       title: title.trim() || 'Untitled event',
-      designId,
+      designId: renderDesignId,
       layoutId,
       ...(customDesign?.nameStyle ? { nameStyle: customDesign.nameStyle } : {}),
     });
@@ -2112,15 +2140,14 @@ export function Creator({
                 <label>
                   Font
                   <select
-                    value={customDesign.nameStyle?.font ?? 'sans'}
+                    value={
+                      customDesign.nameStyle?.font ?? defaultArtworkStyle.font
+                    }
                     onChange={(event) => {
                       setCustomDesign({
                         ...customDesign,
                         nameStyle: {
-                          color: '#243026',
-                          position: 'center',
-                          size: 'medium',
-                          ...customDesign.nameStyle,
+                          ...(customDesign.nameStyle ?? defaultArtworkStyle),
                           font: event.target.value as NameStyle['font'],
                         },
                       });
@@ -2134,15 +2161,14 @@ export function Creator({
                 <label>
                   Size
                   <select
-                    value={customDesign.nameStyle?.size ?? 'medium'}
+                    value={
+                      customDesign.nameStyle?.size ?? defaultArtworkStyle.size
+                    }
                     onChange={(event) => {
                       setCustomDesign({
                         ...customDesign,
                         nameStyle: {
-                          color: '#243026',
-                          position: 'center',
-                          font: 'sans',
-                          ...customDesign.nameStyle,
+                          ...(customDesign.nameStyle ?? defaultArtworkStyle),
                           size: event.target.value as NameStyle['size'],
                         },
                       });
@@ -2157,15 +2183,15 @@ export function Creator({
                 <label>
                   Position
                   <select
-                    value={customDesign.nameStyle?.position ?? 'center'}
+                    value={
+                      customDesign.nameStyle?.position ??
+                      defaultArtworkStyle.position
+                    }
                     onChange={(event) => {
                       setCustomDesign({
                         ...customDesign,
                         nameStyle: {
-                          color: '#243026',
-                          size: 'medium',
-                          font: 'sans',
-                          ...customDesign.nameStyle,
+                          ...(customDesign.nameStyle ?? defaultArtworkStyle),
                           position: event.target.value as NameStyle['position'],
                         },
                       });
@@ -2181,15 +2207,14 @@ export function Creator({
                   Color
                   <input
                     type="color"
-                    value={customDesign.nameStyle?.color ?? '#243026'}
+                    value={
+                      customDesign.nameStyle?.color ?? defaultArtworkStyle.color
+                    }
                     onChange={(event) => {
                       setCustomDesign({
                         ...customDesign,
                         nameStyle: {
-                          position: 'center',
-                          size: 'medium',
-                          font: 'sans',
-                          ...customDesign.nameStyle,
+                          ...(customDesign.nameStyle ?? defaultArtworkStyle),
                           color: event.target.value,
                         },
                       });
@@ -2294,7 +2319,7 @@ export function Creator({
             showSummary={false}
             guests={currentInput}
             title={title.trim() || 'Untitled event'}
-            designId={designId}
+            designId={renderDesignId}
             layoutId={layoutId}
             artworkState={customArtworkState}
             {...(customArtworkUrl
@@ -2321,7 +2346,7 @@ export function Creator({
             previewConfirmed={!fileTable && pastedText === validatedText}
             guests={currentInput}
             title={title.trim() || 'Untitled event'}
-            designId={designId}
+            designId={renderDesignId}
             layoutId={layoutId}
             artworkState={customArtworkState}
             {...(customArtworkUrl

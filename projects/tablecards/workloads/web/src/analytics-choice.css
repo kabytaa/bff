@@ -3,25 +3,171 @@
   flex-wrap: wrap;
   gap: 0.6rem 1rem;
   align-items: center;
-  justify-content: space-between;
   background: var(--sage-wash);
   color: var(--forest);
-  font-size: 0.87rem;
-  line-height: 1.5;
-  padding: 0.8rem max(1rem, (100% - 82rem) / 2);
-}
-.analytics-choice a {
-  color: inherit;
-  font-weight: 650;
-}
-.analytics-choice .secondary-button {
-  padding-inline: 0.75rem;
-  min-height: 2.75rem;
-}
-.analytics-choice .inline-actions {
-  gap: 0.4rem;
-}
-.policy-page .analytics-choice {
+  font-size: 0.9rem;
   padding: 0.9rem;
   border-radius: 0.75rem;
+}
+
+.analytics-choice [role='status'] {
+  flex: 1 1 14rem;
+}
+
+.analytics-banner,
+.analytics-settings {
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 1.15rem;
+  box-shadow: 0 0.55rem 2.25rem rgb(61 41 22 / 16%);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.analytics-banner {
+  position: sticky;
+  bottom: max(1.25rem, env(safe-area-inset-bottom));
+  margin: 0 0 1.25rem 1.25rem;
+  width: min(27.5rem, 100% - 2.5rem);
+  padding: 0.4rem 1.25rem 0.875rem;
+}
+
+.analytics-heading,
+.analytics-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.analytics-heading h2 {
+  font-size: 1.4rem;
+  letter-spacing: -0.035em;
+  line-height: 1.15;
+  margin: 0;
+}
+
+.analytics-heading .text-button {
+  min-height: 2.75rem;
+  color: var(--forest);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.analytics-banner > p {
+  margin-bottom: 0.375rem;
+}
+.analytics-exclusion {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.8125rem;
+  color: var(--forest);
+}
+.analytics-exclusion svg {
+  flex: none;
+}
+.analytics-settings p {
+  margin-bottom: 0.9rem;
+  color: var(--ink-soft);
+}
+.analytics-actions {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.6rem;
+  margin-top: 0.75rem;
+}
+.analytics-actions .secondary-button {
+  min-height: 2.75rem;
+  padding: 0.45rem;
+  border-color: transparent;
+  color: var(--paper);
+  background: color-mix(in srgb, var(--ink) 40%, var(--ink-soft));
+}
+.analytics-actions .analytics-allow {
+  background: var(--terracotta-dark);
+}
+.analytics-actions .secondary-button:hover {
+  box-shadow: 0 0.25rem 0.7rem rgb(61 41 22 / 20%);
+}
+.analytics-settings {
+  width: min(28rem, 100% - 1.5rem);
+  max-height: 90dvh;
+  padding: 1.3rem;
+}
+.analytics-settings::backdrop {
+  background: rgb(44 36 31 / 42%);
+}
+.analytics-settings .analytics-heading h2 {
+  font-size: 1.8rem;
+}
+.analytics-row {
+  border-top: 1px solid var(--line);
+  margin: 0.75rem 0 0.3rem;
+  padding-top: 0.85rem;
+  min-height: 2.75rem;
+  font-size: 1rem;
+}
+.analytics-row span {
+  color: var(--forest);
+  font-size: 0.85rem;
+}
+label.analytics-row,
+.analytics-row input {
+  cursor: pointer;
+}
+.analytics-row input {
+  width: 1.35rem;
+  height: 1.35rem;
+  margin: 0;
+  accent-color: var(--forest);
+}
+.analytics-settings a {
+  color: var(--terracotta-dark);
+}
+.analytics-settings .button {
+  background: var(--terracotta-dark);
+}
+@media (max-width: 760px) {
+  .analytics-banner {
+    width: calc(100% - 1.25rem);
+    margin: 0 auto 1rem;
+    bottom: max(0.625rem, env(safe-area-inset-bottom));
+    padding: 0.25rem 0.875rem 0.875rem;
+  }
+  .analytics-banner > .analytics-heading h2 {
+    font-size: 1.22rem;
+  }
+  .analytics-settings p {
+    margin-bottom: 0.65rem;
+  }
+}
+
+.landing-examples {
+  display: flow-root;
+  margin-top: -2.25rem;
+}
+.landing-examples .event-examples {
+  padding-top: 2.25rem;
+}
+.landing-examples:has(.analytics-banner) .event-examples {
+  padding-bottom: 1.25rem;
+}
+.analytics-banner :focus-visible {
+  outline-color: var(--forest);
+}
+.analytics-settings .analytics-heading .text-button:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.analytics-details summary {
+  cursor: pointer;
+  min-height: 2.75rem;
+  padding-block: 0.75rem;
+  color: var(--forest);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
 }

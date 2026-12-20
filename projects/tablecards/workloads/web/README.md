@@ -37,6 +37,74 @@ pnpm exec tsx projects/tablecards/workloads/web/scripts/generate-site-icons.ts
 This maintenance command uses the repository's Playwright Chromium installation;
 normal builds copy the checked-in icons and do not launch a browser.
 
+## Public homepage and film
+
+The web build renders the public React layout and landing content to
+`home.html`. The two rules in `public/_redirects` serve it at `/` and send
+direct visits to `/home` back to the canonical path. Keep `index.html` empty
+of homepage content for the SPA fallback. The router takes over session
+controls, consent, help and the canonical link on startup. The existing
+`_headers` policy still controls search visibility.
+
+For a local check, run the web build with development settings, then run
+`pnpm exec wrangler dev --local --config projects/tablecards/workloads/web/wrangler.jsonc`
+from the repository root. Check the raw HTML at `/` and `/create`, then play,
+pause and seek in the film. Wrangler applies the asset routing that Vite's
+development server omits. The only Worker-first route is `/media/olivia.mp4`
+because [Workers static assets ignore byte ranges](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/#range-requests).
+Keep the clip small since a range request reads one backing buffer.
+
+*“A place at the table”* uses real editor captures and three free designs
+from the PDF renderer. Garden Sage appears at a wedding, Minimal Ivory at
+a company dinner and Midnight Gold at a birthday party. The names are
+fictional. The table settings are generated backgrounds. The card model
+projects actual PDF artwork onto two faces joined at the fold. The matching
+gallery under `public/examples/` uses these same designs. The wedding
+still shows the two-line example from the public sample.
+
+The film uses [Kyutai Pocket TTS](https://github.com/kyutai-labs/pocket-tts)
+US English narration (Azelma) and piano. The four floral
+styles illustrate one possible AI theme. The warning, two-line layout and
+folded preview come from TableCards. The film runs 44.75 seconds at 24 fps.
+Only its poster loads before interaction. A tap or keypress starts the
+inline player and adds English captions. Browsers with native HLS use
+the short segments under
+`public/media/olivia-v5/`. Other browsers use the MP4. If the stream fails
+or stalls at the start for eight seconds, the player switches to the MP4
+in place. A browser that requires another gesture offers an inline retry.
+Only the JavaScript-disabled page links directly to the MP4.
+
+The homepage sits outside the account-keyed Convex provider so session
+resolution cannot interrupt an early tap. The other routes retain that
+provider. The film tests in `remediation.spec.ts` exercise a pending session
+and failed playlist. Verify that playback advances and captions appear in
+the original tab. Keep the on-page and embedded attribution
+with the film. [“Growing Up” by Scott Buckley](https://www.scottbuckley.com.au/library/growing-up/)
+is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The excerpt was trimmed, faded and mixed with narration.
+
+When replacing the MP4, remux the same video and audio into a new versioned
+directory. Run the following inside that directory, then update the master
+`index.m3u8` codec and bandwidth values, player paths, headers and tests.
+No player library or transcoder runs in the browser or during deployment.
+
+```bash
+ffmpeg -i ../olivia.mp4 -map 0:v:0 -map 0:a:0 -codec copy -f hls \
+  -hls_time 4 -hls_segment_type fmp4 -hls_playlist_type vod \
+  -hls_flags independent_segments -hls_fmp4_init_filename init.mp4 \
+  -hls_segment_filename 'part%02d.m4s' stream.m3u8
+```
+
+Regenerate the public one-page US Letter example with the same PDF renderer,
+artwork and fonts used by the product. From the repository root run
+
+```bash
+pnpm exec tsx --tsconfig tsconfig.base.json projects/tablecards/workloads/web/scripts/generate-sample.ts
+```
+
+Check the four folded cards at Actual Size and keep the sample independent
+of guest data and the signed-in personal export.
+
 ## Local setup
 
 Copy `.env.example` to a local Vite environment file and fill in only public

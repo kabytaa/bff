@@ -63,13 +63,18 @@ ordinary hyphen is a fallback break only when a whitespace split cannot fit,
 and remains printed. Nonbreaking spaces/hyphens and unbroken words are never
 split arbitrarily. Two lines can shrink further to the existing 8 pt minimum;
 unbreakable names use the single-line fallback or explicit fit error, not
-truncation. Names have 24 pt side insets, 16 pt vertical bounds and at least
-6 pt clearance from table/marker text. The name block stays as close as possible
+truncation. Names have at least 24 pt side insets, 16 pt vertical bounds and
+6 pt clearance from table/marker text. Each predefined design has measured
+text insets in `layout.ts`. Garden Sage has additional clearance between
+the sprigs for wide lines and short labels. Recheck these bounds when
+replacing the pinned illustrations. The artwork clearance tests sample
+the JPEGs under representative lines on each folded face. The name block stays as close as possible
 to the selected top/center/bottom position within those bounds.
 
 Each line is an ordinary centered text command in the shared manifest, including
 mirrored offsets on the rotated upper face. SVG preview and PDF therefore use
-the same line decisions, size and placement. This is a rendering change only:
+the same line decisions, size and placement. Both use the alphabetic
+baseline offset by half the font ascent from the command center. This is a rendering change only:
 guest strings, project snapshots, manifest shape and database schema are not
 migrated. Existing saved projects receive this policy when previewed/re-exported;
 already downloaded PDF files do not change.

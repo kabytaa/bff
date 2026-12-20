@@ -49,7 +49,10 @@ interface HelpContextValue {
 const HelpContext = createContext<HelpContextValue | null>(null);
 
 function usesHeaderHelp(pathname: string) {
-  return /^\/(?:contact|create|projects\/[^/]+)\/?$/u.test(pathname);
+  return (
+    pathname === '/' ||
+    /^\/(?:contact|create|projects\/[^/]+)\/?$/u.test(pathname)
+  );
 }
 
 export function HelpActions() {
@@ -62,6 +65,7 @@ export function HelpActions() {
         <button
           type="button"
           className="text-button header-help-action"
+          aria-label="Help with TableCards"
           aria-haspopup="dialog"
           onClick={() => help.open('help')}
         >

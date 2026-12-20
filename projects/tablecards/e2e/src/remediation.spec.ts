@@ -720,3 +720,86 @@ test('review regression: the paid 500-card ceiling renders and downloads with em
   expect(parsed.text.match(/Łukasz Dvořák/gu)).toHaveLength(1000);
   await expectNoHorizontalPageOverflow(page);
 });
+
+test('homepage film keeps playing when a pending session resolves', async ({
+  page,
+  isMobile,
+}) => {
+  let finishSession!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    finishSession = resolve;
+  });
+  let pending = false;
+  await page.route('**/_tofler/auth/context*', async (route) => {
+    pending = true;
+    await gate;
+    await route.continue();
+  });
+  const media: string[] = [];
+  page.on('request', (req) => {
+    if (/\.(mp4|vtt|m3u8|m4s)$/u.test(new URL(req.url()).pathname))
+      media.push(req.url());
+  });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  const play = page.getByRole('button', { name: /Watch how it works/u });
+  await expect(play).toBeVisible();
+  await expect.poll(() => pending).toBe(true);
+  expect(media).toEqual([]);
+  const video = page.locator('video');
+  try {
+    if (isMobile) await play.tap();
+    else await play.press('Enter');
+    await expect
+      .poll(() => video.evaluate((el: HTMLVideoElement) => el.currentTime))
+      .toBeGreaterThan(0.2);
+  } finally {
+    finishSession();
+  }
+  await expect(
+    page.getByRole('banner').getByRole('link', { name: 'Log in', exact: true }),
+  ).toBeVisible();
+  await expect
+    .poll(() => video.evaluate((el: HTMLVideoElement) => el.currentTime))
+    .toBeGreaterThan(0.6);
+  await expect(video).toHaveJSProperty('paused', false);
+  await expect(video).toHaveJSProperty('playsInline', true);
+  expect(page.context().pages()).toHaveLength(1);
+  await expect(page).toHaveURL('/');
+  await expect
+    .poll(() =>
+      video.evaluate((el: HTMLVideoElement) => el.textTracks[0]?.mode),
+    )
+    .toBe('showing');
+});
+
+test('homepage film switches to the inline MP4 when the stream is unavailable', async ({
+  page,
+  isMobile,
+}) => {
+  // Exercise the real media request, decoder and control on either browser,
+  // even where the test OS normally reports no native HLS support.
+  let attempted = false;
+  await page.route('**/media/olivia-v5/index.m3u8', async (route) => {
+    attempted = true;
+    await route.abort('failed');
+  });
+  await page.goto('/');
+  const play = page.getByRole('button', { name: /Watch how it works/u });
+  await expect(play).toBeVisible();
+  const video = page.locator('video');
+  await video.evaluate((el: HTMLVideoElement) => {
+    const canPlayType = el.canPlayType.bind(el);
+    el.canPlayType = (type) =>
+      type.includes('mpegurl') ? 'maybe' : canPlayType(type);
+  });
+  if (isMobile) await play.tap();
+  else await play.press('Enter');
+  await expect.poll(() => attempted).toBe(true);
+  await expect(video).toHaveAttribute('src', /olivia\.mp4/u);
+  await expect
+    .poll(() => video.evaluate((el: HTMLVideoElement) => el.currentTime))
+    .toBeGreaterThan(0.75);
+  await expect(video).toHaveJSProperty('playsInline', true);
+  expect(page.context().pages()).toHaveLength(1);
+  await expect(page).toHaveURL('/');
+});
