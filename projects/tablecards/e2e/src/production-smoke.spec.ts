@@ -211,8 +211,9 @@ test('public pricing, creator, long names and cards-only preview work without de
   });
 });
 
-test('shared Help bubble and support entry are usable without development controls or inference', async ({
+test('shared Help and support entry are usable without development controls or inference', async ({
   page,
+  isMobile,
 }) => {
   let inferenceCalls = 0;
   page.on('request', (request) => {
@@ -226,9 +227,13 @@ test('shared Help bubble and support entry are usable without development contro
   await expect(
     page.getByRole('banner').getByRole('link', { name: 'Log in', exact: true }),
   ).toBeVisible();
-  const bubble = page.getByRole('button', { name: 'Help', exact: true });
-  await expect(bubble).toBeVisible();
-  await bubble.click();
+  const help = isMobile
+    ? page
+        .getByRole('banner')
+        .getByRole('button', { name: 'Help with TableCards', exact: true })
+    : page.getByRole('button', { name: 'Help', exact: true });
+  await expect(help).toBeVisible();
+  await help.click();
   const dialog = page.getByRole('dialog', { name: 'TableCards Help' });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel('Your question')).toBeVisible();
@@ -238,7 +243,7 @@ test('shared Help bubble and support entry are usable without development contro
   await expectContained(page);
   await dialog.getByRole('button', { name: 'Close help' }).click();
   await expect(dialog).not.toBeVisible();
-  await expect(bubble).toBeFocused();
+  await expect(help).toBeFocused();
   await page.goto('/contact');
   await expect(
     page.getByRole('heading', { name: 'Contact', exact: true }),

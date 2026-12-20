@@ -97,3 +97,19 @@ remained reachable at 320 px. Text contrast measured 6.6:1 for terracotta
 and 8.2:1 for charcoal. Keyboard order, Cancel, unchecked save, reload
 and browser privacy signals passed locally. The earlier coverage limits
 still apply.
+
+## Returning visitors
+
+The app saves the choice in browser local storage on the TableCards origin
+without an automatic expiry. It does not attach that choice to an account.
+The separate visit ID lasts up to 30 minutes in the tab. Turning analytics
+off clears that ID. A blocked browser overrides an allowed choice.
+
+With the production build served locally, Chromium and mobile WebKit both
+remembered approval across a browser restart with a fresh visit ID. They
+remembered withdrawal after another restart. Clearing the preference
+brought the prompt back with analytics off.
+
+The [ICO guidance on refreshing choices](https://cy.ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/guidance-on-the-use-of-storage-and-access-technologies/how-do-we-manage-consent-in-practice/)
+suggests six months as a general interval. A new purpose outside the original
+scope calls for fresh permission. This release adds no expiry timer.

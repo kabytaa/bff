@@ -1,10 +1,10 @@
 # Business Factory Handoff
 
-Updated: 2026-12-19.
+Updated: 2026-12-20.
 
 ## Current discussion
 
-- [TableCards Free](https://tablecards.tofler.app/) is live and eligible for search. [Release evidence](projects/tablecards/docs/operations.md#december-19-free-launch) covers PR #10, the production dashboard, the signed-out journeys and the monitor. Paid checkout remains disabled.
+- [TableCards Free](https://tablecards.tofler.app/) now has the event film, public sample, artwork-aware layout and [optional analytics choices](projects/tablecards/docs/reviews/261220-optional-analytics.md#returning-visitors). [Release checks](projects/tablecards/docs/operations.md#december-20-homepage-release) passed on desktop and mobile WebKit. Physical iPhone playback and opt-in impact remain unverified. Paid checkout stays off.
 - [Convex Professional](https://dashboard.convex.dev/t/andrew-tofler/settings/usage) is active. Continue [bounded checks](AGENTS.md). Production checks reporting and business errors. Development stays on uptime only. Both production services send scheduler and concurrency statistics to [PostHog Logs](https://eu.posthog.com/project/397025/logs).
 - [Payment recovery](.agent/plans/261214-tablecards-mvp-launch.md#convex-usage-follow-up--december-15) keeps immediate webhook handling, schedules retries per event and checks for missed work hourly. All 315 BFF integration tests passed locally.
 - [Launch handoff](.agent/plans/261214-tablecards-mvp-launch.md#december-19-launch-handoff) — Telegram accepted both test messages and the first scheduled report. Confirm TableCards Search Console ownership and submit the sitemap. [Checkout host fixes](.agent/plans/261214-tablecards-mvp-launch.md#december-19-checkout-domain-review) passed production checks. Manual Paddle review requested. Await the reply before resubmitting. Payout setup and the sub-$10 request remain open.

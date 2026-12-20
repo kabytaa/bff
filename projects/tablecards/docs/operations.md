@@ -1,8 +1,31 @@
 # TableCards operations
 
 Created: 2026-09-27
-Last updated: 2026-12-19
+Last updated: 2026-12-20
 Status: Free launch live. Paid checkout disabled.
+
+## December 20 homepage release
+
+[Production validation, deployment and smoke](https://github.com/kabytaa/bff/actions/runs/50621928579)
+passed for `5c98919`. The [public homepage](https://tablecards.tofler.app/)
+and PDF renderer shipped together. The HTML contains the title, canonical,
+headline, event examples and [sample sheet](https://tablecards.tofler.app/sample-place-cards.pdf)
+before JavaScript. Checked the private route exclusions, unchanged robots
+and sitemap files, film and caption assets and the MP4 byte range response.
+Neither billing nor search submission changed.
+
+The signed-out production checks passed on desktop Chromium and mobile
+WebKit. Fifteen cases passed initially. Three passed after fixing stale
+expectations for Garden Sage name wrapping and the mobile Help control.
+These checks cover both printed faces in preview, pricing and the Google
+credential handoff. No personal sign-in, purchase or saved customer project
+was used.
+
+A separate [analytics check](reviews/261220-optional-analytics.md#returning-visitors)
+verified the invitation, withdrawal and local preferences. Playback waited
+for interaction and advanced inline with captions. The production analytics
+SDK excluded the automated browsers. This does not verify event ingestion,
+a change in opt-in rates or playback on a physical iPhone.
 
 ## December 19 Free launch
 
