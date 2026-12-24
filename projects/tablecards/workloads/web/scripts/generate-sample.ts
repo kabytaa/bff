@@ -1,6 +1,8 @@
 // From the repository root, run pnpm exec tsx --tsconfig tsconfig.base.json projects/tablecards/workloads/web/scripts/generate-sample.ts
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import Papa from 'papaparse';
+import { sampleGuests } from '../src/pages/sample-guests';
 
 import {
   TABLECARDS_FONTS,
@@ -14,12 +16,7 @@ const bytes = await renderTableCardsPdf(
   {
     designId: design.id,
     layoutId: 'portrait_4',
-    guests: [
-      { name: 'Olivia Bennett', table: 'TABLE 4' },
-      { name: 'Sofía Elena Martínez', table: 'TABLE 4' },
-      { name: 'Zoë Li', table: 'TABLE 5' },
-      { name: 'André de la Cruz', table: 'TABLE 5' },
-    ],
+    guests: sampleGuests,
   },
   {
     fontBytes: await readFile(
@@ -37,3 +34,16 @@ const bytes = await renderTableCardsPdf(
 );
 
 await writeFile(join(publicDir, 'sample-place-cards.pdf'), bytes);
+
+const csv = Papa.unparse(
+  {
+    fields: ['Name', 'Table'],
+    data: sampleGuests.map(({ name, table }) => [name, table]),
+  },
+  { newline: '\n' },
+);
+// Include the UTF-8 byte order mark so Excel recognizes accented names.
+await writeFile(
+  join(publicDir, 'sample-guest-list.csv'),
+  '\uFEFF' + csv + '\n',
+);

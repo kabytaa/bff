@@ -68,7 +68,10 @@ export function PublicLayout({
           </span>
           <span>TableCards</span>
         </Link>
-        <p>A Tofler Business Factory product. Digital PDF only.</p>
+        <p>
+          TableCards by <a href="https://tofler.app/">Tofler Studio</a>. Digital
+          PDF only.
+        </p>
         <nav aria-label="Policy and contact">
           <Link to="/privacy">Privacy</Link>
           <Link to="/terms">Terms</Link>

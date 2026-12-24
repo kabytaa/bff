@@ -18,6 +18,7 @@ import {
 } from 'react';
 import { Link, Outlet, useLocation, useSearchParams } from 'react-router-dom';
 import { useTableCardsApplication } from './application-context';
+import { excelPath } from './search-metadata';
 
 const helpLinks: readonly AssistantPageLink[] = [
   { toolName: 'open_faq', label: 'Frequently asked questions', path: '/#faq' },
@@ -51,6 +52,7 @@ const HelpContext = createContext<HelpContextValue | null>(null);
 function usesHeaderHelp(pathname: string) {
   return (
     pathname === '/' ||
+    pathname === excelPath ||
     /^\/(?:contact|create|projects\/[^/]+)\/?$/u.test(pathname)
   );
 }

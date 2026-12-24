@@ -2,7 +2,6 @@ import {
   DESIGN_CATALOG,
   OFFER_CATALOG,
   PUBLIC_OFFER_AVAILABILITY,
-  PUBLIC_WEBSITE_ORIGIN,
   type OfferId,
 } from '@tablecards/core/catalog';
 import { useEffect } from 'react';
@@ -65,11 +64,6 @@ export function Component({ prerender = false }: { prerender?: boolean }) {
   }, [location.hash, location.search]);
   return (
     <main className="landing-page" id="public-content" tabIndex={-1}>
-      {!prerender &&
-        window.location.origin === PUBLIC_WEBSITE_ORIGIN &&
-        location.pathname === '/' && (
-          <link rel="canonical" href={PUBLIC_WEBSITE_ORIGIN + '/'} />
-        )}
       <section className="hero" aria-labelledby="landing-title">
         <div className="hero-copy">
           <p className="eyebrow">Weddings · Company dinners · Birthdays</p>
@@ -97,7 +91,7 @@ export function Component({ prerender = false }: { prerender?: boolean }) {
             )}
           </div>
           <p className="muted">
-            Sign in to download a US Letter PDF. You print it.
+            Sign in with Google for a watermark-free PDF. You print it.
           </p>
         </div>
         <PlaceCardFilm prerender={prerender} />
@@ -140,7 +134,7 @@ export function Component({ prerender = false }: { prerender?: boolean }) {
             [
               '01',
               'Bring the list',
-              'Paste names or upload a CSV or XLSX file. Include table numbers if you have them.',
+              'Paste names or upload an Excel (.xlsx) or CSV file. Include table numbers if you have them.',
             ],
             [
               '02',
@@ -184,7 +178,12 @@ export function Component({ prerender = false }: { prerender?: boolean }) {
         <div className="section-intro centered">
           <p className="eyebrow">Pricing</p>
           <h2>Compare plans for your events</h2>
-          <p>Create up to 25 cards for free.</p>
+          <p>
+            {Object.entries(PUBLIC_OFFER_AVAILABILITY).every(
+              ([id, enabled]) => id === 'free' || !enabled,
+            ) && <strong>Only Free is available today. </strong>}
+            Create up to 25 cards in one active project, with no watermark.
+          </p>
         </div>
         <div className="pricing-grid">
           {(Object.keys(OFFER_CATALOG) as OfferId[]).map((offerId) => {
@@ -255,8 +254,8 @@ export function Component({ prerender = false }: { prerender?: boolean }) {
           <details>
             <summary>Can I try it without an account?</summary>
             <p>
-              Yes. Import, design and preview first. Sign in only to save or
-              export.
+              Import, design and preview without an account. Sign in with Google
+              to save, generate AI backgrounds or download your own PDF.
             </p>
           </details>
           <details>

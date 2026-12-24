@@ -1,13 +1,29 @@
+import { readFileSync } from 'node:fs';
+import { sampleGuests } from './pages/sample-guests';
 import { describe, expect, it } from 'vitest';
 
 import {
   applyGuestMapping,
   parseCsvText,
+  parseGuestFile,
   parsePastedGrid,
   suggestGuestMapping,
 } from './imports';
 
 describe('browser import preparation', () => {
+  it('imports the public sample with the same names and tables as the PDF', async () => {
+    const csv = readFileSync(
+      new URL('../public/sample-guest-list.csv', import.meta.url),
+      'utf8',
+    );
+    const upload = await parseGuestFile(
+      new File([csv], 'sample-guest-list.csv'),
+    );
+    expect(applyGuestMapping(upload, upload.suggestedMapping).guests).toEqual(
+      sampleGuests,
+    );
+  });
+
   it('recognizes common headers without changing row order or duplicates', () => {
     const table = parseCsvText(
       'Guest Name,Table,Meal\nAda Lovelace,2,Vegan\nAda Lovelace,4,Fish',
@@ -47,6 +63,36 @@ describe('browser import preparation', () => {
     expect(applyGuestMapping(table, table.suggestedMapping).guests).toEqual([
       { name: 'Ada', table: '1' },
     ]);
+  });
+
+  it.each(['', '\n', '\r\n'])(
+    'keeps guest rows with a final %j',
+    async (ending) => {
+      for (const prefix of ['', '\uFEFF']) {
+        const csv =
+          prefix +
+          ['Name,Table', '"Li, Zoë",4', '', 'Álex,4', 'Álex,4'].join(
+            ending || '\n',
+          ) +
+          ending;
+        const parsed = parseCsvText(csv);
+        const upload = await parseGuestFile(new File([csv], 'guests.csv'));
+        expect(upload).toEqual(parsed);
+        expect(parsed.rows[2]).toEqual(['']);
+        expect(
+          applyGuestMapping(upload, upload.suggestedMapping).guests,
+        ).toEqual([
+          { name: 'Li, Zoë', table: '4' },
+          { name: 'Álex', table: '4' },
+          { name: 'Álex', table: '4' },
+        ]);
+      }
+    },
+  );
+
+  it('detects an Excel semicolon separator even with a final newline', () => {
+    const table = parseCsvText('Name;Table\r\n"Li, Zoë";4\r\n');
+    expect(table.rows[1]).toEqual(['Li, Zoë', '4']);
   });
 
   it('returns a clear parser error for malformed CSV', () => {

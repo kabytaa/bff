@@ -140,6 +140,15 @@ function routes(): Map<string, RouteResponder> {
         return response;
       },
     ],
+    [
+      tablecards.webUrl + '/print-place-cards-from-excel',
+      () =>
+        new Response(
+          '<link rel="canonical" href="' +
+            tablecards.webUrl +
+            '/print-place-cards-from-excel"><h1>How to print place cards from Excel</h1><a href="/sample-guest-list.csv">CSV</a><a href="/sample-place-cards.pdf">PDF</a>',
+        ),
+    ],
     ...[
       '/create',
       '/settings',
@@ -482,6 +491,11 @@ describe('production smoke', () => {
           'https://*.tofler.app https://*.convex.cloud https://*.convex.site',
           '/assets/tablecards.js',
         ),
+    ],
+    [
+      'print guide served as an empty SPA',
+      tablecards.webUrl + '/print-place-cards-from-excel',
+      () => new Response('<html></html>'),
     ],
     [
       'project eligible for indexing',

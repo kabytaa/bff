@@ -117,6 +117,64 @@ test('site icons load as real images from landing and creator deep links', async
   }
 });
 
+test('the Excel guide sample imports into four folded cards without signing in', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const brand = page.locator('script[type="application/ld+json"]');
+  await expect(brand).toHaveCount(1);
+  await expect(brand).toContainText('"name":"TableCards"');
+  await page
+    .getByRole('link', { name: 'How to print place cards from Excel' })
+    .click();
+  await expect(page).toHaveTitle(/How to Print Place Cards from Excel/u);
+  await expect(page.locator('head link[rel="canonical"]')).toHaveAttribute(
+    'href',
+    'https://tablecards.tofler.app/print-place-cards-from-excel',
+  );
+  await expect(brand).toHaveCount(0);
+  await expect(
+    page.getByRole('table', { name: 'Sample guest list' }),
+  ).toBeVisible();
+  await expectContained(page);
+
+  const csv = page.getByRole('link', { name: 'Download sample CSV' });
+  await expect(csv).toHaveAttribute('download', '');
+  await expect(csv).toHaveAttribute('href', '/sample-guest-list.csv');
+  const response = await page.request.get('/sample-guest-list.csv');
+  expect(response.ok()).toBe(true);
+  await page
+    .getByRole('link', { name: 'Create free — up to 25 cards' })
+    .click();
+  await page.getByLabel('Upload CSV or XLSX').setInputFiles({
+    name: 'sample-guest-list.csv',
+    mimeType: 'text/csv',
+    buffer: await response.body(),
+  });
+  const mapping = page.getByRole('region', { name: 'Column mapping' });
+  await expect(
+    mapping.getByRole('checkbox', { name: 'First row contains headings' }),
+  ).toBeChecked();
+  await mapping.getByRole('button', { name: 'Use these columns' }).click();
+  await openStep(page, 'Design');
+  await page.getByRole('button', { name: /Garden Sage/u }).click();
+  await page.getByRole('button', { name: 'Open complete preview' }).click();
+  const preview = page.getByRole('dialog', { name: 'Complete print preview' });
+  await expect(preview).toBeVisible();
+  for (const line of [
+    'Olivia Bennett',
+    'Sofía Elena',
+    'Martínez',
+    'Zoë Li',
+    'André de la Cruz',
+  ]) {
+    await expect(
+      preview.locator('svg text').filter({ hasText: line }),
+    ).toHaveCount(2);
+  }
+  await expectContained(page);
+});
+
 test('the search landing page points to itself only until Create opens', async ({
   page,
 }) => {

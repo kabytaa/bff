@@ -462,6 +462,9 @@ async function checkTableCardsDiscovery(fetcher: Fetcher, origin: string) {
   <url>
     <loc>${origin}/</loc>
   </url>
+  <url>
+    <loc>${origin}/print-place-cards-from-excel</loc>
+  </url>
 </urlset>`,
     ],
   ] as const) {
@@ -474,6 +477,19 @@ async function checkTableCardsDiscovery(fetcher: Fetcher, origin: string) {
       throw new Error(`Invalid TableCards ${path}.`);
     }
   }
+
+  const url = origin + '/print-place-cards-from-excel';
+  const guide = await successfulResponse(fetcher, url);
+  assertRobotsHeader(guide, true);
+  const html = await guide.text();
+  if (
+    guide.redirected ||
+    !html.includes('rel="canonical" href="' + url + '"') ||
+    !html.includes('<h1>How to print place cards') ||
+    !html.includes('href="/sample-guest-list.csv"') ||
+    !html.includes('href="/sample-place-cards.pdf"')
+  )
+    throw new Error('Invalid TableCards print guide.');
 
   for (const path of [
     '/create',

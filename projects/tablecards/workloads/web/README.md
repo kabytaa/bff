@@ -41,14 +41,18 @@ normal builds copy the checked-in icons and do not launch a browser.
 
 The web build renders the public React layout and landing content to
 `home.html`. The two rules in `public/_redirects` serve it at `/` and send
-direct visits to `/home` back to the canonical path. Keep `index.html` empty
-of homepage content for the SPA fallback. The router takes over session
-controls, consent, help and the canonical link on startup. The existing
-`_headers` policy still controls search visibility.
+direct visits to `/home` back to the canonical path. The same build prerenders
+`/print-place-cards-from-excel` as a standalone HTML asset. Workers resolves
+the path without the extension. Keep `index.html` free of both pages' content
+for SPA fallbacks. Only the two public pages get production canonicals.
+The homepage also names TableCards in WebSite structured data. The router
+takes over the metadata on navigation. Keep the two page paths in sync
+with `public/sitemap.xml`, the production exceptions in `public/_headers`
+and the discovery checks in `tools/production-delivery/src/smoke.ts`.
 
 For a local check, run the web build with development settings, then run
 `pnpm exec wrangler dev --local --config projects/tablecards/workloads/web/wrangler.jsonc`
-from the repository root. Check the raw HTML at `/` and `/create`, then play,
+from the repository root. Check the raw HTML at `/`, `/print-place-cards-from-excel` and `/create`, then play,
 pause and seek in the film. Wrangler applies the asset routing that Vite's
 development server omits. The only Worker-first route is `/media/olivia.mp4`
 because [Workers static assets ignore byte ranges](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/#range-requests).
@@ -95,15 +99,24 @@ ffmpeg -i ../olivia.mp4 -map 0:v:0 -map 0:a:0 -codec copy -f hls \
   -hls_segment_filename 'part%02d.m4s' stream.m3u8
 ```
 
-Regenerate the public one-page US Letter example with the same PDF renderer,
+Regenerate the public CSV and one-page US Letter example with the same PDF renderer,
 artwork and fonts used by the product. From the repository root run
 
 ```bash
 pnpm exec tsx --tsconfig tsconfig.base.json projects/tablecards/workloads/web/scripts/generate-sample.ts
 ```
 
-Check the four folded cards at Actual Size and keep the sample independent
-of guest data and the signed-in personal export.
+Use only the fictional names in `src/pages/sample-guests.ts`. The CSV includes a
+UTF-8 byte order mark for Excel and a final line break. If the PDF changes,
+regenerate the guide image from the same sheet in the web project directory.
+
+```sh
+pdftoppm -scale-to 880 -singlefile -png public/sample-place-cards.pdf /tmp/tablecards-sheet
+ffmpeg -v error -y -i /tmp/tablecards-sheet.png -quality 91 public/examples/letter-sheet.webp
+```
+
+Upload the CSV, confirm the column mapping and compare both faces in
+Garden Sage with the PDF. Neither sample requires a signed-in export.
 
 ## Local setup
 

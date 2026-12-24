@@ -13,7 +13,9 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OFFER_CATALOG } from '@tablecards/core/catalog';
 import { track } from '../analytics';
+import { SearchMetadata } from '../search-metadata';
 import { Component } from './landing-page';
+import { Component as ExcelGuide } from './excel-guide';
 
 vi.mock('../analytics', () => ({
   track: vi.fn(),
@@ -36,6 +38,7 @@ vi.mock('@tablecards/core/catalog', async (importOriginal) => ({
 function renderLanding() {
   render(
     <MemoryRouter initialEntries={['/?utm_source=organic']}>
+      <SearchMetadata />
       <Routes>
         <Route path="/" element={<Component />} />
         <Route path="/create" element={<p>Creator</p>} />
@@ -51,6 +54,56 @@ afterEach(() => {
 });
 
 describe('TableCards public search entry', () => {
+  it('gives only the production homepage a site name and only public pages canonicals', () => {
+    const metadata = (path: string, production = true) =>
+      renderToStaticMarkup(
+        <MemoryRouter initialEntries={[path]}>
+          <SearchMetadata production={production} />
+        </MemoryRouter>,
+      );
+    const homepage = metadata('/?utm_source=organic');
+    const data = new DOMParser()
+      .parseFromString(homepage, 'text/html')
+      .querySelector('script[type="application/ld+json"]');
+    expect(JSON.parse(data!.textContent!)).toEqual({
+      '@context': 'https://schema.org',
+      '@type': 'WebSite',
+      name: 'TableCards',
+      url: 'https://tablecards.tofler.app/',
+    });
+    const path = '/print-place-cards-from-excel';
+    expect(metadata(path)).toContain(
+      'href="https://tablecards.tofler.app/print-place-cards-from-excel"',
+    );
+    expect(metadata(path)).not.toContain('application/ld+json');
+    for (const head of [
+      metadata('/create'),
+      metadata('/', false),
+      metadata(path, false),
+    ])
+      expect(head).not.toMatch(/canonical|application\/ld\+json/u);
+  });
+
+  it('renders the spreadsheet and instructions in the guide without JavaScript', () => {
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <ExcelGuide prerender />
+      </MemoryRouter>,
+    );
+    for (const value of [
+      'Sofía Elena Martínez',
+      'Zoë Li',
+      'Use these columns',
+      'Print at Actual Size',
+      'up to 25 cards',
+      '40-card project',
+      'href="/sample-guest-list.csv"',
+      'href="/sample-place-cards.pdf"',
+      'href="/create"',
+    ])
+      expect(html).toContain(value);
+  });
+
   it('renders the public content without a session or personalized links', () => {
     const html = renderToStaticMarkup(
       <MemoryRouter>
@@ -70,6 +123,8 @@ describe('TableCards public search entry', () => {
     for (const href of [
       '/create',
       '/sample-place-cards.pdf',
+      '/sample-guest-list.csv',
+      '/print-place-cards-from-excel',
       '/privacy',
       '/#pricing',
     ]) {
@@ -188,6 +243,7 @@ describe('TableCards public search entry', () => {
 
   it('publishes the enabled paid offer independently and keeps other access links', () => {
     renderLanding();
+    expect(screen.queryByText(/Only Free is available/u)).toBeNull();
     for (const offer of Object.values(OFFER_CATALOG)) {
       const card = screen
         .getByRole('heading', { name: offer.name })

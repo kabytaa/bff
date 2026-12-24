@@ -1,3 +1,4 @@
+import { excelPath } from '../search-metadata';
 import { useEffect, useRef, useState } from 'react';
 
 const film = '/media/olivia.mp4?v=5';
@@ -181,8 +182,18 @@ export function PlaceCardFilm({ prerender }: { prerender: boolean }) {
             </svg>
             Open sample PDF
           </a>
+          <a className="sample-link" href="/sample-guest-list.csv" download>
+            Download sample CSV
+          </a>
         </div>
-        <span>US Letter · Print at Actual Size</span>
+        <span>
+          Try the samples without an account. Each US Letter sheet makes four
+          folded cards, 3½ × 2 inches each, with names on both sides. Print at
+          Actual Size.
+        </span>
+        <a className="sample-link" href={excelPath}>
+          How to print place cards from Excel <span aria-hidden="true">→</span>
+        </a>
       </figcaption>
     </figure>
   );

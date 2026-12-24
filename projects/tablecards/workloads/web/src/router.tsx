@@ -3,6 +3,7 @@ import type { ConvexReactClient } from 'convex/react';
 import { createBrowserRouter, Link, Outlet } from 'react-router-dom';
 
 import { ApplicationShell } from './layouts/application-shell';
+import { excelPath, SearchMetadata } from './search-metadata';
 import { PublicShell } from './layouts/public-shell';
 import { Component as LandingPage } from './pages/landing-page';
 import { PolicyPage } from './pages/policy-page';
@@ -24,14 +25,22 @@ function RouteError() {
 export function createTableCardsRouter(client: ConvexReactClient) {
   return createBrowserRouter([
     {
-      element: <TableCardsHelpRoot />,
+      element: (
+        <>
+          <SearchMetadata />
+          <TableCardsHelpRoot />
+        </>
+      ),
       children: [
         // The public film must survive the initial session check. Convex
         // remounts its children on identity changes, including loading → guest.
         {
           element: <PublicShell />,
           errorElement: <RouteError />,
-          children: [{ index: true, element: <LandingPage /> }],
+          children: [
+            { index: true, element: <LandingPage /> },
+            { path: excelPath, lazy: () => import('./pages/excel-guide') },
+          ],
         },
         {
           element: (

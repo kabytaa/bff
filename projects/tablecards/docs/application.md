@@ -1,7 +1,7 @@
 # TableCards Application
 
 Created: 2026-09-28
-Updated: 2026-12-20
+Updated: 2026-12-24
 Status: Accepted — Build 3 no-charge preview deployed in development and production
 
 This document defines the customer-facing TableCards application experience:
@@ -146,6 +146,7 @@ incomplete workflow; a scope change requires product direction.
 | Route                      | Entry condition and purpose                                                                                | Current delivery                                |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
 | `/`                        | Public landing, examples, pricing and FAQ; signed-in visitors can return here                              | Development                                     |
+| `/print-place-cards-from-excel` | Public print guide with sample spreadsheet, column mapping instructions and matching PDF | Prerendered public page |
 | `/create`                  | Public import/design/preview; save, export and AI require a selected account                               | Public guest header; signed-in app shell        |
 | `/projects`                | Selected active membership; project home, active/archived filters and lifecycle actions                    | Development                                     |
 | `/projects/:projectId`     | Selected active membership; load one scoped project into the creator                                       | Development                                     |
@@ -298,7 +299,7 @@ also gives them a direct Projects action.
 **Delivered:** [Landing](../workloads/web/src/pages/landing-page.tsx) contains
 the PDF-only hero, three-step explanation, four pricing cards and native FAQ
 disclosures. The [public homepage](../workloads/web/README.md#public-homepage-and-film)
-includes a captioned film, a sample sheet and free design examples for a
+includes a captioned film, a sample guest list and matching PDF, and free design examples for a
 company dinner, garden wedding and birthday party. The first FAQ is open by
 default. The footer links to policies and contact options. The Free plan opens
 the creator. Unavailable paid offers show prices and let visitors check account access.

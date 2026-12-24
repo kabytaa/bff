@@ -31,7 +31,7 @@ describe('production workflow credential boundaries', () => {
     },
   );
 
-  it('exempts only the production homepage and crawler files while keeping TableCards security and immutable artwork caching', async () => {
+  it('exempts only the production homepage, print guide and crawler files while keeping TableCards security and immutable artwork caching', async () => {
     const headers = await readFile(
       'projects/tablecards/workloads/web/public/_headers',
       'utf8',
@@ -49,7 +49,7 @@ describe('production workflow credential boundaries', () => {
     expect(defaults?.[0]).toBe('/*');
     expect(defaults).toContain('  X-Robots-Tag: noindex, nofollow');
     expect(robotRules).toEqual(
-      ['/', '/robots.txt', '/sitemap.xml'].map(
+      ['/', '/print-place-cards-from-excel', '/robots.txt', '/sitemap.xml'].map(
         (path) => `https://tablecards.tofler.app${path}\n  ! X-Robots-Tag`,
       ),
     );

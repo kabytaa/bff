@@ -58,8 +58,15 @@ export function suggestGuestMapping(
 }
 
 export function parseCsvText(text: string, filename = 'guests.csv') {
+  // Blank rows distort delimiter detection on short two-column lists. Ignore
+  // them only in the preview so validation still reports original row numbers.
+  const preview = Papa.parse(text, { preview: 10, skipEmptyLines: true });
+  const detectionError = preview.errors.find(
+    (error) => error.code === 'UndetectableDelimiter',
+  );
+  if (detectionError) throw new Error(detectionError.message);
   const parsed = Papa.parse<unknown[]>(text, {
-    delimiter: '',
+    delimiter: preview.meta.delimiter,
     dynamicTyping: false,
     skipEmptyLines: false,
   });
@@ -77,35 +84,16 @@ export function parseCsvText(text: string, filename = 'guests.csv') {
   };
 }
 
-async function parseCsvFile(file: File): Promise<readonly unknown[][]> {
-  return await new Promise((resolve, reject) => {
-    Papa.parse<unknown[]>(file, {
-      delimiter: '',
-      dynamicTyping: false,
-      skipEmptyLines: false,
-      complete: (results) => {
-        if (results.errors.length > 0) {
-          reject(
-            new Error(
-              results.errors[0]?.message ?? 'The CSV file could not be read.',
-            ),
-          );
-          return;
-        }
-        resolve(results.data);
-      },
-      error: () => reject(new Error('The CSV file could not be read.')),
-    });
-  });
-}
-
 export async function parseGuestFile(file: File): Promise<ParsedGuestTable> {
   const classification = classifyImportFilename(file.name);
   if (!classification.ok) throw new Error(classification.issue.message);
-  const rows =
-    classification.kind === 'csv'
-      ? await parseCsvFile(file)
-      : ((await readSheet(file)) as readonly (readonly unknown[])[]);
+  if (classification.kind === 'csv') {
+    const text = await file.text().catch(() => {
+      throw new Error('The CSV file could not be read.');
+    });
+    return parseCsvText(text, file.name);
+  }
+  const rows = (await readSheet(file)) as readonly (readonly unknown[])[];
   if (rows.length === 0) throw new Error('The file has no guest rows.');
   return {
     filename: file.name,

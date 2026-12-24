@@ -1,7 +1,7 @@
 # TableCards operations
 
 Created: 2026-09-27
-Last updated: 2026-12-20
+Last updated: 2026-12-24
 Status: Free launch live. Paid checkout disabled.
 
 ## December 20 homepage release
@@ -31,9 +31,8 @@ a change in opt-in rates or playback on a physical iPhone.
 
 [PR #10](https://github.com/kabytaa/bff/pull/10) merged at `afa3599`.
 [Production CI and smoke](https://github.com/kabytaa/bff/actions/runs/50484294629)
-passed. The [homepage](https://tablecards.tofler.app/) can be indexed. Only it is
-listed in the [sitemap](https://tablecards.tofler.app/sitemap.xml). Verify
-ownership in the TableCards-only Google property before submitting that URL.
+passed. The [homepage](https://tablecards.tofler.app/) was the only page in the
+[sitemap](https://tablecards.tofler.app/sitemap.xml) at that release.
 The development site and private routes retain their exclusions.
 
 The signed-out production journey passed on desktop Chromium and mobile
@@ -112,10 +111,13 @@ Check the same visit in the development funnel after processing. Only a visible
 sheet counts as a preview. An export can succeed without it. Browser attribution
 expires after 30 minutes. Use the BFF counters for PDF and payment outcomes.
 
-The dev host always sends `noindex`. Production release checks allow only the
-homepage and two crawler files through. Publish and inspect the production
-sitemap before submitting it to Search Console. Production acquisition starts
-on launch day. Keep paid offers disabled until verified separately.
+The development host always sends `noindex`. Production discovery checks
+allow the homepage, [Excel guide](https://tablecards.tofler.app/print-place-cards-from-excel),
+robots.txt and sitemap.xml. The sitemap lists exactly those two HTML pages.
+Check that each page has its own canonical before JavaScript, and that
+[the sample CSV](https://tablecards.tofler.app/sample-guest-list.csv)
+imports as four guests on the public creator. Leave the downloads and private
+routes excluded. Keep paid offers disabled until verified separately.
 
 ## Ownership and surfaces
 

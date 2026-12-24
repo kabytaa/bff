@@ -15,8 +15,12 @@ import './analytics-choice.css';
 
 const rootElement = document.getElementById('root');
 if (!rootElement) throw new Error('TableCards root element is missing');
-// The router owns the canonical once the static homepage becomes interactive.
-document.head.querySelector('link[data-static-home]')?.remove();
+// The router takes over the prerendered metadata on every navigation.
+document.head
+  .querySelectorAll(
+    'title, meta[name="description"], link[rel="canonical"], script[type="application/ld+json"]',
+  )
+  .forEach((tag) => tag.remove());
 const root = createRoot(rootElement);
 try {
   const configuration = readTableCardsWebConfiguration();

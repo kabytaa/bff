@@ -127,6 +127,8 @@ test('privacy settings let visitors review and save a choice without covering th
     button,
     film,
     page.getByRole('link', { name: 'Open sample PDF' }),
+    page.getByRole('link', { name: 'Download sample CSV' }),
+    page.getByRole('link', { name: 'How to print place cards from Excel' }),
   ]) {
     const box = (await control.boundingBox())!;
     expect(box.y + box.height).toBeLessThanOrEqual(top);

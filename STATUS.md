@@ -1,13 +1,14 @@
 # Business Factory Handoff
 
-Updated: 2026-12-20.
+Updated: 2026-12-24.
 
 ## Current discussion
 
+- TableCards includes the [Excel guide](https://tablecards.tofler.app/print-place-cards-from-excel), matching CSV and PDF samples, a fix for trailing CSV line breaks and homepage site-name markup. Compare US search impressions and first exports against the [December 23 review](projects/tablecards/docs/reviews/261223-search-and-ai-visibility.md#how-to-measure-progress) before adding more pages.
 - [TableCards Free](https://tablecards.tofler.app/) now has the event film, public sample, artwork-aware layout and [optional analytics choices](projects/tablecards/docs/reviews/261220-optional-analytics.md#returning-visitors). [Release checks](projects/tablecards/docs/operations.md#december-20-homepage-release) passed on desktop and mobile WebKit. Physical iPhone playback and opt-in impact remain unverified. Paid checkout stays off.
 - [Convex Professional](https://dashboard.convex.dev/t/andrew-tofler/settings/usage) is active. Continue [bounded checks](AGENTS.md). Production checks reporting and business errors. Development stays on uptime only. Both production services send scheduler and concurrency statistics to [PostHog Logs](https://eu.posthog.com/project/397025/logs).
 - [Payment recovery](.agent/plans/261214-tablecards-mvp-launch.md#convex-usage-follow-up--december-15) keeps immediate webhook handling, schedules retries per event and checks for missed work hourly. All 315 BFF integration tests passed locally.
-- [Launch handoff](.agent/plans/261214-tablecards-mvp-launch.md#december-19-launch-handoff) — Telegram accepted both test messages and the first scheduled report. Confirm TableCards Search Console ownership and submit the sitemap. [Checkout host fixes](.agent/plans/261214-tablecards-mvp-launch.md#december-19-checkout-domain-review) passed production checks. Manual Paddle review requested. Await the reply before resubmitting. Payout setup and the sub-$10 request remain open.
+- [Launch handoff](.agent/plans/261214-tablecards-mvp-launch.md#december-19-launch-handoff) — Telegram accepted both test messages and the first scheduled report. Search Console ownership is verified. [Checkout host fixes](.agent/plans/261214-tablecards-mvp-launch.md#december-19-checkout-domain-review) passed production checks. Manual Paddle review requested. Await the reply before resubmitting. Payout setup and the sub-$10 request remain open.
 - The physical print check is closed. Prior billing and release notes below describe their respective checkpoints.
 
 - [AGENTS.md](AGENTS.md) now instructs contributors to check the relevant glossary before naming or renaming shared concepts. [Billing Atlas glossary](https://tablecards-billing-atlas.kabytaa.chatgpt.site/).
