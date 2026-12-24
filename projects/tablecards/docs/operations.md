@@ -4,6 +4,19 @@ Created: 2026-09-27
 Last updated: 2026-12-24
 Status: Free launch live. Paid checkout disabled.
 
+## December 24 spreadsheet guide
+
+[The release](https://github.com/kabytaa/bff/actions/runs/51514646523)
+published the [Excel guide](https://tablecards.tofler.app/print-place-cards-from-excel)
+and homepage changes at `c6749b4`. Both canonical pages and links were present
+in initial HTML. The sitemap listed both and the private exclusions held.
+The signed-out production journey in Chromium and mobile WebKit mapped the
+downloadable CSV, kept four guests and showed both faces of each card.
+The browser test now parses the homepage JSON directly because Playwright's
+visible-text matcher ignores script contents. No indexing request was made.
+Use the [search baseline](reviews/261223-search-and-ai-visibility.md#how-to-measure-progress)
+when there are enough complete days to compare.
+
 ## December 20 homepage release
 
 [Production validation, deployment and smoke](https://github.com/kabytaa/bff/actions/runs/50621928579)

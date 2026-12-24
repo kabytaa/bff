@@ -123,7 +123,12 @@ test('the Excel guide sample imports into four folded cards without signing in',
   await page.goto('/');
   const brand = page.locator('script[type="application/ld+json"]');
   await expect(brand).toHaveCount(1);
-  await expect(brand).toContainText('"name":"TableCards"');
+  // Playwright's visible text matcher skips scripts. Parse the data itself.
+  expect(JSON.parse((await brand.textContent()) ?? '')).toMatchObject({
+    '@type': 'WebSite',
+    name: 'TableCards',
+    url: 'https://tablecards.tofler.app/',
+  });
   await page
     .getByRole('link', { name: 'How to print place cards from Excel' })
     .click();
