@@ -219,7 +219,7 @@ allowlisted event schemas, per-visit deduplication/start events if needed, and a
 lazy capture adapter. `postHogPrivacyOptions` provides the standard restricted
 EU PostHog client configuration. Keep each Business's environment validation,
 public token fingerprint, exact origin and domain configuration local to that
-Business. No analytics SDK is loaded or events sent before opt-in. Withdrawal
+Business. No optional interaction analytics SDK is loaded or detailed events sent before opt-in. Withdrawal
 clears the visit and stops future events; privacy signals take precedence.
 The existing per-Business choice key is preserved; old ephemeral visit formats
 may start a fresh visit. Never use unbounded or raw text schemas for events.
@@ -236,3 +236,5 @@ and the SDK analytics tests for a second Business fixture. Consent never crosses
 product origins or storage namespaces. Neither the optional analytics pipeline
 nor its visit identifier is used for basic aggregate traffic, which is a
 separate existing monitoring report sourced from Cloudflare edge counts.
+
+The optional `createPublicPageviewAnalytics` helper sends standard `$pageview` events only for explicitly allowlisted public paths, using a separate cookieless SDK client without client identifiers or profiles. It respects DNT/GPC and does not load without configuration. Enable stateless cookieless tracking in the matching PostHog project before using the helper; do not silently enable it in production.

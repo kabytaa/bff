@@ -316,3 +316,86 @@ export function postHogPrivacyOptions(
     before_send: beforeSend,
   } as const;
 }
+
+/** Count only allowlisted public pageviews using a separate cookieless SDK client.
+ * No product visit ID, user identity, storage, click tracking or private URLs.
+ */
+export function createPublicPageviewAnalytics(options: {
+  publicPaths: readonly string[];
+  loadCapture: BusinessAnalyticsOptions<EventSchemas>['loadCapture'];
+}) {
+  const paths = new Set(options.publicPaths);
+  let configuration: AnalyticsConfiguration | undefined;
+  let client: Promise<AnalyticsCapture> | undefined;
+  let lastPath: string | undefined;
+  function blocked() {
+    return (
+      navigator.doNotTrack === '1' ||
+      ('globalPrivacyControl' in navigator &&
+        navigator.globalPrivacyControl === true)
+    );
+  }
+  function configure(config?: AnalyticsConfiguration) {
+    configuration =
+      typeof window !== 'undefined' && config?.origin === window.location.origin
+        ? config
+        : undefined;
+    client = undefined;
+    lastPath = undefined;
+  }
+  function pageview(path: string) {
+    const config = configuration;
+    if (!config || blocked() || lastPath === path) return;
+    lastPath = path;
+    if (!paths.has(path)) return;
+    const beforeSend: AnalyticsBeforeSend = ({ event, uuid, properties }) => {
+      if (
+        configuration !== config ||
+        blocked() ||
+        event !== '$pageview' ||
+        typeof properties.$pathname !== 'string' ||
+        !paths.has(properties.$pathname)
+      )
+        return null;
+      const pathname = properties.$pathname;
+      return {
+        event,
+        uuid,
+        properties: {
+          token: config.token,
+          distinct_id: '$posthog_cookieless',
+          $process_person_profile: false,
+          $geoip_disable: true,
+          $current_url: new URL(pathname, config.origin).href,
+          $host: new URL(config.origin).hostname,
+          $pathname: pathname,
+          environment: config.environment,
+          $device_type: window.innerWidth <= 760 ? 'Mobile' : 'Desktop',
+        },
+      };
+    };
+    try {
+      client ??= options.loadCapture(config, beforeSend);
+      void client
+        .then((capture) => {
+          if (configuration === config && !blocked())
+            capture('$pageview', { $pathname: path });
+        })
+        .catch(() => undefined);
+    } catch {
+      /* Counting must never block the site. */
+    }
+  }
+  return { configure, pageview };
+}
+
+/** Dedicated standard Web Analytics client; keep product analytics separate. */
+export function postHogCookielessPageviewOptions(
+  config: AnalyticsConfiguration,
+  beforeSend: AnalyticsBeforeSend,
+) {
+  return {
+    ...postHogPrivacyOptions(config, beforeSend),
+    cookieless_mode: 'always',
+  } as const;
+}

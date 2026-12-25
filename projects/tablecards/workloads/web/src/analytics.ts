@@ -1,5 +1,7 @@
 import {
   createBusinessAnalytics,
+  createPublicPageviewAnalytics,
+  postHogCookielessPageviewOptions,
   postHogPrivacyOptions,
 } from '@tofler/bff-auth/analytics';
 import { z } from 'zod';
@@ -59,3 +61,27 @@ export const setAnalyticsChoice = analytics.setChoice;
 export const subscribeAnalytics = analytics.subscribe;
 export const endVisit = analytics.endVisit;
 export const track = analytics.track;
+
+// Enabled only for the verified development project until production consent and
+// provider settings have been reviewed. Never capture private application routes.
+const nativeWebAnalytics = createPublicPageviewAnalytics({
+  publicPaths: ['/', '/print-place-cards-from-excel'],
+  async loadCapture(config, beforeSend) {
+    const { default: sdk } = await import('posthog-js/no-external');
+    const instance = sdk.init(
+      config.token,
+      postHogCookielessPageviewOptions(config, beforeSend),
+      'tablecards_public_pageviews',
+    );
+    return (event, properties) =>
+      instance.capture(event, properties, {
+        transport: 'sendBeacon',
+        send_instantly: true,
+      });
+  },
+});
+export const configurePublicPageviews = (config?: AnalyticsConfiguration) =>
+  nativeWebAnalytics.configure(
+    config?.environment === 'development' ? config : undefined,
+  );
+export const trackPublicPageview = nativeWebAnalytics.pageview;

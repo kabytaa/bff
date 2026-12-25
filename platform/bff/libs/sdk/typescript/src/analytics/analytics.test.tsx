@@ -3,7 +3,12 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { createBusinessAnalytics, type AnalyticsPayload } from './index';
+import {
+  createBusinessAnalytics,
+  createPublicPageviewAnalytics,
+  postHogCookielessPageviewOptions,
+  type AnalyticsPayload,
+} from './index';
 import {
   BusinessAnalyticsChoice,
   BusinessAnalyticsDisclosure,
@@ -149,5 +154,72 @@ describe('shared Business analytics', () => {
     } finally {
       Reflect.deleteProperty(navigator, 'globalPrivacyControl');
     }
+  });
+});
+
+describe('cookieless public Web Analytics', () => {
+  it('counts only public route changes without consent or storage, drops private fields and respects GPC', async () => {
+    const delivered = vi.fn();
+    const controller = createPublicPageviewAnalytics({
+      publicPaths: ['/', '/guide'],
+      loadCapture: async (cfg, beforeSend) => {
+        expect(postHogCookielessPageviewOptions(cfg, beforeSend)).toMatchObject(
+          {
+            cookieless_mode: 'always',
+            autocapture: false,
+            capture_pageleave: false,
+            disable_session_recording: true,
+            person_profiles: 'never',
+            disable_persistence: true,
+          },
+        );
+        return (event, properties) => {
+          const payload = beforeSend({
+            event,
+            uuid: crypto.randomUUID(),
+            properties: {
+              ...properties,
+              email: 'private@example.invalid',
+              $current_url: 'https://example.tofler.app/?secret=secret',
+              distinct_id: 'private',
+            },
+          });
+          if (payload) delivered(payload);
+        };
+      },
+    });
+    controller.configure(config);
+    controller.pageview('/');
+    controller.pageview('/');
+    controller.pageview('/projects/private');
+    controller.pageview('/guide?secret=abc');
+    controller.pageview('/guide');
+    await vi.waitFor(() => expect(delivered).toHaveBeenCalledTimes(2));
+    expect(delivered.mock.calls[0]?.[0]).toMatchObject({
+      event: '$pageview',
+      properties: {
+        distinct_id: '$posthog_cookieless',
+        $current_url: config.origin + '/',
+        $pathname: '/',
+        $process_person_profile: false,
+      },
+    });
+    expect(JSON.stringify(delivered.mock.calls)).not.toContain('private');
+    expect(JSON.stringify(delivered.mock.calls)).not.toContain('secret');
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
+    Object.defineProperty(navigator, 'globalPrivacyControl', {
+      configurable: true,
+      value: true,
+    });
+    try {
+      controller.pageview('/');
+      expect(delivered).toHaveBeenCalledTimes(2);
+    } finally {
+      Reflect.deleteProperty(navigator, 'globalPrivacyControl');
+    }
+    controller.configure({ ...config, origin: 'https://wrong.invalid' });
+    controller.pageview('/');
+    expect(delivered).toHaveBeenCalledTimes(2);
   });
 });

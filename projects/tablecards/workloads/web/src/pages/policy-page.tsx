@@ -30,6 +30,13 @@ export function PolicyPage({ kind }: { readonly kind: PolicyKind }) {
           <AnalyticsDisclosure />
           <h2>What the app stores</h2>
           <p>
+            When enabled for a deployment, PostHog also counts visits to public
+            informational pages using a temporary server-side hash. It does not
+            store analytics cookies or browser identifiers, create user
+            profiles, or record private project pages. Optional interaction
+            analytics still requires your permission.
+          </p>
+          <p>
             With either choice, we count page requests, signups and successful
             PDF exports to understand usage. We record failures to fix problems.
             For example, a failed export can include an error code and internal
