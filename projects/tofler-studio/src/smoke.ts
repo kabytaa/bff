@@ -14,6 +14,15 @@ async function request(path: string, redirect: RequestRedirect = 'follow') {
   });
 }
 
+function verifyPublicTelemetryScript(html: string) {
+  // Static public pages may contain only the first-party telemetry entry.
+  assert.equal((html.match(/<script[\s>]/giu) ?? []).length, 1);
+  const scripts = html.match(/<script[\s>][\s\S]*?<\/script>/giu) ?? [];
+  assert.deepEqual(scripts, [
+    '<script type="module" src="/assets/studio-telemetry.js"></script>',
+  ]);
+}
+
 async function verify() {
   const page = await request('/');
   assert.equal(page.status, 200);
@@ -23,7 +32,14 @@ async function verify() {
   );
   const html = await page.text();
   assert.match(html, /KooMasha Solutions/u);
-  assert.doesNotMatch(html, /<script[\s>]/iu);
+  verifyPublicTelemetryScript(html);
+  const telemetry = await request('/assets/studio-telemetry.js', 'manual');
+  assert.equal(telemetry.status, 200);
+  assert.match(
+    telemetry.headers.get('content-type') ?? '',
+    /^(?:application|text)\/javascript\b/iu,
+  );
+  assert.ok((await telemetry.text()).trim().length > 0);
   for (const { listing } of products) {
     assert.ok(html.includes('id="' + listing.slug + '"'));
     for (const offer of listing.offers) {
@@ -45,6 +61,7 @@ async function verify() {
     const body = await policy.text();
     assert.match(body, /KooMasha Solutions/u);
     assert.match(body, content);
+    verifyPublicTelemetryScript(body);
     assert.doesNotMatch(body, /no-charge|test checkout|preview notice/iu);
     for (const { listing } of products) {
       assert.ok(body.includes('id="' + listing.slug + '"'));
@@ -60,7 +77,9 @@ async function verify() {
 
   const missing = await request('/studio-route-that-does-not-exist');
   assert.equal(missing.status, 404);
-  assert.match(await missing.text(), /Page not found/u);
+  const missingBody = await missing.text();
+  assert.match(missingBody, /Page not found/u);
+  assert.doesNotMatch(missingBody, /<script[\s>]/iu);
 
   if (expectedVersion) {
     const metadata = await request('/build-metadata.json');
