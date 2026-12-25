@@ -1,16 +1,12 @@
 import { createHash } from 'node:crypto';
 
-// Build-time fingerprints of the approved public project tokens. No secret
-// or other project's ingestion token is bundled with the web client.
-const projects = {
-  development:
-    '114b23b2d0706ffd48956ba39e27a3c6da6cb73eef4db3b51f62aa9f95865103',
-  production:
-    'cc7c3a22f1ac325b0ce98605f12f5413cb9d513ec92c163400f5db830e1ba72e',
-};
+// Vite bundles configuration before browser aliases are available.
+// eslint-disable-next-line @nx/enforce-module-boundaries
+import { posthogProjectFingerprints } from '../../../../../platform/bff/libs/sdk/typescript/public-telemetry-config.ts';
+
 export function verifiedAnalyticsConfiguration(
   env: Record<string, unknown>,
-  fingerprints = projects,
+  fingerprints = posthogProjectFingerprints,
 ) {
   const settings = analyticsConfiguration(env);
   if (!settings) return;

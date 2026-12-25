@@ -347,6 +347,9 @@ importers:
       nx:
         specifier: 23.2.1
         version: 23.2.1
+      posthog-js:
+        specifier: 1.458.9
+        version: 1.458.9(@types/react@19.3.0)(react@19.3.0)
       prettier:
         specifier: 3.9.9
         version: 3.9.9

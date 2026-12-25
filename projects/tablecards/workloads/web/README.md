@@ -166,7 +166,8 @@ exact hosted origin, so localhost cannot submit events. When rotating the public
 token, verify the project ID and update its SHA-256 fingerprint in
 `src/analytics-config.ts`. Vite rejects a valid token from the wrong project.
 
-The homepage asks for permission. Change the choice on `/privacy`. The client
+The shared BFF SDK provides the consent UI, privacy page shell, consent state and
+restricted analytics adapter; see its [analytics guide](../../../../platform/bff/libs/sdk/typescript/README.md#shared-privacy-and-optional-product-analytics). The TableCards wrappers keep product-specific copy, event schemas and environment checks. The homepage asks for permission. Change the choice on `/privacy`. The optional interaction client
 loads only after opt-in and sends the explicit events in
 [`src/analytics.ts`](src/analytics.ts). A random visit ID in `sessionStorage`
 expires after 30 minutes and resets on sign-out, account change or withdrawal.
@@ -176,6 +177,16 @@ exports and payments.
 ## Deployment
 
 Build with the public development variables, then publish the static assets:
+
+If the official Wrangler CLI cannot authenticate and an authorized direct Workers
+asset upload is necessary, preserve each file's MIME type (for example,
+`text/html`, `text/javascript` and `text/css`) in the multipart upload. An HTTP
+200 alone is not sufficient: an incorrectly uploaded file can be served as
+`application/octet-stream` or a missing module as SPA fallback HTML. Before
+promoting a new version, keep it at 0% traffic, request the homepage and modules
+using `Cloudflare-Workers-Version-Overrides`, and check content types and exact
+file hashes. Then run the live browser creator/preview plus consent smoke. See
+[Cloudflare version overrides](https://developers.cloudflare.com/workers/versions-and-deployments/version-overrides/).
 
 ```bash
 pnpm exec nx run tablecards-web:build
@@ -194,3 +205,7 @@ configuration remains available through the validated operator workflow.
 
 The same-site cookie endpoint is the separate fixed-route session gateway at
 `api.tablecards-dev.tofler.app`; product Convex calls do not use that proxy.
+
+The environment-specific PostHog project supports standard Web Analytics using a dedicated cookieless SDK instance for `/` and the Excel guide only. No clicks, private application paths, persistent client identifiers or user profiles are sent by this instance. Production requires the matching validated configuration and enabled cookieless setting.
+
+Configured customer deployments also use the same shared SDK for consent-independent operational error reporting, with a lazy cookieless exception client and sanitized error codes and first-party bundled code locations. Backend business-operation failure records remain separate. No raw exceptions, replay, console errors, guest content or private route URLs are captured, and each environment requires the matching PostHog configuration.

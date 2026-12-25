@@ -17,8 +17,15 @@
       "inputs": [
         "production",
         "^production",
-        { "env": "VITE_BFF_SITE_URL" },
-        { "env": "VITE_PADDLE_CLIENT_TOKEN" }
+        {
+          "env": "VITE_BFF_SITE_URL"
+        },
+        {
+          "env": "VITE_PADDLE_CLIENT_TOKEN"
+        },
+        {
+          "env": "TABLECARDS_PRODUCTION_POSTHOG_TOKEN"
+        }
       ],
       "options": {
         "command": "vite build --config platform/bff/customer-auth/vite.config.ts"
@@ -30,8 +37,15 @@
       "inputs": [
         "production",
         "^production",
-        { "env": "VITE_BFF_SITE_URL" },
-        { "env": "VITE_PADDLE_CLIENT_TOKEN" }
+        {
+          "env": "VITE_BFF_SITE_URL"
+        },
+        {
+          "env": "VITE_PADDLE_CLIENT_TOKEN"
+        },
+        {
+          "env": "TABLECARDS_DEVELOPMENT_POSTHOG_TOKEN"
+        }
       ],
       "options": {
         "command": "vite build --config platform/bff/customer-auth/vite.development.config.ts"

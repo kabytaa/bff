@@ -1,0 +1,217 @@
+.analytics-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1rem;
+  align-items: center;
+  background: var(--sage-wash, #eef3ef);
+  color: var(--forest, #244a38);
+  font-size: 0.9rem;
+  padding: 0.9rem;
+  border-radius: 0.75rem;
+}
+
+.analytics-choice [role='status'] {
+  flex: 1 1 14rem;
+}
+
+.analytics-banner,
+.analytics-settings {
+  color: var(--ink, #242424);
+  background: var(--paper, #fff);
+  border: 1px solid var(--line, #c9c9c9);
+  border-radius: 1.15rem;
+  box-shadow: 0 0.55rem 2.25rem rgb(61 41 22 / 16%);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.analytics-banner {
+  position: sticky;
+  bottom: max(1.25rem, env(safe-area-inset-bottom));
+  margin: 0 0 1.25rem 1.25rem;
+  width: min(27.5rem, 100% - 2.5rem);
+  padding: 0.4rem 1.25rem 0.875rem;
+}
+
+.analytics-heading,
+.analytics-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.analytics-heading h2 {
+  font-size: 1.4rem;
+  letter-spacing: -0.035em;
+  line-height: 1.15;
+  margin: 0;
+}
+
+.analytics-heading .text-button {
+  min-height: 2.75rem;
+  color: var(--forest, #244a38);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.analytics-banner > p {
+  margin-bottom: 0.375rem;
+}
+.analytics-exclusion {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.8125rem;
+  color: var(--forest, #244a38);
+}
+.analytics-exclusion svg {
+  flex: none;
+}
+.analytics-settings p {
+  margin-bottom: 0.9rem;
+  color: var(--ink-soft, #555);
+}
+.analytics-actions {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.6rem;
+  margin-top: 0.75rem;
+}
+.analytics-actions .secondary-button {
+  min-height: 2.75rem;
+  padding: 0.45rem;
+  border-color: transparent;
+  color: var(--paper, #fff);
+  background: color-mix(
+    in srgb,
+    var(--ink, #242424) 40%,
+    var(--ink-soft, #555)
+  );
+}
+.analytics-actions .analytics-allow {
+  background: var(--terracotta-dark, #9c492d);
+}
+.analytics-actions .secondary-button:hover {
+  box-shadow: 0 0.25rem 0.7rem rgb(61 41 22 / 20%);
+}
+.analytics-settings {
+  width: min(28rem, 100% - 1.5rem);
+  max-height: 90dvh;
+  padding: 1.3rem;
+}
+.analytics-settings::backdrop {
+  background: rgb(44 36 31 / 42%);
+}
+.analytics-settings .analytics-heading h2 {
+  font-size: 1.8rem;
+}
+.analytics-row {
+  border-top: 1px solid var(--line, #c9c9c9);
+  margin: 0.75rem 0 0.3rem;
+  padding-top: 0.85rem;
+  min-height: 2.75rem;
+  font-size: 1rem;
+}
+.analytics-row span {
+  color: var(--forest, #244a38);
+  font-size: 0.85rem;
+}
+label.analytics-row,
+.analytics-row input {
+  cursor: pointer;
+}
+.analytics-row input {
+  width: 1.35rem;
+  height: 1.35rem;
+  margin: 0;
+  accent-color: var(--forest, #244a38);
+}
+.analytics-settings a {
+  color: var(--terracotta-dark, #9c492d);
+}
+.analytics-settings .button {
+  background: var(--terracotta-dark, #9c492d);
+}
+@media (max-width: 760px) {
+  .analytics-banner {
+    width: calc(100% - 1.25rem);
+    margin: 0 auto 1rem;
+    bottom: max(0.625rem, env(safe-area-inset-bottom));
+    padding: 0.25rem 0.875rem 0.875rem;
+  }
+  .analytics-banner > .analytics-heading h2 {
+    font-size: 1.22rem;
+  }
+  .analytics-settings p {
+    margin-bottom: 0.65rem;
+  }
+}
+
+.analytics-banner :focus-visible {
+  outline-color: var(--forest, #244a38);
+}
+.analytics-settings .analytics-heading .text-button:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.analytics-details summary {
+  cursor: pointer;
+  min-height: 2.75rem;
+  padding-block: 0.75rem;
+  color: var(--forest, #244a38);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.policy-page {
+  width: min(calc(100% - 2rem), 52rem);
+  margin: 3rem auto;
+  line-height: 1.65;
+}
+.policy-page h1 {
+  max-width: none;
+  font-size: clamp(2.2rem, 6vw, 4rem);
+  line-height: 1.1;
+}
+.policy-page h2 {
+  font-size: 1.7rem;
+  margin-top: 2rem;
+}
+
+@media (max-width: 760px) {
+  .policy-page {
+    margin-top: 2rem;
+  }
+}
+
+/* Standalone defaults for Businesses without TableCards' button system. */
+:where(.analytics-banner, .analytics-choice, .analytics-settings) button {
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+:where(.analytics-banner, .analytics-choice, .analytics-settings)
+  .secondary-button,
+:where(.analytics-settings) .button {
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--line, #c9c9c9);
+  border-radius: 0.65rem;
+}
+:where(.analytics-settings) .button {
+  width: 100%;
+  color: var(--paper, #fff);
+}
+:where(.analytics-banner, .analytics-choice, .analytics-settings) .text-button {
+  color: inherit;
+  background: transparent;
+  border: 0;
+}
+:where(.analytics-banner, .analytics-choice, .analytics-settings)
+  :focus-visible {
+  outline: 2px solid var(--forest, #244a38);
+  outline-offset: 3px;
+}

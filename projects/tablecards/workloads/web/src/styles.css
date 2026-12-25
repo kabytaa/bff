@@ -2324,20 +2324,6 @@ footer p {
 .preview-dialog .sheet-preview {
   min-height: 0;
 }
-.policy-page {
-  width: min(calc(100% - 2rem), 52rem);
-  margin: 3rem auto;
-  line-height: 1.65;
-}
-.policy-page h1 {
-  max-width: none;
-  font-size: clamp(2.2rem, 6vw, 4rem);
-  line-height: 1.1;
-}
-.policy-page h2 {
-  font-size: 1.7rem;
-  margin-top: 2rem;
-}
 footer nav {
   display: flex;
   flex-wrap: wrap;
@@ -2434,9 +2420,6 @@ summary {
     padding: 0.6rem;
     min-width: 8rem;
     font-size: 0.8rem;
-  }
-  .policy-page {
-    margin-top: 2rem;
   }
   .member-row > .secondary-button {
     grid-column: 1 / -1;

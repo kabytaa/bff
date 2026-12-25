@@ -34,6 +34,10 @@
     "backend": "https://clean-gerbil-451.convex.site",
     "gateway": "https://api.tablecards.tofler.app",
     "project": 397025,
-    "dashboard": 1228111
+    "dashboard": 1228111,
+    "traffic": {
+      "zoneTag": "022b249bec8d493bf9c3c7fd62a67a85",
+      "paths": ["/", "/print-place-cards-from-excel"]
+    }
   }
 }

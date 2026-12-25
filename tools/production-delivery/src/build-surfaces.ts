@@ -78,7 +78,12 @@ export async function buildProductionSurfaces(
     VITE_CONVEX_SITE_URL: config.bffConvexSiteUrl,
     VITE_CONVEX_URL: config.bffConvexUrl,
   });
+  const publicTelemetryEnv = {
+    TABLECARDS_PRODUCTION_POSTHOG_TOKEN:
+      config.tablecards?.analyticsToken ?? '',
+  };
   await runNxTarget('bff-customer-auth:assert-production-bundle', {
+    ...publicTelemetryEnv,
     VITE_BFF_SITE_URL: config.bffConvexSiteUrl,
   });
   await runNxTarget('example-session-gateway:build', {});
@@ -91,7 +96,7 @@ export async function buildProductionSurfaces(
     VITE_CONVEX_URL: config.exampleConvexUrl,
   });
 
-  await runNxTarget('tofler-studio:build', {});
+  await runNxTarget('tofler-studio:build', publicTelemetryEnv);
   await writeBuildMetadata(
     'dist/projects/tofler-studio',
     'business-factory-tofler-studio',

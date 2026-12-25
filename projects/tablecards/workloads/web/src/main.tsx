@@ -9,8 +9,15 @@ import { TableCardsApplicationProvider } from './application-context';
 import { readTableCardsWebConfiguration } from './config';
 import { createTableCardsRouter } from './router';
 import { AccountNavigation } from './auth-navigation';
-import { configureAnalytics } from './analytics';
+import {
+  configureAnalytics,
+  configureOperationalErrors,
+  reportOperationalError,
+  configurePublicPageviews,
+  trackPublicPageview,
+} from './analytics';
 import './styles.css';
+import '@tofler/bff-auth/analytics/styles.css';
 import './analytics-choice.css';
 
 const rootElement = document.getElementById('root');
@@ -25,6 +32,7 @@ const root = createRoot(rootElement);
 try {
   const configuration = readTableCardsWebConfiguration();
   configureAnalytics(configuration.analytics);
+  configureOperationalErrors(configuration.analytics);
   const authClient = createBffAuthBrowserClient({
     bffBaseUrl: configuration.bffBaseUrl,
     environmentKey: configuration.environmentKey,
@@ -36,6 +44,11 @@ try {
   const convexClient = new ConvexReactClient(configuration.convexUrl);
 
   const tableCardsRouter = createTableCardsRouter(convexClient);
+  configurePublicPageviews(configuration.analytics);
+  trackPublicPageview(tableCardsRouter.state.location.pathname);
+  tableCardsRouter.subscribe((state) =>
+    trackPublicPageview(state.location.pathname),
+  );
   const navigateAccount = (path: string) => {
     void tableCardsRouter.navigate(path, { replace: true });
   };
@@ -61,7 +74,8 @@ try {
       </BffAuthProvider>
     </StrictMode>,
   );
-} catch {
+} catch (error) {
+  reportOperationalError('configuration_error', error);
   root.render(
     <StrictMode>
       <main className="configuration-error">

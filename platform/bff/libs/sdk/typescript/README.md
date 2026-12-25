@@ -209,3 +209,34 @@ For a browser-called Convex HTTP action, pass the exact web origins and allowed
 methods to `withBffAccountHttpAction`. The wrapper handles preflight and applies
 the same CORS headers to success and recognized `401`/`403` responses, so each
 Business does not duplicate security-sensitive CORS code.
+
+## Shared privacy and optional product analytics
+
+The existing public SDK exposes `@tofler/bff-auth/analytics` and
+`@tofler/bff-auth/analytics/react`. Create one `createBusinessAnalytics` instance
+for a Business on its own web origin; pass the stable Business key, reviewed
+allowlisted event schemas, per-visit deduplication/start events if needed, and a
+lazy capture adapter. `postHogPrivacyOptions` provides the standard restricted
+EU PostHog client configuration. Keep each Business's environment validation,
+public token fingerprint, exact origin and domain configuration local to that
+Business. No optional interaction analytics SDK is loaded or detailed events sent before opt-in. Withdrawal
+clears the visit and stops future events; privacy signals take precedence.
+The existing per-Business choice key is preserved; old ephemeral visit formats
+may start a fresh visit. Never use unbounded or raw text schemas for events.
+
+Render `BusinessAnalyticsChoice` on public entry pages, supplying the controller
+and product name, and `BusinessPolicyPage` and `BusinessAnalyticsDisclosure`
+on the product's own privacy route. Import
+`@tofler/bff-auth/analytics/styles.css` once; it provides common controls with
+neutral defaults and overridable product theme variables. Optional purpose,
+exclusions, category and detail text are reviewed product configuration, not
+user content or provider metadata. Product-specific policy sections and navigation
+links remain product-owned. See TableCards' thin wrappers for a real consumer
+and the SDK analytics tests for a second Business fixture. Consent never crosses
+product origins or storage namespaces. Neither the optional analytics pipeline
+nor its visit identifier is used for basic aggregate traffic, which is a
+separate existing monitoring report sourced from Cloudflare edge counts.
+
+The optional `createPublicPageviewAnalytics` helper sends standard `$pageview` events only for explicitly allowlisted public paths, using a separate cookieless SDK client without stored client identifiers or profiles. The SDK-provided raw user agent and request IP are required hash inputs; PostHog discards them upon cookieless processing. It respects DNT/GPC and does not load without configuration. Enable stateless cookieless tracking in the matching PostHog project before using the helper; do not silently enable it in production.
+
+`createOperationalErrorAnalytics` is a separate, optional-to-configure operational reporter independent of the product analytics consent choice. It listens for first-party uncaught runtime errors/rejections and accepts explicit allowlisted boundary codes. Only fixed categories, static bundled JavaScript frame locations, environment and Business are sent through the SDK's `captureException`. It never sends original exception text, private page URLs, user IDs, device IDs or customer data. Browser DNT/GPC remains respected; reports are deduplicated and bounded in memory. Keep the error client on a separately verified cookieless project configuration, and do not enable raw exception/console autocapture.
