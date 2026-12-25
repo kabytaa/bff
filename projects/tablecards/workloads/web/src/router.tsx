@@ -1,6 +1,14 @@
 import { BffConvexProvider } from '@tofler/bff-auth/convex/client';
 import type { ConvexReactClient } from 'convex/react';
-import { createBrowserRouter, Link, Outlet } from 'react-router-dom';
+import {
+  createBrowserRouter,
+  isRouteErrorResponse,
+  Link,
+  Outlet,
+  useRouteError,
+} from 'react-router-dom';
+import { useEffect } from 'react';
+import { reportOperationalError } from './analytics';
 
 import { ApplicationShell } from './layouts/application-shell';
 import { excelPath, SearchMetadata } from './search-metadata';
@@ -10,6 +18,11 @@ import { PolicyPage } from './pages/policy-page';
 import { ContactPage, SupportSurveyPage, TableCardsHelpRoot } from './help';
 
 function RouteError() {
+  const error = useRouteError();
+  useEffect(() => {
+    if (error && (!isRouteErrorResponse(error) || error.status >= 500))
+      reportOperationalError('route_error', error);
+  }, [error]);
   return (
     <main className="route-state" id="public-content" tabIndex={-1}>
       <p className="eyebrow">TableCards</p>

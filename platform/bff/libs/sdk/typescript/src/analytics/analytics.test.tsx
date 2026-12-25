@@ -181,7 +181,11 @@ describe('cookieless public Web Analytics', () => {
               ...properties,
               email: 'private@example.invalid',
               $current_url: 'https://example.tofler.app/?secret=secret',
-              distinct_id: 'private',
+              distinct_id: '$posthog_cookieless',
+              $cookieless_mode: true,
+              $lib: 'web',
+              $lib_version: '1.458.9',
+              $session_id: 'private-session',
             },
           });
           if (payload) delivered(payload);
@@ -199,6 +203,9 @@ describe('cookieless public Web Analytics', () => {
       event: '$pageview',
       properties: {
         distinct_id: '$posthog_cookieless',
+        $cookieless_mode: true,
+        $lib: 'web',
+        $lib_version: '1.458.9',
         $current_url: config.origin + '/',
         $pathname: '/',
         $process_person_profile: false,

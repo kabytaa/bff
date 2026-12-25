@@ -34,7 +34,10 @@ export function PolicyPage({ kind }: { readonly kind: PolicyKind }) {
             informational pages using a temporary server-side hash. It does not
             store analytics cookies or browser identifiers, create user
             profiles, or record private project pages. Optional interaction
-            analytics still requires your permission.
+            analytics still requires your permission. Limited operational error
+            reports, when enabled, include only error categories and static
+            application-code locations, not guest data or private page
+            addresses.
           </p>
           <p>
             With either choice, we count page requests, signups and successful

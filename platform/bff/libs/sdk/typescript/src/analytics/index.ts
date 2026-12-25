@@ -353,6 +353,8 @@ export function createPublicPageviewAnalytics(options: {
         configuration !== config ||
         blocked() ||
         event !== '$pageview' ||
+        properties.$cookieless_mode !== true ||
+        properties.distinct_id !== '$posthog_cookieless' ||
         typeof properties.$pathname !== 'string' ||
         !paths.has(properties.$pathname)
       )
@@ -364,6 +366,14 @@ export function createPublicPageviewAnalytics(options: {
         properties: {
           token: config.token,
           distinct_id: '$posthog_cookieless',
+          // The pinned SDK uses this marker to request ingestion-side hashing
+          // and session handling. Never strip it or manufacture client IDs.
+          $cookieless_mode: true,
+          ...(properties.$lib === 'web' ? { $lib: 'web' } : {}),
+          ...(typeof properties.$lib_version === 'string' &&
+          /^\d+\.\d+\.\d+$/u.test(properties.$lib_version)
+            ? { $lib_version: properties.$lib_version }
+            : {}),
           $process_person_profile: false,
           $geoip_disable: true,
           $current_url: new URL(pathname, config.origin).href,
@@ -399,3 +409,8 @@ export function postHogCookielessPageviewOptions(
     cookieless_mode: 'always',
   } as const;
 }
+
+export {
+  createOperationalErrorAnalytics,
+  type OperationalErrorCode,
+} from './operational-errors';

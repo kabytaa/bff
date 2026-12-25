@@ -11,6 +11,8 @@ import { createTableCardsRouter } from './router';
 import { AccountNavigation } from './auth-navigation';
 import {
   configureAnalytics,
+  configureOperationalErrors,
+  reportOperationalError,
   configurePublicPageviews,
   trackPublicPageview,
 } from './analytics';
@@ -30,6 +32,7 @@ const root = createRoot(rootElement);
 try {
   const configuration = readTableCardsWebConfiguration();
   configureAnalytics(configuration.analytics);
+  configureOperationalErrors(configuration.analytics);
   const authClient = createBffAuthBrowserClient({
     bffBaseUrl: configuration.bffBaseUrl,
     environmentKey: configuration.environmentKey,
@@ -71,7 +74,8 @@ try {
       </BffAuthProvider>
     </StrictMode>,
   );
-} catch {
+} catch (error) {
+  reportOperationalError('configuration_error', error);
   root.render(
     <StrictMode>
       <main className="configuration-error">

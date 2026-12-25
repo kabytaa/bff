@@ -1,5 +1,6 @@
 import {
   createBusinessAnalytics,
+  createOperationalErrorAnalytics,
   createPublicPageviewAnalytics,
   postHogCookielessPageviewOptions,
   postHogPrivacyOptions,
@@ -85,3 +86,21 @@ export const configurePublicPageviews = (config?: AnalyticsConfiguration) =>
     config?.environment === 'development' ? config : undefined,
   );
 export const trackPublicPageview = nativeWebAnalytics.pageview;
+
+const operationalErrors = createOperationalErrorAnalytics({
+  business: 'tablecards',
+  async loadCapture(config, beforeSend) {
+    const { default: sdk } = await import('posthog-js/no-external');
+    const instance = sdk.init(
+      config.token,
+      postHogCookielessPageviewOptions(config, beforeSend),
+      'tablecards_operational_errors',
+    );
+    return (error, properties) => instance.captureException(error, properties);
+  },
+});
+export const configureOperationalErrors = (config?: AnalyticsConfiguration) =>
+  operationalErrors.configure(
+    config?.environment === 'development' ? config : undefined,
+  );
+export const reportOperationalError = operationalErrors.report;
