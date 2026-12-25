@@ -178,6 +178,16 @@ exports and payments.
 
 Build with the public development variables, then publish the static assets:
 
+If the official Wrangler CLI cannot authenticate and an authorized direct Workers
+asset upload is necessary, preserve each file's MIME type (for example,
+`text/html`, `text/javascript` and `text/css`) in the multipart upload. An HTTP
+200 alone is not sufficient: an incorrectly uploaded file can be served as
+`application/octet-stream` or a missing module as SPA fallback HTML. Before
+promoting a new version, keep it at 0% traffic, request the homepage and modules
+using `Cloudflare-Workers-Version-Overrides`, and check content types and exact
+file hashes. Then run the live browser creator/preview plus consent smoke. See
+[Cloudflare version overrides](https://developers.cloudflare.com/workers/versions-and-deployments/version-overrides/).
+
 ```bash
 pnpm exec nx run tablecards-web:build
 pnpm exec wrangler deploy \
