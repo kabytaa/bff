@@ -63,7 +63,16 @@ export function parseSettings(raw: string, lane: Settings['lane']): Settings {
         !Number.isSafeInteger(p.project) ||
         !p.key.endsWith('-' + lane) ||
         !p.funnel.every((name) => /^[a-z][a-z0-9_]{1,63}$/u.test(name)) ||
-        !/^[a-z0-9-]{1,72}$/u.test(p.key),
+        !/^[a-z0-9-]{1,72}$/u.test(p.key) ||
+        (p.traffic !== undefined &&
+          (!/^[a-f0-9]{32}$/u.test(p.traffic.zoneTag) ||
+            !Array.isArray(p.traffic.paths) ||
+            !p.traffic.paths.length ||
+            p.traffic.paths.length > 20 ||
+            new Set(p.traffic.paths).size !== p.traffic.paths.length ||
+            !p.traffic.paths.every((path) =>
+              /^\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]*$/u.test(path),
+            ))),
     )
   )
     throw Error('Invalid monitoring configuration');
@@ -257,9 +266,21 @@ export async function run(env: Bindings, now: number) {
   ) {
     try {
       const reports = await Promise.all(
-        c.products.map((p) =>
-          snapshot(c, p, env, now, !!reporting.get(p.key), gaps),
-        ),
+        c.products.map(async (p) => {
+          // Reuse only the aggregate already recorded for this day on delivery
+          // retry; don't query Cloudflare every five minutes while unpaired.
+          const saved =
+            p.traffic &&
+            (await env.STATE.get('daily/' + p.key + '/' + reportingDay));
+          const cached = saved
+            ? (
+                JSON.parse(saved) as {
+                  traffic?: Awaited<ReturnType<typeof snapshot>>['traffic'];
+                }
+              ).traffic
+            : undefined;
+          return snapshot(c, p, env, now, !!reporting.get(p.key), gaps, cached);
+        }),
       );
       for (const report of reports)
         await env.STATE.put(

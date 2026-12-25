@@ -166,7 +166,8 @@ exact hosted origin, so localhost cannot submit events. When rotating the public
 token, verify the project ID and update its SHA-256 fingerprint in
 `src/analytics-config.ts`. Vite rejects a valid token from the wrong project.
 
-The homepage asks for permission. Change the choice on `/privacy`. The client
+The shared BFF SDK provides the consent UI, privacy page shell, consent state and
+restricted analytics adapter; see its [analytics guide](../../../../platform/bff/libs/sdk/typescript/README.md#shared-privacy-and-optional-product-analytics). The TableCards wrappers keep product-specific copy, event schemas and environment checks. The homepage asks for permission. Change the choice on `/privacy`. The client
 loads only after opt-in and sends the explicit events in
 [`src/analytics.ts`](src/analytics.ts). A random visit ID in `sessionStorage`
 expires after 30 minutes and resets on sign-out, account change or withdrawal.

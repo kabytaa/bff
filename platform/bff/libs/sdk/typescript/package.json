@@ -9,6 +9,9 @@
     "./browser": "./src/browser/index.ts",
     "./server": "./src/server/index.ts",
     "./react": "./src/react/index.tsx",
+    "./analytics": "./src/analytics/index.ts",
+    "./analytics/react": "./src/analytics/react.tsx",
+    "./analytics/styles.css": "./src/analytics/styles.css",
     "./convex": "./src/adapters/convex/index.ts",
     "./convex/client": "./src/adapters/convex/client.ts",
     "./convex/server": "./src/adapters/convex/server.ts"

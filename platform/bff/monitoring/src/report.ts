@@ -10,6 +10,7 @@ export interface Product {
   dashboard?: number;
   funnel: string[];
   available: string[];
+  traffic?: { zoneTag: string; paths: string[] };
 }
 export interface Settings {
   lane: 'production' | 'development';
@@ -21,6 +22,7 @@ export interface Settings {
 export interface Secrets {
   REPORT_KEYS: string;
   POSTHOG_READ_KEY?: string;
+  CLOUDFLARE_ANALYTICS_READ_TOKEN?: string;
 }
 export async function request(url: string, options: RequestInit = {}) {
   // The Workers runtime accepts manual or follow. Never forward a bearer
@@ -199,6 +201,105 @@ async function visits(
   }
 }
 
+// Aggregate edge traffic is independent of optional browser analytics. It
+// includes repeats, crawlers and tests, and adaptive sampling estimates.
+const trafficQuery = `query PublicPageTraffic($zoneTag: string, $filter: ZoneHttpRequestsAdaptiveGroupsFilter_InputObject) {
+  viewer { zones(filter: {zoneTag: $zoneTag}) {
+    httpRequestsAdaptiveGroups(limit: 20, filter: $filter) {
+      count sum { visits } dimensions { clientRequestPath }
+    }
+  } }
+}`;
+type EdgeTraffic = {
+  pageRequests: number;
+  entryVisits: number;
+  pages: Record<string, { pageRequests: number; entryVisits: number }>;
+};
+async function edgeTraffic(
+  p: Product,
+  token: string | undefined,
+  start: number,
+): Promise<EdgeTraffic | null> {
+  if (!p.traffic || !token) return null;
+  try {
+    const response = await request(
+      'https://api.cloudflare.com/client/v4/graphql',
+      {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer ' + token,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          query: trafficQuery,
+          variables: {
+            zoneTag: p.traffic.zoneTag,
+            filter: {
+              datetime_geq: new Date(start).toISOString(),
+              datetime_lt: new Date(start + day).toISOString(),
+              clientRequestHttpHost: new URL(p.web).hostname,
+              requestSource: 'eyeball',
+              clientRequestHttpMethodName: 'GET',
+              edgeResponseStatus: 200,
+              clientRequestPath_in: p.traffic.paths,
+            },
+          },
+        }),
+      },
+    );
+    if (!response.ok) return null;
+    const data = (await response.json()) as {
+      errors?: unknown[];
+      data?: {
+        viewer?: {
+          zones?: Array<{
+            httpRequestsAdaptiveGroups?: Array<{
+              count: unknown;
+              sum?: { visits?: unknown };
+              dimensions?: { clientRequestPath?: unknown };
+            }>;
+          }>;
+        };
+      };
+    };
+    const zones = data.data?.viewer?.zones;
+    if (data.errors?.length || zones?.length !== 1) return null;
+    const rows = zones[0]?.httpRequestsAdaptiveGroups;
+    if (!Array.isArray(rows) || rows.length > p.traffic.paths.length)
+      return null;
+    const pages: EdgeTraffic['pages'] = Object.fromEntries(
+      p.traffic.paths.map((path) => [
+        path,
+        { pageRequests: 0, entryVisits: 0 },
+      ]),
+    );
+    const seen = new Set<string>();
+    let pageRequests = 0;
+    let entryVisits = 0;
+    for (const row of rows) {
+      const path = row.dimensions?.clientRequestPath;
+      const visits = row.sum?.visits;
+      if (
+        typeof path !== 'string' ||
+        !p.traffic.paths.includes(path) ||
+        seen.has(path) ||
+        !count(row.count) ||
+        !count(visits)
+      )
+        return null;
+      seen.add(path);
+      pages[path] = { pageRequests: row.count, entryVisits: visits };
+      pageRequests += row.count;
+      entryVisits += visits;
+    }
+    return count(pageRequests) && count(entryVisits)
+      ? { pageRequests, entryVisits, pages }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function snapshot(
   config: Settings,
   p: Product,
@@ -206,14 +307,19 @@ export async function snapshot(
   now: number,
   reporting: boolean,
   gaps: Record<string, string[]> = {},
+  cachedTraffic?: EdgeTraffic | null,
 ) {
   const start = Math.floor(now / day) * day - day;
-  const [current, previous, observed, priorObserved] = await Promise.all([
-    summary(config, p, env, now, 'yesterday'),
-    summary(config, p, env, now, 'previous'),
-    visits(config, p, env.POSTHOG_READ_KEY, start),
-    visits(config, p, env.POSTHOG_READ_KEY, start - day),
-  ]);
+  const [current, previous, observed, priorObserved, traffic] =
+    await Promise.all([
+      summary(config, p, env, now, 'yesterday'),
+      summary(config, p, env, now, 'previous'),
+      visits(config, p, env.POSTHOG_READ_KEY, start),
+      visits(config, p, env.POSTHOG_READ_KEY, start - day),
+      cachedTraffic !== undefined
+        ? Promise.resolve(cachedTraffic)
+        : edgeTraffic(p, env.CLOUDFLARE_ANALYTICS_READ_TOKEN, start),
+    ]);
   if (current && gaps[date(start)]?.includes(p.key)) current.complete = false;
   if (previous && gaps[date(start - day)]?.includes(p.key))
     previous.complete = false;
@@ -236,6 +342,7 @@ export async function snapshot(
     previous,
     observed,
     priorObserved,
+    traffic,
     analytics:
       'https://eu.posthog.com/project/' +
       p.project +
@@ -272,6 +379,15 @@ export function digest(s: Snapshot) {
         row.refunds,
     );
   } else lines.push('Business data ' + s.status);
+  if (s.traffic)
+    lines.push(
+      'Estimated public page requests ' +
+        s.traffic.pageRequests +
+        ' · Entry visits ' +
+        s.traffic.entryVisits +
+        ' (includes repeats, bots and tests; not unique visitors)',
+    );
+  else lines.push('Aggregate edge traffic unavailable');
   if (s.observed)
     lines.push(
       ...Object.entries(s.observed).map(([name, value]) => name + ' ' + value),

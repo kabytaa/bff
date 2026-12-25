@@ -20,6 +20,8 @@ import { Component as ExcelGuide } from './excel-guide';
 vi.mock('../analytics', () => ({
   track: vi.fn(),
   analyticsChoice: () => 'unavailable',
+  setAnalyticsChoice: vi.fn(),
+  subscribeAnalytics: () => () => undefined,
 }));
 vi.mock('@tofler/bff-auth/react', () => ({
   useBffAuth: () => ({ state: { status: 'authenticated', customer: {} } }),

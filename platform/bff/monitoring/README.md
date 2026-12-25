@@ -56,6 +56,18 @@ pnpm exec nx run-many -p bff-monitoring -t lint,typecheck,test,build
   fails the independent heartbeat. Optional `POSTHOG_READ_KEY` requires
   read-only query access to the configured project. Without it, use the private
   dashboard link. The browser project token cannot read data.
+- Optional `CLOUDFLARE_ANALYTICS_READ_TOKEN` uses a zone-scoped Analytics Read
+  API token. Keep it in the Worker secret manager, never in CONFIG. Businesses
+  opt into aggregate traffic through a trusted `traffic.zoneTag` and exact
+  `traffic.paths`; the host comes from their `web` origin. The daily snapshot
+  queries only yesterday UTC, successful GET page requests (eyeball source,
+  status 200). Missing configuration, token or failed query reports null.
+  Counts are sampled estimates including repeats, crawlers and tests, not
+  unique people, consented events or a funnel denominator. No browser ID,
+  IP, query string, user agent or individual request data is requested.
+  Existing daily snapshot traffic is reused on delivery retries. Development
+  uptime-only mode never requests it. The same optional secret is supported
+  by the on-demand local export.
 - The independent GitHub workflow checks the heartbeat hourly on the default
   branch when repository variables `MONITOR_ACCOUNT` and `MONITOR_KV` and
   secret `MONITOR_KV_READ_TOKEN` are configured. Use a scoped read-only token.

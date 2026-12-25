@@ -48,6 +48,12 @@
       "@tofler/bff-auth/react": [
         "./platform/bff/libs/sdk/typescript/src/react/index.tsx"
       ],
+      "@tofler/bff-auth/analytics": [
+        "./platform/bff/libs/sdk/typescript/src/analytics/index.ts"
+      ],
+      "@tofler/bff-auth/analytics/react": [
+        "./platform/bff/libs/sdk/typescript/src/analytics/react.tsx"
+      ],
       "@tofler/bff-auth/convex": [
         "./platform/bff/libs/sdk/typescript/src/adapters/convex/index.ts"
       ],

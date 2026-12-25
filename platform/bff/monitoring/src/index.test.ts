@@ -1,11 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { parseSettings, run, type Bindings } from './index';
-import { day, snapshot } from './report';
+import { day, snapshot, type Product } from './report';
 
 const now = Date.UTC(2026, 9, 10, 7);
 function fixture() {
   const state = new Map<string, string>();
-  const p = {
+  const p: Product = {
     key: 'example-development',
     label: 'Example',
     outcome: 'Ready',
@@ -44,9 +44,55 @@ function fixture() {
     source: true,
     posthog: true,
     telegram: true,
+    edge: true,
   };
   const mock = vi.fn(async (url: string, options: RequestInit = {}) => {
     expect(options.redirect).toBe('manual');
+    if (url === 'https://api.cloudflare.com/client/v4/graphql') {
+      expect(options.headers).toEqual({
+        authorization: 'Bearer edge-fixture',
+        'content-type': 'application/json',
+      });
+      const { variables } = JSON.parse(String(options.body));
+      expect(variables).toEqual({
+        zoneTag: 'a'.repeat(32),
+        filter: {
+          datetime_geq: '2026-10-09T00:00:00.000Z',
+          datetime_lt: '2026-10-10T00:00:00.000Z',
+          clientRequestHttpHost: 'demo.invalid',
+          requestSource: 'eyeball',
+          clientRequestHttpMethodName: 'GET',
+          edgeResponseStatus: 200,
+          clientRequestPath_in: ['/', '/guide'],
+        },
+      });
+      return Response.json(
+        scenario.edge
+          ? {
+              data: {
+                viewer: {
+                  zones: [
+                    {
+                      httpRequestsAdaptiveGroups: [
+                        {
+                          count: 68,
+                          sum: { visits: 63 },
+                          dimensions: { clientRequestPath: '/' },
+                        },
+                        {
+                          count: 25,
+                          sum: { visits: 14 },
+                          dimensions: { clientRequestPath: '/guide' },
+                        },
+                      ],
+                    },
+                  ],
+                },
+              },
+            }
+          : { errors: [{ message: 'private-provider-error' }] },
+      );
+    }
     if (url.includes('telegram.org'))
       return Response.json({ ok: scenario.telegram });
     if (url.includes('posthog.com'))
@@ -291,4 +337,72 @@ it('preserves gaps for a prior day even after successful recovery', async () => 
   const next = JSON.parse(state.get('daily/example-development/2026-10-11')!);
   expect(next.status).toBe('reported');
   expect(next.previous.complete).toBe(false);
+});
+
+it('includes independently estimated edge totals once in the daily report, even across delivery retries', async () => {
+  const { env, c, p, tick, mock, state, scenario } = fixture();
+  p.traffic = { zoneTag: 'a'.repeat(32), paths: ['/', '/guide'] };
+  env.LANE = 'production';
+  env.DELIVERY = 'telegram';
+  env.TELEGRAM_BOT_TOKEN = 'fake';
+  env.TELEGRAM_CHAT_ID = 'mock';
+  env.CLOUDFLARE_ANALYTICS_READ_TOKEN = 'edge-fixture';
+  p.key = 'example-production';
+  env.REPORT_KEYS = JSON.stringify({ [p.key]: 'a'.repeat(48) });
+  env.CONFIG = JSON.stringify({ ...c, lane: env.LANE });
+  scenario.telegram = false;
+  await expect(tick(0)).rejects.toThrow('delivery failed');
+  const saved = JSON.parse(state.get('daily/example-production/2026-10-09')!);
+  expect(saved.traffic).toEqual({
+    pageRequests: 93,
+    entryVisits: 77,
+    pages: {
+      '/': { pageRequests: 68, entryVisits: 63 },
+      '/guide': { pageRequests: 25, entryVisits: 14 },
+    },
+  });
+  expect(saved.observed).toBeNull();
+  scenario.telegram = true;
+  await tick(1);
+  await tick(2);
+  expect(
+    mock.mock.calls.filter(([url]) => url.endsWith('/graphql')),
+  ).toHaveLength(1);
+  const telegram = mock.mock.calls.filter(([url]) =>
+    url.includes('telegram.org'),
+  );
+  expect(String(telegram[0]?.[1]?.body)).toContain(
+    'Estimated public page requests 93',
+  );
+  expect(String(telegram[0]?.[1]?.body)).toContain('not unique visitors');
+  expect(JSON.stringify([...state])).not.toContain('edge-fixture');
+});
+
+it('keeps missing and errored aggregate sources null and does not query a paused lane', async () => {
+  const { env, c, p, mock, scenario, tick } = fixture();
+  p.traffic = { zoneTag: 'a'.repeat(32), paths: ['/', '/guide'] };
+  env.CONFIG = JSON.stringify(c);
+  expect((await snapshot(c, p, env, now, true)).traffic).toBeNull();
+  expect(
+    mock.mock.calls.filter(([url]) => url.endsWith('/graphql')),
+  ).toHaveLength(0);
+  env.CLOUDFLARE_ANALYTICS_READ_TOKEN = 'edge-fixture';
+  scenario.edge = false;
+  expect((await snapshot(c, p, env, now, true)).traffic).toBeNull();
+  env.UPTIME_ONLY = 'true';
+  await tick(0);
+  expect(
+    mock.mock.calls.filter(([url]) => url.endsWith('/graphql')),
+  ).toHaveLength(1);
+  expect(() =>
+    parseSettings(
+      JSON.stringify({
+        ...c,
+        products: [
+          { ...p, traffic: { zoneTag: 'a'.repeat(32), paths: ['/*'] } },
+        ],
+      }),
+      'development',
+    ),
+  ).toThrow();
 });

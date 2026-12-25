@@ -13,6 +13,7 @@ export async function exportDaily(
   now = Date.now(),
   root = join(homedir(), '.tofler', 'daily'),
   analyticsKey?: string,
+  edgeAnalyticsToken?: string,
 ) {
   const c = parseSettings(config, lane);
   const p = c.products.find((product) => product.key === key);
@@ -20,6 +21,7 @@ export async function exportDaily(
   const env = {
     REPORT_KEYS: JSON.stringify({ [key]: token }),
     POSTHOG_READ_KEY: analyticsKey,
+    CLOUDFLARE_ANALYTICS_READ_TOKEN: edgeAnalyticsToken,
   };
   const source = await ok(p.backend + '/v1/monitoring/source', 204, {
     headers: authorization(p, env),

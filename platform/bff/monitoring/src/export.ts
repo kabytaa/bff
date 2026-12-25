@@ -13,6 +13,7 @@ async function main() {
     Date.now(),
     undefined,
     process.env.POSTHOG_READ_KEY,
+    process.env.CLOUDFLARE_ANALYTICS_READ_TOKEN,
   );
   console.info(id);
 }

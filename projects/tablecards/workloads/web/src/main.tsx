@@ -11,6 +11,7 @@ import { createTableCardsRouter } from './router';
 import { AccountNavigation } from './auth-navigation';
 import { configureAnalytics } from './analytics';
 import './styles.css';
+import '@tofler/bff-auth/analytics/styles.css';
 import './analytics-choice.css';
 
 const rootElement = document.getElementById('root');
