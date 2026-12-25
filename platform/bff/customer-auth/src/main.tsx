@@ -81,7 +81,13 @@ const publicEntry =
     /^(?:utm_[a-z0-9_]+|gclid|fbclid|msclkid|dclid|gbraid|wbraid)$/iu.test(key),
   );
 if (typeof __BFF_PUBLIC_TELEMETRY__ !== 'undefined')
-  startPublicTelemetry('tofler_auth', ['/'], __BFF_PUBLIC_TELEMETRY__, ['/', '/checkout', '/billing', '/billing/payment-method', '/billing/recovery']);
+  startPublicTelemetry('tofler_auth', ['/'], __BFF_PUBLIC_TELEMETRY__, [
+    '/',
+    '/checkout',
+    '/billing',
+    '/billing/payment-method',
+    '/billing/recovery',
+  ]);
 if (!publicEntry) {
   document.title = 'Continue with Tofler';
   createRoot(root).render(<StrictMode>{renderApplication()}</StrictMode>);

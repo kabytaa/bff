@@ -3,19 +3,14 @@
   "$schema": "../../../node_modules/nx/schemas/project-schema.json",
   "sourceRoot": "platform/bff/customer-auth/src",
   "projectType": "application",
-  "tags": [
-    "scope:bff",
-    "type:app"
-  ],
+  "tags": ["scope:bff", "type:app"],
   "targets": {
     "assert-production-bundle": {
       "executor": "nx:run-commands",
       "options": {
         "command": "tsx platform/bff/customer-auth/scripts/assert-production-bundle.mjs"
       },
-      "dependsOn": [
-        "build"
-      ]
+      "dependsOn": ["build"]
     },
     "build": {
       "executor": "nx:run-commands",
@@ -35,9 +30,7 @@
       "options": {
         "command": "vite build --config platform/bff/customer-auth/vite.config.ts"
       },
-      "outputs": [
-        "{workspaceRoot}/dist/platform/bff/customer-auth"
-      ]
+      "outputs": ["{workspaceRoot}/dist/platform/bff/customer-auth"]
     },
     "build-development": {
       "executor": "nx:run-commands",
@@ -57,9 +50,7 @@
       "options": {
         "command": "vite build --config platform/bff/customer-auth/vite.development.config.ts"
       },
-      "outputs": [
-        "{workspaceRoot}/dist/platform/bff/customer-auth-development"
-      ]
+      "outputs": ["{workspaceRoot}/dist/platform/bff/customer-auth-development"]
     },
     "lint": {
       "executor": "nx:run-commands",
