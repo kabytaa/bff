@@ -1,12 +1,16 @@
 /// <reference types="vite/client" />
 
-interface ImportMetaEnv {
-  readonly VITE_BFF_SITE_URL?: string;
-  readonly VITE_PADDLE_CLIENT_TOKEN?: string;
-}
+import type {} from '@tofler/bff-auth/analytics/build-config';
 
-interface ImportMeta {
-  readonly env: ImportMetaEnv;
-}
+declare global {
+  interface ImportMetaEnv {
+    readonly VITE_BFF_SITE_URL?: string;
+    readonly VITE_PADDLE_CLIENT_TOKEN?: string;
+  }
 
-declare const __BFF_PADDLE_MODE__: 'sandbox' | 'live' | null;
+  interface ImportMeta {
+    readonly env: ImportMetaEnv;
+  }
+
+  declare const __BFF_PADDLE_MODE__: 'sandbox' | 'live' | null;
+}

@@ -63,8 +63,7 @@ export const subscribeAnalytics = analytics.subscribe;
 export const endVisit = analytics.endVisit;
 export const track = analytics.track;
 
-// Enabled only for the verified development project until production consent and
-// provider settings have been reviewed. Never capture private application routes.
+// Only validated environment/host configurations. Never capture private application routes.
 const nativeWebAnalytics = createPublicPageviewAnalytics({
   publicPaths: ['/', '/print-place-cards-from-excel'],
   async loadCapture(config, beforeSend) {
@@ -82,9 +81,7 @@ const nativeWebAnalytics = createPublicPageviewAnalytics({
   },
 });
 export const configurePublicPageviews = (config?: AnalyticsConfiguration) =>
-  nativeWebAnalytics.configure(
-    config?.environment === 'development' ? config : undefined,
-  );
+  nativeWebAnalytics.configure(config);
 export const trackPublicPageview = nativeWebAnalytics.pageview;
 
 const operationalErrors = createOperationalErrorAnalytics({
@@ -100,7 +97,5 @@ const operationalErrors = createOperationalErrorAnalytics({
   },
 });
 export const configureOperationalErrors = (config?: AnalyticsConfiguration) =>
-  operationalErrors.configure(
-    config?.environment === 'development' ? config : undefined,
-  );
+  operationalErrors.configure(config);
 export const reportOperationalError = operationalErrors.report;

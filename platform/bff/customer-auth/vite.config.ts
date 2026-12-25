@@ -6,6 +6,10 @@ import { defineConfig, loadEnv } from 'vite';
 import { paddleCheckoutHeaders } from './checkout-headers.ts';
 import { isPaddleClientToken, type PaddleMode } from './src/paddleCheckout.ts';
 
+// Vite bundles its configuration before browser aliases exist.
+// eslint-disable-next-line @nx/enforce-module-boundaries
+import { publicTelemetryConfig } from '../libs/sdk/typescript/public-telemetry-config.ts';
+
 const projectRoot = dirname(fileURLToPath(import.meta.url));
 const workspaceRoot = resolve(projectRoot, '../../..');
 
@@ -26,7 +30,12 @@ export function customerAuthConfig(mode: string, development: boolean) {
   );
   return defineConfig({
     root: projectRoot,
-    define: { __BFF_PADDLE_MODE__: JSON.stringify(paddleMode) },
+    define: {
+      __BFF_PADDLE_MODE__: JSON.stringify(paddleMode),
+      __BFF_PUBLIC_TELEMETRY__: JSON.stringify(
+        publicTelemetryConfig('auth', development) ?? null,
+      ),
+    },
     plugins: [
       react(),
       {
@@ -64,6 +73,14 @@ export function customerAuthConfig(mode: string, development: boolean) {
     ],
     resolve: {
       alias: {
+        '@tofler/bff-auth/analytics/public-surface': resolve(
+          workspaceRoot,
+          'platform/bff/libs/sdk/typescript/src/analytics/public-surface.ts',
+        ),
+        '@tofler/bff-auth/analytics': resolve(
+          workspaceRoot,
+          'platform/bff/libs/sdk/typescript/src/analytics/index.ts',
+        ),
         '@bff/contracts': resolve(
           workspaceRoot,
           'platform/bff/libs/contracts/src/index.ts',

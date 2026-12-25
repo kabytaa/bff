@@ -113,6 +113,9 @@ export function createOperationalErrorAnalytics(options: {
         event !== '$exception' ||
         properties.$cookieless_mode !== true ||
         properties.distinct_id !== marker ||
+        typeof properties.$raw_user_agent !== 'string' ||
+        properties.$raw_user_agent.length === 0 ||
+        properties.$raw_user_agent.length > 1024 ||
         !acceptedCode(eventCode) ||
         !Array.isArray(properties.$exception_list)
       )
@@ -153,6 +156,8 @@ export function createOperationalErrorAnalytics(options: {
           token: config.token,
           distinct_id: marker,
           $cookieless_mode: true,
+          // Hash input only, discarded by PostHog cookieless ingestion.
+          $raw_user_agent: properties.$raw_user_agent,
           $process_person_profile: false,
           $geoip_disable: true,
           ...(properties.$lib === 'web' ? { $lib: 'web' } : {}),

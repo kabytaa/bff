@@ -1,5 +1,5 @@
 /*
-  Content-Security-Policy: default-src 'none'; base-uri 'none'; style-src 'self'; img-src 'self'; frame-ancestors 'none'; form-action 'none'
+  Content-Security-Policy: default-src 'none'; base-uri 'none'; script-src 'self'; connect-src https://eu.i.posthog.com; style-src 'self'; img-src 'self'; frame-ancestors 'none'; form-action 'none'
   Referrer-Policy: strict-origin
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY

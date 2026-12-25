@@ -355,6 +355,9 @@ export function createPublicPageviewAnalytics(options: {
         event !== '$pageview' ||
         properties.$cookieless_mode !== true ||
         properties.distinct_id !== '$posthog_cookieless' ||
+        typeof properties.$raw_user_agent !== 'string' ||
+        properties.$raw_user_agent.length === 0 ||
+        properties.$raw_user_agent.length > 1024 ||
         typeof properties.$pathname !== 'string' ||
         !paths.has(properties.$pathname)
       )
@@ -369,6 +372,9 @@ export function createPublicPageviewAnalytics(options: {
           // The pinned SDK uses this marker to request ingestion-side hashing
           // and session handling. Never strip it or manufacture client IDs.
           $cookieless_mode: true,
+          // Mandatory server-side daily hash input; PostHog strips this
+          // after computing cookieless identity. No browser ID or raw URL.
+          $raw_user_agent: properties.$raw_user_agent,
           ...(properties.$lib === 'web' ? { $lib: 'web' } : {}),
           ...(typeof properties.$lib_version === 'string' &&
           /^\d+\.\d+\.\d+$/u.test(properties.$lib_version)

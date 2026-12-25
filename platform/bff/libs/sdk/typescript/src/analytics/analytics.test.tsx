@@ -183,6 +183,7 @@ describe('cookieless public Web Analytics', () => {
               $current_url: 'https://example.tofler.app/?secret=secret',
               distinct_id: '$posthog_cookieless',
               $cookieless_mode: true,
+              $raw_user_agent: navigator.userAgent,
               $lib: 'web',
               $lib_version: '1.458.9',
               $session_id: 'private-session',
@@ -204,6 +205,7 @@ describe('cookieless public Web Analytics', () => {
       properties: {
         distinct_id: '$posthog_cookieless',
         $cookieless_mode: true,
+        $raw_user_agent: navigator.userAgent,
         $lib: 'web',
         $lib_version: '1.458.9',
         $current_url: config.origin + '/',

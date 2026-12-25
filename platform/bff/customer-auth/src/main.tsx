@@ -9,6 +9,7 @@ import { isPaddleClientToken } from './paddleCheckout';
 import { BillingMethodReplacement } from './billingMethodReplacement';
 import { BillingRecovery } from './billingRecovery';
 import { CheckoutApp } from './checkout';
+import { startPublicTelemetry } from '@tofler/bff-auth/analytics/public-surface';
 import './styles.css';
 import './checkout.css';
 
@@ -79,6 +80,8 @@ const publicEntry =
   [...new URLSearchParams(search).keys()].every((key) =>
     /^(?:utm_[a-z0-9_]+|gclid|fbclid|msclkid|dclid|gbraid|wbraid)$/iu.test(key),
   );
+if (typeof __BFF_PUBLIC_TELEMETRY__ !== 'undefined')
+  startPublicTelemetry('tofler_auth', ['/'], __BFF_PUBLIC_TELEMETRY__, ['/', '/checkout', '/billing', '/billing/payment-method', '/billing/recovery']);
 if (!publicEntry) {
   document.title = 'Continue with Tofler';
   createRoot(root).render(<StrictMode>{renderApplication()}</StrictMode>);

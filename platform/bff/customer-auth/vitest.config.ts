@@ -10,6 +10,14 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: {
+      '@tofler/bff-auth/analytics/public-surface': resolve(
+        workspaceRoot,
+        'platform/bff/libs/sdk/typescript/src/analytics/public-surface.ts',
+      ),
+      '@tofler/bff-auth/analytics': resolve(
+        workspaceRoot,
+        'platform/bff/libs/sdk/typescript/src/analytics/index.ts',
+      ),
       '@bff/contracts': resolve(
         workspaceRoot,
         'platform/bff/libs/contracts/src/index.ts',

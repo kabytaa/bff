@@ -206,6 +206,6 @@ configuration remains available through the validated operator workflow.
 The same-site cookie endpoint is the separate fixed-route session gateway at
 `api.tablecards-dev.tofler.app`; product Convex calls do not use that proxy.
 
-The existing development project supports standard Web Analytics using a dedicated cookieless SDK instance for `/` and the Excel guide only. No clicks, private application paths, persistent client identifiers or user profiles are sent by this instance. Production remains disabled pending approval and privacy review.
+The environment-specific PostHog project supports standard Web Analytics using a dedicated cookieless SDK instance for `/` and the Excel guide only. No clicks, private application paths, persistent client identifiers or user profiles are sent by this instance. Production requires the matching validated configuration and enabled cookieless setting.
 
-Development also uses the same shared SDK for consent-independent operational error reporting, with a lazy cookieless exception client and sanitized error codes and first-party bundled code locations. Backend business-operation failure records remain separate. No raw exceptions, replay, console errors, guest content or private route URLs are captured, and production remains disabled pending review.
+Configured customer deployments also use the same shared SDK for consent-independent operational error reporting, with a lazy cookieless exception client and sanitized error codes and first-party bundled code locations. Backend business-operation failure records remain separate. No raw exceptions, replay, console errors, guest content or private route URLs are captured, and each environment requires the matching PostHog configuration.

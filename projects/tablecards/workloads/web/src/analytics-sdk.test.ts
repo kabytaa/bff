@@ -43,6 +43,7 @@ describe('native Web Analytics SDK integration', () => {
       event: '$pageview',
       properties: {
         $cookieless_mode: true,
+        $raw_user_agent: navigator.userAgent,
         distinct_id: '$posthog_cookieless',
         $current_url: configuration.origin + '/',
         $lib: 'web',
@@ -96,6 +97,7 @@ describe('consent-independent operational errors', () => {
       event: '$exception',
       properties: {
         $cookieless_mode: true,
+        $raw_user_agent: navigator.userAgent,
         distinct_id: '$posthog_cookieless',
         $exception_fingerprint: 'tablecards:route_error',
         bff_error_code: 'route_error',

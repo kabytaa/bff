@@ -13,7 +13,7 @@ export function PolicyPage({ kind }: { readonly kind: PolicyKind }) {
     <BusinessPolicyPage
       productName="TableCards"
       title={title}
-      updated={`December ${kind === 'privacy' ? 20 : 5}, 2026`}
+      updated={`December ${kind === 'privacy' ? 25 : 5}, 2026`}
       operator="KooMasha Solutions"
       studio="Tofler Studio"
       studioPolicy={
@@ -31,13 +31,14 @@ export function PolicyPage({ kind }: { readonly kind: PolicyKind }) {
           <h2>What the app stores</h2>
           <p>
             When enabled for a deployment, PostHog also counts visits to public
-            informational pages using a temporary server-side hash. It does not
-            store analytics cookies or browser identifiers, create user
-            profiles, or record private project pages. Optional interaction
-            analytics still requires your permission. Limited operational error
-            reports, when enabled, include only error categories and static
-            application-code locations, not guest data or private page
-            addresses.
+            informational pages using a daily server-side hash of connection IP,
+            browser user agent and hostname. PostHog discards the hash inputs
+            after processing. It does not store analytics cookies or browser
+            identifiers, create user profiles, or record private project pages.
+            Optional interaction analytics still requires your permission.
+            Limited operational error reports, when enabled, include only error
+            categories and static application-code locations, not guest data or
+            private page addresses.
           </p>
           <p>
             With either choice, we count page requests, signups and successful

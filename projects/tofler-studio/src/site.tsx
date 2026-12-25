@@ -170,7 +170,21 @@ function Privacy() {
         {operator} operates Tofler Studio and the products listed here.
         Cloudflare receives connection information, including your IP address,
         to deliver and protect these pages. This site does not set application
-        cookies or load analytics scripts.
+        cookies for public traffic measurement.
+      </p>
+      <h2>Public-page measurement</h2>
+      <p>
+        When enabled, we use PostHog to count visits and diagnose software
+        errors on the public Studio pages and the public Tofler sign-in entry
+        page. It receives the public route, basic browser information and
+        limited technical error details. PostHog uses connection IP, browser
+        user agent and hostname to compute a daily hash, then discards those
+        inputs. It does not set tracking cookies or create person profiles. We
+        do not record sessions, send query strings or URL fragments, or collect
+        pageview analytics on sign-in handoffs or checkout pages. Limited
+        operational error reports on those surfaces include only safe error
+        categories and static application-code locations, not payment or account
+        information. We respect Global Privacy Control and Do Not Track.
       </p>
       <h2>When you use a product</h2>
       <p>
@@ -288,7 +302,13 @@ export function makePages(
   ];
 }
 
-export function SitePage({ page }: { page: PageDefinition }) {
+export function SitePage({
+  page,
+  telemetry = false,
+}: {
+  page: PageDefinition;
+  telemetry?: boolean;
+}) {
   const home = page.path === '/';
   return (
     <html lang="en">
@@ -303,6 +323,9 @@ export function SitePage({ page }: { page: PageDefinition }) {
         {page.path && <link rel="canonical" href={studioOrigin + page.path} />}
         {!page.path && <meta name="robots" content="noindex" />}
         <link rel="stylesheet" href="/studio.css" />
+        {telemetry && page.path && (
+          <script type="module" src="/assets/studio-telemetry.js" />
+        )}
       </head>
       <body>
         <a className="skip" href="#main">
@@ -329,7 +352,7 @@ export function SitePage({ page }: { page: PageDefinition }) {
               <h1>{page.title}</h1>
               {page.path && (
                 <p className="policy-date">
-                  Updated {page.path === '/privacy' ? 14 : 5} December 2026
+                  Updated {page.path === '/privacy' ? 25 : 5} December 2026
                 </p>
               )}
               {page.content}
