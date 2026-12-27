@@ -59,8 +59,9 @@ This check stopped before real sign-in, export and payment.
 
 The [monitor follow-up](https://github.com/kabytaa/bff/actions/runs/50485838599)
 passed production CI and smoke at `d903ecc` after the Professional upgrade. The separate
-[Worker](../../../platform/bff/monitoring/README.md) runs every five minutes.
-Development uses uptime-only checks. At 12:20 UTC the production Worker
+[Worker](../../../platform/bff/monitoring/README.md) originally ran every five
+minutes. The current cadence is every ten minutes in production and every 30
+minutes in development (uptime-only checks). At 12:20 UTC the production Worker
 reported no missing service sources or incidents and saved the December 18
 snapshot in private KV with the production dashboard link. The operator
 workspace holds a scoped copy and journal marked prelaunch. An independent

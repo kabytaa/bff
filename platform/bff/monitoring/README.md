@@ -1,9 +1,11 @@
 # Business monitoring
 
 One scheduled Worker checks public health, the signed-out gateway and protected
-aggregate sources. It has no public request handler. Every five minutes it
-checks the previous 15 minutes. A second consecutive failure at least four
-minutes later triggers one grouped incident. Recovery is sent once. Reporting
+aggregate sources. It has no public request handler. Production checks the
+previous 15 minutes every ten minutes. Development runs uptime-only checks
+every 30 minutes. A second consecutive failure at least four minutes later
+triggers one grouped incident (typically within 10–20 minutes in production
+or 30–60 minutes in development). Recovery is sent once. Reporting
 gaps remain attached to the relevant UTC day. At 07:00 UTC or the next
 successful run, one message covers yesterday across the configured Businesses.
 
@@ -39,7 +41,8 @@ pnpm exec nx run-many -p bff-monitoring -t lint,typecheck,test,build
   to just its token. Merge maps when adding another Business.
 - Each lane needs its own private `STATE` KV namespace. Verify the production ID
   against the production config before a separate production release. The build is
-  a dry run. Apply the five-minute trigger and keep public routes disabled.
+  a dry run. Apply the lane's configured trigger (10 minutes in production,
+  30 minutes in development) and keep public routes disabled.
   Preserve `CONFIG` with Wrangler secret bindings when updating the Worker.
 - Development uses `DELIVERY=capture`. Inspect the private `heartbeat`,
   `test/daily-YYYY-MM-DD` and `test/alerts-<timestamp>` keys. Captures expire
@@ -70,8 +73,10 @@ pnpm exec nx run-many -p bff-monitoring -t lint,typecheck,test,build
   by the on-demand local export.
 - The independent GitHub workflow checks the heartbeat hourly on the default
   branch when repository variables `MONITOR_ACCOUNT` and `MONITOR_KV` and
-  secret `MONITOR_KV_READ_TOKEN` are configured. Use a scoped read-only token.
-  A stale heartbeat (20 minutes), failed delivery or missing key fails the job.
+  secret `MONITOR_KV_READ_TOKEN` are configured. Point `MONITOR_KV` to the
+  production namespace and use a scoped read-only token. A stale production
+  heartbeat (20 minutes), failed delivery or missing key fails the job; this
+  threshold is not suitable for the 30-minute development trigger.
   Enable GitHub failure notifications for the operator. Test locally with
   `node --test platform/bff/monitoring/heartbeat.test.mjs`.
 
